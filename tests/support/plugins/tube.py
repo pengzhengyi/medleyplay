@@ -37,6 +37,7 @@ both read as `BVProxyEcho` does.
 import re
 import shutil
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -64,7 +65,9 @@ from medleyplay.plugin_api import (
     VideoStatus,
     report_progress,
 )
+from medleyplay.plugins.bilibili.providers import BilibiliDownloader
 from tests.support.audio import m4a_tone
+from tests.support.plugins.download_fixture import transfer
 
 NIGHT_DRIVE: Final = "BV1Xx41117Tz"
 MIXTAPE: Final = "BV17x411w7KC"
@@ -274,10 +277,25 @@ def _said(request: DownloadPart, quality: str) -> str:
     return f"{request.video}/p{request.part} quality={quality} login={login} mode={mode}"
 
 
+def _transfer_for_bilibili(_url: str, *, folder: str, **_kwargs: object) -> Mapping[str, object]:
+    path = transfer(Path(folder), "bilibili")
+    return {"requested_downloads": [{"filepath": str(path)}], "format_id": "30280"}
+
+
+class ContractDownloader(Downloader):
+    """Run the real Bilibili adapter for the shared backend contract fixture."""
+
+    def download(self, request: DownloadPart) -> Downloaded:
+        """Send the contract selection through the real adapter's transfer interface."""
+        if request.video == "BVContract":
+            return BilibiliDownloader(download_with=_transfer_for_bilibili).download(request)
+        return super().download(request)
+
+
 def register(registry: Registry) -> None:
     """Add the resolver, the downloader, and the login check for `bilibili`."""
     registry.add(SOURCE_RESOLVER, "bilibili", Resolver())
-    registry.add(SOURCE_DOWNLOADER, "bilibili", Downloader())
+    registry.add(SOURCE_DOWNLOADER, "bilibili", ContractDownloader())
     registry.add(CREDENTIAL_SPEC, "bilibili", Login())
 
 

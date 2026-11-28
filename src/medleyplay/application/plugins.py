@@ -6,9 +6,9 @@ so it survives a restart, until an admin resets the plugin.
 """
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import Final, Protocol
 
 from pydantic import BaseModel
 from sqlalchemy import select, update
@@ -36,11 +36,8 @@ from medleyplay.plugin_host.client import (
     HostStartError,
     LoadReport,
 )
-from medleyplay.plugin_host.job_wire import KeyOutcome
+from medleyplay.plugin_host.job_wire import KeyOutcome, SelectedDownloader
 from medleyplay.proxy_redaction import redact_proxy
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 FAULT_AFTER: Final = 5
 
@@ -88,6 +85,8 @@ class PluginService:
         lineup: Lineup,
         host: Host | None,
         on_change: OnChange | None = None,
+        *,
+        download_backends: Mapping[str, str] | None = None,
     ) -> None:
         """Create a service; `host` is `None` when no plugin is on. A reset tells `on_change`."""
         self._on_change = on_change
@@ -95,6 +94,7 @@ class PluginService:
         self._clock = clock
         self._lineup = lineup
         self._host = host
+        self._download_backends = dict(download_backends or {})
         self._lock = threading.Lock()
         self._failures: dict[tuple[str, str], int] = {}
         self._faults: dict[str, str] = {}
@@ -130,6 +130,29 @@ class PluginService:
                 for point, point_keys in points.items():
                     keys.setdefault(point, []).extend(point_keys)
         return {point: sorted(point_keys) for point, point_keys in sorted(keys.items())}
+
+    def downloader_for(self, site: str) -> SelectedDownloader | None:
+        """Return the configured, available downloader for `site`, without fallback."""
+        key = self._download_backends.get(site, site)
+        report = self._report()
+        owner = report.owner(SOURCE_DOWNLOADER.name, key)
+        if owner is None or owner in self._faults:
+            return None
+        return next(
+            (
+                SelectedDownloader(owner=owner, backend=backend)
+                for backend in report.downloaders.get(owner, ())
+                if backend.key == key and backend.site == site
+            ),
+            None,
+        )
+
+    def downloadable_sites(self) -> frozenset[str]:
+        """Return sites whose configured downloader can answer now."""
+        sites = {
+            backend.site for backends in self._report().downloaders.values() for backend in backends
+        }
+        return frozenset(site for site in sites if self.downloader_for(site) is not None)
 
     def reset(self, caller: Account, name: str) -> PluginStatus:
         """Clear a plugin's fault, so it is called again; admins only. Idempotent."""

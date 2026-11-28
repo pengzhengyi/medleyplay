@@ -44,7 +44,6 @@ from medleyplay.domain.policy import (
     removable,
 )
 from medleyplay.persistence.schema import DownloadRow
-from medleyplay.plugin_api import SOURCE_DOWNLOADER
 
 DELAY: Final = timedelta(seconds=5)
 """How long after the first request an evaluation starts, so a burst of changes is one."""
@@ -215,7 +214,7 @@ class PolicyService:
             yield db
 
     def _snapshot(self, db: Session, now: datetime, limit: int | None) -> Snapshot:
-        sites = self._plugins.available_keys().get(SOURCE_DOWNLOADER.name, [])
+        sites = self._plugins.downloadable_sites()
         snapshot = read_snapshot(db, now, limit, sites, self._data_dir)
         return replace(snapshot, state=replace(snapshot.state, online=self._online()))
 

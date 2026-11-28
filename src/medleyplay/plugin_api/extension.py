@@ -5,9 +5,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from types import MappingProxyType
-from typing import Any, Final, Generic, Protocol, TypeVar
+from typing import Annotated, Any, Final, Generic, Protocol, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 API_VERSION: Final = 1
 """The version of this API; a plugin written against another version isn't loaded."""
@@ -16,6 +16,8 @@ DEFAULT_DEADLINE: Final = timedelta(seconds=5)
 
 KEY_PATTERN: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 """What a provider's key looks like: `mp3`, `file`, `bilibili`."""
+
+type ProviderKey = Annotated[str, StringConstraints(pattern=f"^{KEY_PATTERN.pattern}$")]
 
 # Old-style type variables, because these must be invariant: inferred variance would
 # make an extension point covariant in its Protocol, and then `Registry.add` would
@@ -102,6 +104,16 @@ class Registry(Protocol):
         ...
 
 
+class DownloadBackend(BaseModel):
+    """Declare the site and revision of a registered Source Downloader."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: ProviderKey
+    site: ProviderKey
+    revision: ProviderKey
+
+
 @dataclass(frozen=True)
 class Plugin:
     """What a plugin module defines as `plugin`.
@@ -112,6 +124,7 @@ class Plugin:
 
     api_version: int
     register: Callable[[Registry], None]
+    downloaders: tuple[DownloadBackend, ...] = ()
 
 
 def check_key(key: str) -> str:

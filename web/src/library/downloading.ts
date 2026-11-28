@@ -163,6 +163,7 @@ const REASONS = new Map([
   ["retry_exhausted", "Download retry limit reached."],
   ["route_changed", "The configured provider route changed. No retry scheduled."],
   ["backend_changed", "The configured download backend changed. No retry scheduled."],
+  ["backend_unavailable", "The configured download backend is unavailable."],
   ["replaced", "A local file replaced this download."],
 ]);
 

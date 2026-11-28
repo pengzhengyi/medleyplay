@@ -73,6 +73,7 @@ from medleyplay.plugin_host.job_wire import (
     JobProgress,
     JobStart,
     KeyOutcome,
+    SelectedDownloader,
 )
 from medleyplay.plugin_host.loader import BUILT_IN_PLUGINS
 from medleyplay.plugin_host.process import (
@@ -190,7 +191,7 @@ class _Running:
     """Its outcome has been read or the process stopped responding."""
     provider: DownloadSelection | None = None
     route: str | None = None
-    plugins: tuple[str, ...] = ()
+    downloader: SelectedDownloader | None = None
     progress_key: tuple[DownloadStage, int | None] | None = None
     last_progress_at: float = 0.0
 
@@ -474,18 +475,24 @@ class JobRunner:
     def _launch(
         self, job_id: JobId, kind: AnyJobKind, request: object, login_account: AccountId | None
     ) -> None:
+        selection = job_selection(kind.name, request) if isinstance(request, dict) else None
+        downloader = None
+        if kind.name == DOWNLOAD_KIND:
+            downloader = self._plugins.downloader_for(selection.site) if selection else None
+            if downloader is None:
+                self._unavailable_downloader(job_id, selection)
+                return
         work_dir = self._jobs_dir / str(job_id)
         work_dir.mkdir(mode=0o700, exist_ok=True)
         lane = _lane_name(kind, request)
         lane_rules = kind.lanes.get(lane) if lane is not None else None
-        selection = job_selection(kind.name, request) if isinstance(request, dict) else None
         with self._units() as db:
             route = provider_route(db, selection.site) if selection is not None else None
         try:
             login = self._lend(kind, login_account, work_dir)
             proxy = self._proxy(kind, lane_rules)
             ai = self._ai_providers(lane_rules)
-            plugins, tavily_key = self._job_plugins(kind)
+            plugins, tavily_key = self._job_plugins(kind, downloader)
             process = (
                 self._spawn(work_dir, bounded_output=True)
                 if kind.name == DOWNLOAD_KIND
@@ -522,7 +529,7 @@ class JobRunner:
             ai,
             tavily_key,
             route=route,
-            plugins=plugins,
+            downloader=downloader,
         )
         with self._lock:
             self._running[job_id] = running
@@ -547,11 +554,26 @@ class JobRunner:
                     proxy=proxy,
                     ai=ai,
                     tavily_key=tavily_key,
+                    downloader=downloader,
                 ),
                 selection,
             )
         running.thread = threading.Thread(target=self._supervise, args=(running,), daemon=True)
         running.thread.start()
+
+    def _unavailable_downloader(self, job_id: JobId, selection: DownloadSelection | None) -> None:
+        with self._units.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            reason = (
+                DownloadReason.HELD
+                if selection is not None and hold_of(db, selection) is not None
+                else DownloadReason.BACKEND_UNAVAILABLE
+            )
+            changed = self._set_in(
+                db, job_id, JobState.FAILED, failure=(reason, reason_message(reason))
+            )
+        if changed:
+            self._publish(job_id)
 
     def _send_start(
         self, running: _Running, start: JobStart, selection: DownloadSelection | None
@@ -623,7 +645,11 @@ class JobRunner:
                 )
             return videos
 
-    def _job_plugins(self, kind: AnyJobKind) -> tuple[tuple[str, ...], str | None]:
+    def _job_plugins(
+        self, kind: AnyJobKind, downloader: SelectedDownloader | None
+    ) -> tuple[tuple[str, ...], str | None]:
+        if downloader is not None:
+            return (downloader.owner,), None
         plugins = self._plugins.plugins_for(kind.points)
         if not kind.lends_tavily:
             return plugins, None
@@ -1074,7 +1100,8 @@ def lock_is_held(path: Path) -> bool:
 
 def _backend_signature(start: JobStart) -> str:
     identity = (__version__, API_VERSION, start.package, start.program, start.plugins)
-    return sha256(repr(identity).encode()).hexdigest()
+    pinned = (identity, start.downloader.model_dump_json()) if start.downloader else identity
+    return sha256(repr(pinned).encode()).hexdigest()
 
 
 def _safe_download_progress(frame: DownloadProgress) -> Progress:
@@ -1121,6 +1148,7 @@ def _safe_download_outcome(running: _Running, outcome: _Outcome) -> _Outcome:
     if not isinstance(outcome, JobFinished | JobFailed):
         return outcome
     accepted = running.provider
+    downloader = running.downloader
     outcomes = tuple(
         KeyOutcome(
             plugin=item.plugin,
@@ -1130,9 +1158,9 @@ def _safe_download_outcome(running: _Running, outcome: _Outcome) -> _Outcome:
             last_failure=reason_message(DownloadReason.PLUGIN),
         )
         for item in outcome.outcomes
-        if accepted is not None
-        and item.key == accepted.site
-        and item.plugin in running.plugins
+        if downloader is not None
+        and item.key == downloader.backend.key
+        and item.plugin == downloader.owner
         and item.trailing_failures >= 0
     )
     if isinstance(outcome, JobFinished):

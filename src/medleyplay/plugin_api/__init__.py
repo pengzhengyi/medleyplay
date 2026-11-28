@@ -140,6 +140,7 @@ from medleyplay.plugin_api.errors import (
 from medleyplay.plugin_api.extension import (
     API_VERSION,
     DEFAULT_DEADLINE,
+    DownloadBackend,
     ExtensionPoint,
     Operation,
     Plugin,
@@ -347,6 +348,7 @@ __all__ = [
     "CredentialSpec",
     "DescribeArtist",
     "DescribedArtist",
+    "DownloadBackend",
     "DownloadPart",
     "DownloadRefusedError",
     "Downloaded",

@@ -17,7 +17,7 @@ from typing import Annotated, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from medleyplay.download_receipts import DownloadStage
-from medleyplay.plugin_api import AiEndpoint, PartNumber, VideoId
+from medleyplay.plugin_api import AiEndpoint, DownloadBackend, PartNumber, VideoId
 
 RESULT_FILE: Final = "result.json"
 
@@ -32,6 +32,7 @@ type JobFailureKind = Literal[
     "invalid_artifact",
     "provider_refused",
     "response_unknown",
+    "backend_unavailable",
 ]
 """Why a Job failed: the site's network, its login, a plugin, or the Job's own program.
 
@@ -43,6 +44,13 @@ answered with something unusable (`invalid`).
 
 class _Message(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class SelectedDownloader(_Message):
+    """Bind the Source Downloader's declaration to the plugin that owns it."""
+
+    owner: str
+    backend: DownloadBackend
 
 
 class JobStart(_Message):
@@ -63,6 +71,7 @@ class JobStart(_Message):
     never on disk."""
     tavily_key: str | None = Field(default=None, repr=False)
     held_videos: tuple[VideoId, ...] = ()
+    downloader: SelectedDownloader | None = None
 
 
 class KeyOutcome(_Message):

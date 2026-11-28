@@ -1,6 +1,7 @@
 """Downloading a Bilibili Source in a real Job, through the test plugin `tube`, and playing it."""
 
 import os
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -28,13 +29,15 @@ from medleyplay.download_limits import MAX_DOWNLOAD_BYTES
 from medleyplay.persistence.schema import DownloadRow, JobRow, SourceRow
 from medleyplay.plugin_host.job_wire import JobFailed, JobFinished
 from medleyplay.programs.download_source import DownloadSource
-from tests.support.audio import Song, wav_bytes
+from tests.support.audio import Song, m4a_tone, wav_bytes
 from tests.support.factories import NewAccountFactory
 from tests.support.fakes import FakeClock, MemorySecrets
 from tests.support.sites import Site, running_site
 
 SESSION = ".bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tsecret-session"
 COOKIES = f"# Netscape HTTP Cookie File\n{SESSION}\n"
+FIXTURE_PLUGIN = ("download-fixture",)
+FIXTURE_BACKEND = {"bilibili": "bilibili.fixture"}
 
 
 @pytest.fixture
@@ -87,6 +90,165 @@ def _wait_until_gone(path: Path) -> None:
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def _contract_tone(data_dir: Path) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("Generating the AAC fixture requires FFmpeg.")
+    file = data_dir / "tone.m4a"
+    m4a_tone(ffmpeg, file, frequency=440, sample_rate=44100, channels=1, codec="aac")
+    return file
+
+
+@pytest.mark.parametrize("backend", ["bilibili", "fixture"])
+def test_each_selected_downloader_publishes_the_same_playable_audio(
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    tmp_path: Path,
+    secrets: MemorySecrets,
+    alice: Account,
+    backend: str,
+) -> None:
+    selected = FIXTURE_BACKEND if backend == "fixture" else {}
+    with running_site(
+        units,
+        clock,
+        tmp_path,
+        secrets,
+        extra_plugins=FIXTURE_PLUGIN,
+        download_backends=selected,
+    ) as site:
+        tone = _contract_tone(site.data_dir)
+
+        added = _added(site, alice, "BVContract")
+        _finished(site, added)
+
+        assert _read(site.data_dir / "backend-requests").splitlines() == [backend]
+        assert site.saved_file(added.source_id).read_bytes() == tone.read_bytes()
+        assert isinstance(site.playback.play(alice, added.track_id), Ready)
+
+
+@pytest.mark.parametrize(
+    ("key", "plugins"),
+    [
+        ("bilibili.missing", FIXTURE_PLUGIN),
+        ("other.fixture", FIXTURE_PLUGIN),
+        ("bilibili.fixture", ()),
+    ],
+)
+def test_an_unavailable_selection_cannot_download_through_the_default_backend(
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    tmp_path: Path,
+    secrets: MemorySecrets,
+    alice: Account,
+    key: str,
+    plugins: tuple[str, ...],
+) -> None:
+    with running_site(
+        units,
+        clock,
+        tmp_path,
+        secrets,
+        extra_plugins=plugins,
+        download_backends={"bilibili": key},
+    ) as site:
+        added = _added(site, alice, "BVContract")
+        target = download_target(added.source_id)
+        assert site.jobs.latest(site.download_kind.name, target) is None
+
+        queued = site.jobs.submit(
+            site.download_kind,
+            target,
+            DownloadSource(
+                site="bilibili",
+                video="BVContract",
+                part=1,
+                quality="best",
+                extensions=DOWNLOAD_EXTENSIONS,
+                max_bytes=MAX_DOWNLOAD_BYTES,
+            ),
+            alice.id,
+        )
+        failed = site.wait_for(queued.id, JobState.FAILED)
+
+        assert failed.job.failure_kind == "backend_unavailable"
+        assert site.jobs.download_diagnostics(alice, queued.id).reason == "backend_unavailable"
+        assert not (site.data_dir / "backend-requests").exists()
+        assert site.downloads.start_for(alice.id, added.source_id) is None
+
+
+@pytest.mark.parametrize("legacy_job", [False, True], ids=["changed-selection", "legacy-waiting"])
+def test_an_unproven_backend_stops_automatic_retry_but_allows_a_fresh_job(
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    tmp_path: Path,
+    secrets: MemorySecrets,
+    alice: Account,
+    *,
+    legacy_job: bool,
+) -> None:
+    with running_site(units, clock, tmp_path, secrets, extra_plugins=FIXTURE_PLUGIN) as site:
+        added = _added(site, alice, "BVContract")
+        job = _job_id(added)
+        site.wait_for(job, JobState.WAITING)
+
+    if legacy_job:
+        with units.begin() as db:
+            db.get_one(JobRow, job).provider_backend = "0" * 64
+
+    with running_site(
+        units,
+        clock,
+        tmp_path,
+        secrets,
+        extra_plugins=FIXTURE_PLUGIN,
+        download_backends={} if legacy_job else FIXTURE_BACKEND,
+    ) as site:
+        _contract_tone(site.data_dir)
+        clock.advance(NETWORK_RETRY)
+        stopped = site.wait_for(job, JobState.FAILED)
+
+        assert stopped.job.failure_kind == "backend_changed"
+        assert _read(site.data_dir / "backend-requests").splitlines() == ["bilibili"]
+        assert site.downloads.start_for(alice.id, added.source_id) is None
+
+        fresh = site.jobs.retry(alice, job)
+        assert fresh.id != job
+        site.wait_for(fresh.id, JobState.SUCCEEDED)
+        assert _read(site.data_dir / "backend-requests").splitlines() == [
+            "bilibili",
+            "bilibili" if legacy_job else "fixture",
+        ]
+
+
+def test_changing_the_downloader_does_not_clear_a_provider_hold(
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    tmp_path: Path,
+    secrets: MemorySecrets,
+    alice: Account,
+) -> None:
+    with running_site(units, clock, tmp_path, secrets) as site:
+        (site.data_dir / "backend-refuse").touch()
+        added = _added(site, alice, "BVContract")
+        refused = _failed(site, added)
+        assert refused.job.failure_kind == "response_unknown"
+
+    with running_site(
+        units,
+        clock,
+        tmp_path,
+        secrets,
+        extra_plugins=FIXTURE_PLUGIN,
+        download_backends=FIXTURE_BACKEND,
+    ) as site:
+        with pytest.raises(ConflictError, match="held"):
+            site.jobs.retry(alice, refused.job.id)
+
+        assert site.downloads.start_for(alice.id, added.source_id) is None
+        assert _read(site.data_dir / "backend-requests").splitlines() == ["bilibili"]
 
 
 def test_a_download_is_saved_under_an_owned_name_and_plays(

@@ -608,6 +608,38 @@ need investigation; direct loads use a 20 ms absolute floor.
 If the primary requirement is missed, drop the change rather than
 expanding it into a shared-label provider or changing gallery access.
 
+### Gallery-owned translation
+
+> [!NOTE]
+> **In progress.** Album cards also share the gallery's existing translator,
+> without changing the default kind-mark interface.
+
+`KindMarkWithWords` takes a required `t: Words` and retains the current
+rendering and lyrics-context read. The existing `KindMark` becomes a
+small wrapper that obtains `useWords` and delegates to that renderer.
+`AlbumList` already subscribes for its metadata labels; it passes that
+translator to `KindMarkWithWords`. Other callers keep using `KindMark`.
+An internal props type keeps the two component signatures consistent.
+
+Language changes still reach album marks through the gallery, while
+lyrics-only context changes update each mark without rebuilding its
+parent list. All card markup, labels, glyphs, styles, links, keyboard
+behavior, and browser search stay unchanged. No new provider, label
+cache, viewport policy, or dependency is introduced.
+
+A build-only diagnostic on the large catalog meets the prospective
+bar: six of seven content and scripting pairs improve, with median
+paired savings of 35.8 ms content and 35.6 ms scripting. This is not
+production retention evidence.
+
+The implementation must preserve existing tests and add focused coverage
+for the supplied translator and context-only refresh. Retention uses
+the same seven-pair large-catalog bar and controls above, with source
+provenance limited to `KindMark.tsx` and `Views.tsx`. Default-wrapper
+behavior remains covered outside the gallery. If the candidate misses
+the bar, drop it rather than expanding this step into a provider or
+viewport-driven rendering.
+
 ## Further investigations
 
 Investigate browser work between the track response and the first playable

@@ -28,7 +28,8 @@ function silence(): Buffer {
   const audio = Buffer.alloc(44 + size);
   audio.write("RIFF", 0);
   audio.writeUInt32LE(audio.length - 8, 4);
-  audio.write("WAVEfmt ", 8);
+  audio.write("WAVE", 8);
+  audio.write("fmt ", 12);
   audio.writeUInt32LE(16, 16);
   audio.writeUInt16LE(1, 20);
   audio.writeUInt16LE(1, 22);

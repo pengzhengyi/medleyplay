@@ -183,10 +183,68 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  accessibility:
+    name: Frontend accessibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install the server's dependencies
+        working-directory: .
+        run: uv sync --locked
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Run accessibility journeys
+        run: npm run e2e:a11y
+
+      - name: Require each accessibility scenario to pass
+        run: >-
+          node e2e/require-browser-cases.ts .cache/accessibility-results.json
+          setup.spec.ts,journeys.spec.ts,views.spec.ts
+          setup:initial-setup accessibility:gate-errors accessibility:gate-control accessibility:library
+          accessibility:settings accessibility:album accessibility:now-playing
+          accessibility:keyboard-reflow accessibility:touch-queue
+          accessibility:sign-in-error accessibility:browse accessibility:empty-views
+          accessibility:edit-details accessibility:devices
+
+      - name: Upload the accessibility report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-accessibility
+          path: web/.cache/accessibility-report
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: ignore
+
   frontend:
     name: Frontend
     if: always()
-    needs: [frontend_quality, frontend_e2e, compatibility]
+    needs: [frontend_quality, frontend_e2e, compatibility, accessibility]
     runs-on: ubuntu-latest
 
     steps:
@@ -195,10 +253,12 @@ jobs:
           QUALITY_RESULT: ${{ needs.frontend_quality.result }}
           E2E_RESULT: ${{ needs.frontend_e2e.result }}
           COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
+          ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
         run: |
           test "$QUALITY_RESULT" = "success"
           test "$E2E_RESULT" = "success"
           test "$COMPATIBILITY_RESULT" = "success"
+          test "$ACCESSIBILITY_RESULT" = "success"
 
   compatibility:
     name: Compatibility (${{ matrix.lane }})
@@ -277,7 +337,7 @@ jobs:
           read -r -a projects <<< "$PROJECTS"
           npm run e2e:compat -- "${projects[@]}"
           read -r -a cases <<< "$CASES"
-          node e2e/check-compatibility-report.ts "${cases[@]}"
+          node e2e/require-browser-cases.ts .cache/compatibility-results.json compatibility.spec.ts "${cases[@]}"
 
       - name: Upload the compatibility report
         if: failure()

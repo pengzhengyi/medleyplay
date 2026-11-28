@@ -1,0 +1,211 @@
+/** @file Accessibility checks of rendered states and keyboard or touch behavior. */
+
+import { type Locator, type Page, expect, test } from "@playwright/test";
+import type { Result } from "axe-core";
+
+import { requireAccessible, scan } from "./scan";
+
+const main = (page: Page) => page.getByRole("main");
+const player = (page: Page) => page.getByRole("region", { name: "Player" });
+const ALBUM = "/#/album?artist=Fixture+artist&name=Fixture+album";
+
+test(
+  "the gate distinguishes a rule error from an inconclusive result",
+  {
+    tag: "@gate-errors",
+  },
+  () => {
+    const rule = (id: string): Result => ({
+      id,
+      description: id,
+      help: id,
+      helpUrl: "",
+      tags: [],
+      nodes: [],
+    });
+    const clean = {
+      passes: [rule("button-name")],
+      violations: [],
+      incomplete: [rule("color-contrast")],
+    };
+    const crash = {
+      ...rule("color-contrast"),
+      error: { name: "Error", message: "rule crashed", stack: "" },
+    };
+
+    expect(() => {
+      requireAccessible(clean);
+    }).not.toThrow();
+    expect(() => {
+      requireAccessible({ ...clean, incomplete: [crash] });
+    }).toThrow("Accessibility rules failed to run: color-contrast: rule crashed");
+  },
+);
+
+test(
+  "the gate rejects low contrast in real markup",
+  { tag: "@gate-control" },
+  async ({ page }, info) => {
+    await page.setContent(
+      '<!doctype html><html lang="en"><title>Control</title><main><h1>Player</h1><button style="color:#aaa;background:#fff">Play</button></main></html>',
+    );
+    await expect(scan(page, "Deliberately unreadable Play button", info)).rejects.toThrow(
+      /color-contrast:.*Play/u,
+    );
+  },
+);
+
+test(
+  "the loaded Library is accessible in the default light theme",
+  { tag: "@library" },
+  async ({ page }, info) => {
+    await page.goto("/#/library");
+    await expect(main(page).getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+    const alpha = main(page).getByRole("row", { name: /\bAlpha\b/u });
+    await alpha.getByRole("button", { name: "1 star", exact: true }).focus();
+    await scan(page, "Library, light", info);
+  },
+);
+
+test(
+  "Settings remains readable with a user-selected light accent",
+  { tag: "@settings" },
+  async ({ page }, info) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("medleyplay.accent", "#767676");
+    });
+    await page.goto("/#/settings");
+    await expect(page.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
+    await scan(page, "Settings, chosen accent", info);
+  },
+);
+
+test(
+  "the named album and its matching dialog are accessible in dark mode",
+  {
+    tag: "@album",
+  },
+  async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(ALBUM);
+    await expect(main(page).getByRole("heading", { name: "Fixture album" })).toBeVisible();
+    await expect(main(page).getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
+    const match = page.getByRole("button", { name: "Auto-Match lyrics" });
+    await expect(match).toBeVisible();
+    await scan(page, "Album, dark", info);
+    await match.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Match lyrics" });
+    await expect(dialog.getByRole("button", { name: "Lyrics for Alpha" })).toBeVisible();
+    await scan(page, "Match lyrics, dark", info);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(match).toBeFocused();
+  },
+);
+
+test(
+  "Now Playing opens by keyboard and returns focus",
+  { tag: "@now-playing" },
+  async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await main(page).getByRole("button", { name: "Alpha", exact: true }).press("Enter");
+    await expect(player(page).getByRole("button", { name: "Pause" })).toBeVisible();
+    const open = player(page).getByRole("button", { name: "Open Now Playing" });
+    await open.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Now Playing" });
+    await expect(dialog.getByRole("button", { name: "Close Now Playing" })).toBeVisible();
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+    await scan(page, "Now Playing, reduced motion", info);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+  },
+);
+
+test(
+  "skip navigation at 320 pixels preserves Settings and exposes the focused control",
+  {
+    tag: "@keyboard-reflow",
+  },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.emulateMedia({ forcedColors: "active" });
+    await page.goto("/");
+    await main(page).getByRole("button", { name: "Alpha", exact: true }).press("Enter");
+    await expect(player(page).getByRole("button", { name: "Pause" })).toBeVisible();
+    await page
+      .getByRole("navigation", { name: "Views" })
+      .getByRole("link", { name: "Settings" })
+      .press("Enter");
+    await expect(main(page).getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+    for (let steps = 0; steps < 35; steps++) {
+      if (await skip.evaluate((element) => element === document.activeElement)) break;
+      await page.keyboard.press("Shift+Tab");
+    }
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Enter");
+    await expect(main(page)).toBeFocused();
+    await expect(page).toHaveURL(/#\/settings$/u);
+    await page.keyboard.press("Tab");
+    const appearance = main(page).getByRole("button", { name: "Go to Appearance" });
+    await expect(appearance).toBeFocused();
+    await expectReachable(appearance);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(appearance).toBeFocused();
+    await page.keyboard.press("Enter");
+    const section = main(page).getByRole("button", { name: "Appearance", exact: true });
+    await expect(section).toBeFocused();
+    await expect(section).toHaveAttribute("aria-expanded", "true");
+    await expectReachable(section);
+  },
+);
+
+test.describe("coarse pointer", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test(
+    "Up next is reachable and supports moving a song without dragging",
+    { tag: "@touch-queue" },
+    async ({ page }, info) => {
+      await page.goto("/");
+      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+      await main(page).getByRole("button", { name: "Alpha", exact: true }).tap();
+      await player(page).getByRole("button", { name: "Pause" }).tap();
+      await player(page).getByRole("button", { name: "Up next", exact: true }).tap();
+      const queue = page.getByRole("region", { name: "Up next", exact: true });
+      const move = queue.getByRole("button", { name: "Up next actions for Charlie" });
+      await expect(move).toBeVisible();
+      await scan(page, "Library and open Up next, coarse pointer", info);
+      await move.tap();
+      const menu = page.getByRole("menu", { name: "Up next actions for Charlie" });
+      await menu.getByRole("menuitem", { name: "Move to top" }).tap();
+      await expect(queue.getByRole("button", { name: /^Reorder/u }).first()).toHaveAccessibleName(
+        "Reorder Charlie",
+      );
+      await expect(move).toBeFocused();
+    },
+  );
+});
+
+async function expectReachable(control: Locator): Promise<void> {
+  await expect(control).toBeInViewport({ ratio: 1 });
+  await expect(control).not.toHaveCSS("outline-style", "none");
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const top = document.elementFromPoint(
+          bounds.left + bounds.width / 2,
+          bounds.top + bounds.height / 2,
+        );
+        return top !== null && element.contains(top);
+      }),
+    )
+    .toBe(true);
+}

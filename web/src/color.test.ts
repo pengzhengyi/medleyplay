@@ -28,6 +28,23 @@ describe("the shades of a chosen accent", () => {
     expect(shades.dark).toBe("#ffd84d");
   });
 
+  it.each(["#0b8a70", "#767676", "#ffd84d", "#e0245e", "#dd88cc", "#ffffff"])(
+    "keeps %s readable on the tinted light page and as a filled button",
+    (accent) => {
+      const { light, lightInk } = shadesOf(accent);
+      const tintedPage = `#${channels("#eef2f0")
+        .map((channel, index) =>
+          Math.round(channel * 0.88 + (channels(light)[index] ?? 0) * 0.12)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`;
+
+      expect(contrast(light, tintedPage)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(lightInk, light)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
   it("lightens a deep color for dark pages", () => {
     const shades = shadesOf("#1a237e");
 

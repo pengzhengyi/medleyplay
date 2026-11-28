@@ -11,7 +11,7 @@ export interface LyricsMatchStatus {
   readonly choiceJobId?: number | null;
 }
 
-function feedback(match: LyricsMatch, t: ReturnType<typeof useWords>): LyricsMatchStatus {
+export function feedback(match: LyricsMatch, t: ReturnType<typeof useWords>): LyricsMatchStatus {
   switch (match.state) {
     case "searching":
       return { state: "searching", note: t("Searching lyrics sites…") };

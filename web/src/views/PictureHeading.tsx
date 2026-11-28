@@ -19,6 +19,7 @@ export function PictureHeading({
   picture,
   heart,
   edit,
+  action,
   playPlace,
   className,
   children,
@@ -31,6 +32,7 @@ export function PictureHeading({
   readonly picture: ReactNode;
   readonly heart?: ReactNode;
   readonly edit?: ReactNode;
+  readonly action?: ReactNode;
   /** The element Play and Shuffle are drawn in, first on the line of buttons. */
   readonly playPlace: Ref<HTMLDivElement>;
   /** The class of what the page is of, beside `picture-heading`. */
@@ -67,7 +69,14 @@ export function PictureHeading({
           <div className="picture-actions">
             <div className="picture-play" ref={playPlace} />
             {heart}
-            {edit}
+            {action ? (
+              <div className="picture-tools">
+                {edit}
+                {action}
+              </div>
+            ) : (
+              edit
+            )}
           </div>
         </div>
       </div>

@@ -978,6 +978,10 @@ export function Library({
             missingPhotos={missingPhotos}
             missingCovers={{ ...missingCovers, onUsed: library.reloadTracks }}
             missingDetailsRevision={String(library.refreshes)}
+            albumLyrics={{
+              version: String(library.lyricsMatchRevision),
+              editor: (track) => lyricsOf(track)?.editor,
+            }}
             toDo={toDo}
           />
         ) : (

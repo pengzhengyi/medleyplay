@@ -391,7 +391,7 @@ def build_services(  # noqa: PLR0913, PLR0915
         image_search=ImageSearchService(units, plugins, jobs, tavily_keys),
         lyrics=LyricsService(units, clock, changes.tell, jobs=jobs),
         lyrics_search=LyricsSearchService(units, plugins, jobs, lyrics_jobs, changes.tell),
-        lyrics_match=LyricsMatchService(units, plugins, jobs, match_jobs.find),
+        lyrics_match=LyricsMatchService(units, plugins, jobs, match_jobs.find, clock),
         missing_details=MissingDetailsService(units, clock, jobs, plugins, changes.tell),
         storage_folder=StorageFolder(
             data_dir,

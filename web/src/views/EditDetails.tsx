@@ -87,6 +87,7 @@ import { PictureFrame } from "./PictureFrame";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
 import { ORIGIN_TAGS } from "./originTags";
+import { SongsCard } from "./SongsCard";
 import { type SongsControls, SongsControlsContext } from "./songsControls";
 import { STATUS_ICONS } from "./statusIcons";
 import { WhichArtist } from "./WhichArtist";
@@ -563,9 +564,9 @@ export function EditDetails({
       }}
     >
       {panel === "songs" && songs !== undefined && (
-        <div className="card songs-card">
+        <SongsCard>
           <SongsControlsContext value={controls}>{songs.editor}</SongsControlsContext>
-        </div>
+        </SongsCard>
       )}
       {panel === "lyrics" && lyrics !== undefined && (
         <div className="card lyrics-card">

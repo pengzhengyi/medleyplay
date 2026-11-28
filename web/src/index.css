@@ -6020,7 +6020,8 @@ dialog.modal::backdrop {
  * fields beside them; a title across, the other text two to a row, numbers three.
  */
 
-.edit-details .card {
+.edit-details .card,
+.modal .songs-card {
   width: min(56rem, calc(100vw - 2rem));
   max-height: min(48rem, 92dvh);
 }
@@ -6052,7 +6053,8 @@ dialog.modal::backdrop {
   font-weight: 400;
 }
 
-.edit-details h2 {
+.edit-details h2,
+.songs-heading h2 {
   margin-bottom: 0.15rem;
 }
 
@@ -6678,12 +6680,13 @@ dialog.modal::backdrop {
  * the rows above, then a row each, its start narrow, its title widest.
  */
 
-.edit-details .songs-card {
+.modal .songs-card {
   /* On the heading instead, so the player stays at the card's very top as the rows scroll. */
   padding-top: 0;
 }
 
-.songs-heading {
+.songs-heading,
+.album-lyrics-review {
   padding-top: 1.25rem;
 }
 
@@ -11402,10 +11405,6 @@ button.rail-order-handle {
   padding: 0.35rem 0.75rem;
 }
 
-.album-lyrics-songs {
-  padding: 0;
-}
-
 .album-lyrics-song {
   display: flex;
   align-items: center;
@@ -11421,7 +11420,7 @@ button.rail-order-handle {
   text-align: end;
 }
 
-.album-lyrics-songs .song-lyrics {
+.album-lyrics-song .song-lyrics {
   flex-shrink: 0;
 }
 

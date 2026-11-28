@@ -1010,6 +1010,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Album **Auto-Match lyrics** opens in the Songs window, with a scrollable
+  list and a close button that stays in view.
+
 - Storage eviction retires the Download before reclaiming its file. A failed
   commit leaves the audio intact, and new downloads wait for measured space.
 - Retired download files are reclaimed without a server restart, while active

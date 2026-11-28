@@ -1,3 +1,4 @@
+import * as sortable from "@dnd-kit/sortable";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +18,35 @@ afterEach(() => {
 });
 
 describe("queue updates during playback", () => {
+  it("does not recompute unchanged drag controls when a menu opens", async () => {
+    const useSortable = vi.spyOn(sortable, "useSortable");
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 3 },
+        ],
+      },
+    });
+    const tracks = new Map([
+      [2, trackOf(2, "Long Road")],
+      [3, trackOf(3, "Outro")],
+    ]);
+    try {
+      render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} />);
+      useSortable.mockClear();
+
+      await userEvent.click(screen.getByRole("button", { name: "Up next actions for Long Road" }));
+
+      expect(screen.getByRole("menu")).toBeVisible();
+      expect(useSortable.mock.calls.map(([options]) => options.id)).not.toContain("c");
+    } finally {
+      useSortable.mockRestore();
+    }
+  });
+
   it("reuses unchanged row artwork when the queue advances", async () => {
     const renderCover = vi.spyOn(covers, "Cover");
     const player = playerOf({

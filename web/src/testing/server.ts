@@ -46,6 +46,9 @@ import { type Origins, type Values, shownOf } from "../library/details";
 import { type FavoriteGroups, albumKey } from "../library/favoriteGroups";
 import { fold } from "../library/views";
 import { type SavedShortcuts, openAccount } from "../shortcuts";
+import { artistIdOf, trackOf } from "./tracks";
+
+export { artistIdOf, trackOf } from "./tracks";
 
 /** An answer: a status and a JSON body. */
 export interface Answer {
@@ -89,50 +92,6 @@ export function serve(routes: Routes): { readonly calls: string[] } {
 /** Alice, the admin. */
 export const ALICE: Account = { id: 1, username: "alice", display_name: "Alice", role: "admin" };
 
-/** A Track that can play, with `title` and the id `id`. */
-export function trackOf(id: number, title: string, change: Partial<Track> = {}): Track {
-  return {
-    id,
-    title,
-    artist: "The Band",
-    album: "Blue",
-    album_artist: "",
-    track_number: null,
-    disc_number: null,
-    year: null,
-    genre: "",
-    duration_ms: 187_000,
-    added_at: "2026-10-01T12:00:00Z",
-    favorite: false,
-    rating: null,
-    play_count: 0,
-    last_played_at: null,
-    availability: "ok",
-    downloaded: false,
-    download_failed: false,
-    download_failure_job_id: null,
-    site: null,
-    video: null,
-    segment_of: null,
-    split: false,
-    has_lyrics: false,
-    kind: "song",
-    kind_reason:
-      change.segment_of !== undefined && change.segment_of !== null
-        ? "segment"
-        : change.split === true
-          ? "split"
-          : "length",
-    cover: null,
-    community: null,
-    album_rating: null,
-    ...change,
-    artists: change.artists ?? namesOf(change.artist ?? "The Band"),
-    artist_ids:
-      change.artist_ids ?? (change.artists ?? namesOf(change.artist ?? "The Band")).map(artistIdOf),
-  };
-}
-
 /** The id of another artist called Jay than the name's first, as its own songs are bound. */
 export const OTHER_JAY = "artist-jay-blue-night";
 
@@ -157,19 +116,6 @@ export function twoJaysSongs(): Track[] {
     trackOf(1, "星晴", { artist: "Jay", album: "Jay" }),
     trackOf(2, "Blue Night", { artist: "Jay", album: "Blue Night", artist_ids: [OTHER_JAY] }),
   ];
-}
-
-/**
- * The id of the Library's artist a name names, as the server binds a name no one linked:
- * one artist for each name, compared folded.
- */
-export function artistIdOf(name: string): string {
-  return `artist-${fold(name.trim())}`;
-}
-
-/** The artists a Track writing `artist` lists while its name isn't split: the name, if any. */
-function namesOf(artist: string): readonly string[] {
-  return artist.trim() === "" ? [] : [artist.trim()];
 }
 
 /**

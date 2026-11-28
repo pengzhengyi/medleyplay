@@ -1,5 +1,6 @@
 """The built-in Library plugins, a Job runner, and the Library and playback services."""
 
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.catalog import CatalogService
@@ -15,9 +17,10 @@ from medleyplay.application.job_runner import JobRunner
 from medleyplay.application.jobs import AnyJobKind, JobService
 from medleyplay.application.libraries import LibraryService, scan_library_kind
 from medleyplay.application.linked_accounts import LinkedAccountService
-from medleyplay.application.playback import PlaybackService, cache_source_kind
+from medleyplay.application.playback import CACHE_KIND, PlaybackService, cache_source_kind
 from medleyplay.application.plugins import Lineup, PluginService
 from medleyplay.application.silences import SilenceService, find_silences_kind
+from medleyplay.domain.accounts import AccountId
 from medleyplay.domain.jobs import JobId, JobState, JobView
 from medleyplay.domain.libraries import LibraryId
 from medleyplay.persistence.schema import LibraryRow
@@ -26,6 +29,32 @@ from medleyplay.plugin_host.loader import plugin_names
 from tests.support.fakes import FakeClock, MemorySecrets
 
 LIBRARY_PLUGINS = ("fsspec-library", "tinytag-tags", "ffmpeg")
+
+
+@contextmanager
+def hold_cache_jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep compressed members in Preparing until the caller has checked that state."""
+    release = threading.Event()
+    launch = JobRunner._launch  # noqa: SLF001 -- delay starting the cache worker process
+
+    def wait_to_launch(
+        runner: JobRunner,
+        job_id: JobId,
+        kind: AnyJobKind,
+        request: object,
+        login_account: AccountId | None,
+    ) -> None:
+        if kind.name == CACHE_KIND and not release.wait(30):
+            message = "The test did not release the cache worker."
+            raise AssertionError(message)
+        launch(runner, job_id, kind, request, login_account)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(JobRunner, "_launch", wait_to_launch)
+        try:
+            yield
+        finally:
+            release.set()
 
 
 def library_row(units: sessionmaker[Session], clock: FakeClock) -> LibraryId:

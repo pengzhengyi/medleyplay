@@ -9,7 +9,15 @@ from typing import Any, Final
 
 from pydantic import BaseModel, JsonValue
 
-from medleyplay.plugin_api import API_VERSION, ExtensionPoint, Operation, Plugin, check_key
+from medleyplay.plugin_api import (
+    API_VERSION,
+    SOURCE_DOWNLOADER,
+    DownloadBackend,
+    ExtensionPoint,
+    Operation,
+    Plugin,
+    check_key,
+)
 from medleyplay.plugin_host.wire import Loaded, Loading, Quarantined
 
 BUILT_IN_PLUGINS: Final = "medleyplay.plugins"
@@ -38,16 +46,24 @@ class Endpoint:
     plugin: str
     parse: Callable[[JsonValue], BaseModel]
     invoke: Callable[[BaseModel], BaseModel]
+    downloader: DownloadBackend | None = None
 
 
 class _PluginRegistry:
     """The registry one plugin registers into; it checks every key as it is added."""
 
-    def __init__(self, plugin: str, taken: Mapping[tuple[str, str], str]) -> None:
+    def __init__(
+        self,
+        plugin: str,
+        taken: Mapping[tuple[str, str], str],
+        declarations: Mapping[str, DownloadBackend],
+    ) -> None:
         self._plugin = plugin
         self._taken = taken
+        self._declarations = declarations
         self.endpoints: dict[Address, Endpoint] = {}
         self.keys: dict[str, list[str]] = {}
+        self.downloaders: dict[str, DownloadBackend] = {}
 
     def add[P](self, point: ExtensionPoint[P], key: str, provider: P) -> None:
         check_key(key)
@@ -55,8 +71,16 @@ class _PluginRegistry:
         if holder is not None or key in self.keys.get(point.name, []):
             message = f"{point.name} key {key!r} is already taken by {holder or 'this plugin'}."
             raise ValueError(message)
+        downloader = None
+        if point.name == SOURCE_DOWNLOADER.name:
+            downloader = self._declarations.get(key) or DownloadBackend(
+                key=key, site=key, revision="1"
+            )
+            self.downloaders[key] = downloader
         for name, operation in point.operations.items():
-            self.endpoints[point.name, key, name] = _endpoint(self._plugin, operation, provider)
+            self.endpoints[point.name, key, name] = _endpoint(
+                self._plugin, operation, provider, downloader
+            )
         self.keys.setdefault(point.name, []).append(key)
 
 
@@ -64,6 +88,7 @@ def _endpoint[P](
     plugin: str,
     operation: Operation[P, Any, Any],  # Any: each operation has its own models
     provider: P,
+    downloader: DownloadBackend | None,
 ) -> Endpoint:
     # Picking the method now fails registration, rather than the first call, when the
     # provider lacks it.
@@ -74,6 +99,7 @@ def _endpoint[P](
         plugin=plugin,
         parse=operation.request.model_validate,
         invoke=lambda request: operation.invoke(provider, request),
+        downloader=downloader,
     )
 
 
@@ -97,7 +123,11 @@ def load_plugins(
         endpoints.update(registry.endpoints)
         taken.update({(point, key): name for point, keys in registry.keys.items() for key in keys})
         report(
-            Loaded(name=name, keys={point: tuple(keys) for point, keys in registry.keys.items()})
+            Loaded(
+                name=name,
+                keys={point: tuple(keys) for point, keys in registry.keys.items()},
+                downloaders=tuple(registry.downloaders.values()),
+            )
         )
     return endpoints
 
@@ -111,8 +141,16 @@ def _register(package: str, name: str, taken: Mapping[tuple[str, str], str]) -> 
     if plugin.api_version != API_VERSION:
         message = f"Written for plugin API {plugin.api_version}; this server has {API_VERSION}."
         raise ValueError(message)
-    registry = _PluginRegistry(name, taken)
+    declarations = {backend.key: backend for backend in plugin.downloaders}
+    if len(declarations) != len(plugin.downloaders):
+        message = "A Source Downloader key was declared more than once."
+        raise ValueError(message)
+    registry = _PluginRegistry(name, taken, declarations)
     plugin.register(registry)
+    if unregistered := declarations.keys() - registry.downloaders.keys():
+        names = ", ".join(sorted(unregistered))
+        message = f"Declared Source Downloaders weren't registered: {names}."
+        raise ValueError(message)
     return registry
 
 

@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:compat": "playwright test --config playwright.compat.config.ts",
     "lint:js": "eslint . --cache --cache-location .cache/eslint/",
     "lint:css": "stylelint \"src/**/*.css\" --cache --cache-location .cache/stylelint/",
     "format": "prettier --check . --cache --cache-location .cache/prettier/.prettier-cache",

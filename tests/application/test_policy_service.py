@@ -1,14 +1,17 @@
 """The download policy at work: real download Jobs through `tube`, kept and removed by the rules."""
 
 import os
+import shutil
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import policy as policy_module
@@ -41,7 +44,9 @@ from medleyplay.domain.rules import Favorite, Match, Rules
 from medleyplay.domain.segments import SongRow
 from medleyplay.domain.settings import Settings
 from medleyplay.domain.video_text import Song as ListedSong
+from medleyplay.download_limits import disk_floor
 from medleyplay.persistence.schema import DownloadRow, PlaylistRow, SourceRow
+from medleyplay.plugin_host.job_wire import SelectedDownloader
 from tests.support.audio import Song, wav_bytes
 from tests.support.factories import NewAccountFactory, SourceKeyFactory, TrackDetailsFactory
 from tests.support.fakes import FakeClock, MemorySecrets
@@ -153,13 +158,13 @@ def test_policy_admission_cannot_queue_over_a_just_committed_manual_download(
 ) -> None:
     [track] = _tracks(site, 1)
     source_id = _source(units, track)
-    capabilities = site.plugins.available_keys
+    downloader_for = site.plugins.downloader_for
 
-    def finish_upload() -> dict[str, list[str]]:
+    def finish_upload(kind: str) -> SelectedDownloader | None:
         _add_file_by_hand(site, track)
-        return capabilities()
+        return downloader_for(kind)
 
-    monkeypatch.setattr(site.plugins, "available_keys", finish_upload)
+    monkeypatch.setattr(site.plugins, "downloader_for", finish_upload)
 
     assert site.downloads.start_for(alice.id, source_id) is None
     assert site.jobs.latest(DOWNLOAD_KIND, download_target(source_id)) is None
@@ -201,6 +206,224 @@ def test_a_lowered_limit_removes_what_no_one_keeps_least_favorite_first(
 
     assert (evaluation.removed, _stored(units)) == (1, {_source(units, loved)})
     assert sorted(path.name for path in (site.data_dir / "downloads").iterdir()) == [kept.name]
+
+
+def test_a_failed_eviction_commit_keeps_every_current_download_and_its_bytes(
+    site: Site,
+    policy: PolicyService,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    settings: SettingsService,
+    alice: Account,
+) -> None:
+    tracks = _tracks(site, 2)
+    _keep(site, alice, tracks)
+    _downloaded(site, policy, units, tracks)
+    _keep(site, alice, tracks, keep=False)
+    clock.advance(REST + timedelta(hours=1))
+    _limit(settings, alice, 0)
+    sources = _stored(units)
+    files = [site.saved_file(source) for source in sources]
+    current = {file: file.read_bytes() for file in files}
+
+    def reject_retirement(db: Session) -> None:
+        if db.scalar(select(DownloadRow.source_id).limit(1)) is None:
+            message = "Synthetic eviction commit failure."
+            raise SQLAlchemyError(message)
+
+    event.listen(units, "before_commit", reject_retirement)
+    try:
+        evaluation = policy.evaluate()
+    finally:
+        event.remove(units, "before_commit", reject_retirement)
+
+    assert evaluation.error is not None
+    assert "eviction commit failure" in evaluation.error
+    assert _stored(units) == sources
+    assert {file: file.read_bytes() for file in current} == current
+
+
+def test_failed_eviction_cleanup_leaves_retired_bytes_for_startup_not_a_broken_download(
+    site: Site,
+    policy: PolicyService,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    settings: SettingsService,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [track] = _tracks(site, 1)
+    _keep(site, alice, [track])
+    _downloaded(site, policy, units, [track])
+    _keep(site, alice, [track], keep=False)
+    clock.advance(REST + timedelta(hours=1))
+    _limit(settings, alice, 0)
+    source = _source(units, track)
+    retired = site.saved_file(source)
+    before = retired.read_bytes()
+    unlink = os.unlink
+
+    def fail_cleanup(path: str, *, dir_fd: int | None = None) -> None:
+        if path == retired.name:
+            raise PermissionError
+        unlink(path, dir_fd=dir_fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", fail_cleanup)
+        evaluation = policy.evaluate()
+
+    assert _stored(units) == set()
+    assert evaluation.removed == 1
+    assert evaluation.failed_actions == ("Reclaiming a retired Download: PermissionError.",)
+    assert retired.read_bytes() == before
+
+    _add_file_by_hand(site, track)
+    site.downloads.sweep()
+
+    assert not retired.exists()
+    assert site.saved_file(source).read_bytes() == wav_bytes(Song(seconds=2))
+
+
+def test_a_same_size_replacement_invalidates_a_planned_eviction(
+    site: Site,
+    policy: PolicyService,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    settings: SettingsService,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [track] = _tracks(site, 1)
+    _keep(site, alice, [track])
+    _downloaded(site, policy, units, [track])
+    _keep(site, alice, [track], keep=False)
+    clock.advance(REST + timedelta(hours=1))
+    _limit(settings, alice, 0)
+    source = _source(units, track)
+    original = site.saved_file(source)
+    new = original.with_name(f"{source}-{uuid.uuid4().hex}.m4a")
+
+    def replace_after_snapshot(state: PolicyState) -> Plan:
+        planned = plan(state)
+        new.write_bytes(original.read_bytes())
+        with units.begin() as db:
+            db.get_one(DownloadRow, source).file_name = new.name
+        return planned
+
+    monkeypatch.setattr(policy_module, "plan", replace_after_snapshot)
+    evaluation = policy.evaluate()
+
+    assert evaluation.plan_dropped
+    assert evaluation.removed == 0
+    assert site.saved_file(source) == new
+    assert new.read_bytes() == original.read_bytes()
+
+
+def test_eviction_does_not_spend_blocks_still_held_by_a_reader(
+    site: Site,
+    policy: PolicyService,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    settings: SettingsService,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old, wanted = _tracks(site, 2)
+    _keep(site, alice, [old])
+    _downloaded(site, policy, units, [old])
+    old_source = _source(units, old)
+    file = site.saved_file(old_source)
+    before = file.read_bytes()
+    opened = site.playback.open_audio(old_source)
+    _keep(site, alice, [wanted])
+    clock.advance(REST + timedelta(hours=1))
+    _limit(settings, alice, 2 * SONG_ESTIMATE)
+    disk = shutil.disk_usage(site.data_dir)
+    still_in_use = disk._replace(free=disk_floor(disk.total) + SONG_ESTIMATE - 1)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: still_in_use)
+
+    try:
+        evaluation = policy.evaluate()
+
+        assert (evaluation.removed, evaluation.started) == (1, 0)
+        assert evaluation.shortfalls[wanted] == Shortfall.DISK_FULL
+        assert not file.exists()
+        assert os.pread(opened.descriptor, opened.length, 0) == before
+    finally:
+        opened.close()
+
+
+def test_a_failed_cache_removal_does_not_make_room_for_downloads(
+    site: Site,
+    policy: PolicyService,
+    clock: FakeClock,
+    settings: SettingsService,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [wanted] = _tracks(site, 1)
+    _keep(site, alice, [wanted])
+    copy = _old_cache_copy(site, clock)
+    _limit(settings, alice, 2 * SONG_ESTIMATE)
+    disk = shutil.disk_usage(site.data_dir)
+    still_in_use = disk._replace(free=disk_floor(disk.total) + SONG_ESTIMATE - 1)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: still_in_use)
+    unlink = Path.unlink
+
+    def keep_copy(path: Path, *, missing_ok: bool = False) -> None:
+        if path == copy:
+            raise PermissionError
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", keep_copy)
+    evaluation = policy.evaluate()
+
+    assert (evaluation.removed, evaluation.started) == (0, 0)
+    assert evaluation.shortfalls[wanted] == Shortfall.DISK_FULL
+    assert evaluation.failed_actions == ("Removing a cache copy: PermissionError.",)
+    assert copy.exists()
+
+
+def test_rechecking_eviction_space_does_not_replace_the_planned_downloads(
+    site: Site,
+    policy: PolicyService,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    settings: SettingsService,
+    alice: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old, wanted, other, favorite = _tracks(site, 4)
+    _keep(site, alice, [old])
+    _downloaded(site, policy, units, [old])
+    retired = site.saved_file(_source(units, old))
+    clock.advance(REST + timedelta(hours=1))
+    _keep(site, alice, [wanted, other, favorite])
+    for track in (other, favorite):
+        site.catalog.set_favorite(alice.id, track, favorite=True)
+    _limit(settings, alice, 2 * SONG_ESTIMATE)
+    snapshot = policy._snapshot  # noqa: SLF001 -- new candidates appear after the removal
+
+    def when_space_changes(
+        db: Session, now: datetime, limit: int | None
+    ) -> policy_snapshot.Snapshot:
+        fresh = snapshot(db, now, limit)
+        if not retired.exists():
+            return fresh
+        state = replace(
+            fresh.state,
+            wanted=tuple(each for each in fresh.state.wanted if each.track_id == wanted),
+            free=fresh.state.min_free() + SONG_ESTIMATE - 1,
+        )
+        return replace(fresh, state=state)
+
+    monkeypatch.setattr(policy, "_snapshot", when_space_changes)
+    evaluation = policy.evaluate()
+
+    assert (evaluation.removed, evaluation.started) == (1, 1)
+    assert site.jobs.latest(DOWNLOAD_KIND, download_target(_source(units, wanted))) is not None
+    for track in (other, favorite):
+        assert site.jobs.latest(DOWNLOAD_KIND, download_target(_source(units, track))) is None
 
 
 def test_nothing_is_removed_within_a_day_of_being_downloaded_or_wanted(
@@ -390,13 +613,13 @@ def _hearing_a_change_while_planning(
     site: Site, policy: PolicyService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Make every snapshot hear a change as it is read, as a concurrent edit would."""
-    available_keys = site.plugins.available_keys
+    downloadable_sites = site.plugins.downloadable_sites
 
-    def heard_a_change() -> dict[str, list[str]]:
+    def heard_a_change() -> frozenset[str]:
         policy.request("catalog")
-        return available_keys()
+        return downloadable_sites()
 
-    monkeypatch.setattr(site.plugins, "available_keys", heard_a_change)
+    monkeypatch.setattr(site.plugins, "downloadable_sites", heard_a_change)
 
 
 def test_a_change_heard_while_planning_drops_the_plan_and_asks_again(

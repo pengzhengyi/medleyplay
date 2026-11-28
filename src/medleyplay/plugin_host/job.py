@@ -25,8 +25,20 @@ from typing import IO, Generic, Literal, TypeVar
 
 from pydantic import BaseModel
 
-from medleyplay.download_receipts import DOWNLOAD_PROGRAM, DownloadStage
-from medleyplay.plugin_api import AiEndpoint, AuthError, NetworkError, Operation, ProviderStopError
+from medleyplay.download_receipts import (
+    DOWNLOAD_PROGRAM,
+    DownloadReason,
+    DownloadStage,
+    reason_message,
+)
+from medleyplay.plugin_api import (
+    DOWNLOAD_PART,
+    AiEndpoint,
+    AuthError,
+    NetworkError,
+    Operation,
+    ProviderStopError,
+)
 from medleyplay.plugin_api.progress import ProgressSink, reporting_to
 from medleyplay.plugin_host.host import peak_memory
 from medleyplay.plugin_host.job_wire import (
@@ -80,7 +92,7 @@ class AnswerFailedError(Exception):
         self,
         message: str,
         *,
-        kind: Literal["gone", "refused", "invalid", "invalid_artifact"],
+        kind: Literal["gone", "refused", "invalid", "invalid_artifact", "backend_unavailable"],
         part: int | None = None,
     ) -> None:
         """Record why the Job fails."""
@@ -125,6 +137,7 @@ class JobContext:
     """The AI providers the Job is lent, in order, keys included; held in memory only."""
     tavily_key: str | None = field(default=None, repr=False)
     held_videos: tuple[str, ...] = ()
+    download_key: str | None = None
     _keys: dict[str, _KeyRecord] = field(default_factory=dict)
     _download_stage: tuple[DownloadStage, int | None] | None = None
     _download_reported_at: float = 0.0
@@ -254,13 +267,20 @@ def main() -> int:
 def run_job(start: JobStart, send: Callable[[ProgressFrame], None]) -> JobFinished | JobFailed:
     """Run `start`'s program and return its outcome, writing its result to the working folder."""
     if start.program != DOWNLOAD_PROGRAM:
-        return _run_job(start, send)
+        return _run_job(start, send, _job_endpoints(start))
+
+    selection = start.downloader
+    if selection is None or start.plugins != (selection.owner,):
+        return _backend_unavailable()
+    endpoints = _job_endpoints(start)
+    if not _matches_downloader(start, endpoints):
+        return _backend_unavailable()
 
     def report(frame: ProgressFrame) -> None:
         if isinstance(frame, DownloadProgress):
             send(frame)
 
-    outcome = _run_job(start, report)
+    outcome = _run_job(start, report, endpoints, download_key=selection.backend.key)
     outcomes = tuple(each.model_copy(update={"last_failure": ""}) for each in outcome.outcomes)
     if isinstance(outcome, JobFailed):
         return outcome.model_copy(
@@ -275,9 +295,18 @@ def run_job(start: JobStart, send: Callable[[ProgressFrame], None]) -> JobFinish
     return outcome.model_copy(update={"outcomes": outcomes})
 
 
-def _run_job(start: JobStart, send: Callable[[ProgressFrame], None]) -> JobFinished | JobFailed:
+def _job_endpoints(start: JobStart) -> dict[Address, Endpoint]:
+    return load_plugins(start.package, start.plugins, lambda _: None)
+
+
+def _run_job(
+    start: JobStart,
+    send: Callable[[ProgressFrame], None],
+    endpoints: Mapping[Address, Endpoint],
+    *,
+    download_key: str | None = None,
+) -> JobFinished | JobFailed:
     work_dir = Path(start.work_dir)
-    endpoints = load_plugins(start.package, start.plugins, lambda _: None)
     context = JobContext(
         work_dir,
         endpoints,
@@ -287,6 +316,7 @@ def _run_job(start: JobStart, send: Callable[[ProgressFrame], None]) -> JobFinis
         ai=start.ai,
         tavily_key=start.tavily_key,
         held_videos=start.held_videos,
+        download_key=download_key,
     )
     try:
         program = _program(start.program)
@@ -328,6 +358,28 @@ def _run_job(start: JobStart, send: Callable[[ProgressFrame], None]) -> JobFinis
             peak_memory=peak_memory(),
         )
     return JobFinished(outcomes=context.outcomes(), peak_memory=peak_memory())
+
+
+def _matches_downloader(start: JobStart, endpoints: Mapping[Address, Endpoint]) -> bool:
+    selection = start.downloader
+    if not isinstance(start.request, dict) or selection is None:
+        return False
+    backend = selection.backend
+    endpoint = endpoints.get((DOWNLOAD_PART.point.name, backend.key, DOWNLOAD_PART.name))
+    return (
+        start.request.get("site") == backend.site
+        and endpoint is not None
+        and endpoint.plugin == selection.owner
+        and endpoint.downloader == backend
+    )
+
+
+def _backend_unavailable() -> JobFailed:
+    return JobFailed(
+        kind="backend_unavailable",
+        message=reason_message(DownloadReason.BACKEND_UNAVAILABLE),
+        peak_memory=peak_memory(),
+    )
 
 
 def _program(path: str) -> JobProgram[BaseModel, BaseModel]:

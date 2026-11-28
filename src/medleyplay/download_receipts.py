@@ -48,6 +48,7 @@ class DownloadReason(StrEnum):
     RETRY_EXHAUSTED = "retry_exhausted"
     ROUTE_CHANGED = "route_changed"
     BACKEND_CHANGED = "backend_changed"
+    BACKEND_UNAVAILABLE = "backend_unavailable"
     REPLACED = "replaced"
 
 
@@ -79,6 +80,7 @@ _REASONS: Final = {
     DownloadReason.RETRY_EXHAUSTED: "Download retry limit reached.",
     DownloadReason.ROUTE_CHANGED: "The configured provider route changed. No retry scheduled.",
     DownloadReason.BACKEND_CHANGED: "The configured download backend changed. No retry scheduled.",
+    DownloadReason.BACKEND_UNAVAILABLE: "The configured download backend is unavailable.",
     DownloadReason.REPLACED: "A local file replaced this download.",
 }
 

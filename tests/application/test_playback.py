@@ -33,7 +33,7 @@ from tests.support.audio import Song, folder_of, wav_bytes, zip_of
 from tests.support.factories import NewAccountFactory, SourceKeyFactory, TrackDetailsFactory
 from tests.support.fakes import FakeClock
 from tests.support.hosts import started_plugins
-from tests.support.libraries import Libraries, running_libraries
+from tests.support.libraries import Libraries, hold_cache_jobs, running_libraries
 
 
 @pytest.fixture
@@ -161,17 +161,22 @@ def test_a_stored_zip_member_opens_as_its_slice_of_the_archive(
 
 
 def test_a_compressed_member_is_prepared_once_then_plays_from_the_cache(
-    running: Libraries, alice: Account, units: sessionmaker[Session], tmp_path: Path
+    running: Libraries,
+    alice: Account,
+    units: sessionmaker[Session],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _scanned(running, alice, LibraryKind.ZIP, _old_mixes(tmp_path))
     track_id, source_id = _sources(units)["deflated.wav"]
 
-    first = running.playback.play(alice, track_id)
-    second = running.playback.play(alice, track_id)
-    assert isinstance(first, Preparing)
-    assert isinstance(second, Preparing)
-    with pytest.raises(ConflictError, match="must be prepared first"):
-        running.playback.open_audio(source_id)
+    with hold_cache_jobs(monkeypatch):
+        first = running.playback.play(alice, track_id)
+        second = running.playback.play(alice, track_id)
+        assert isinstance(first, Preparing)
+        assert isinstance(second, Preparing)
+        with pytest.raises(ConflictError, match="must be prepared first"):
+            running.playback.open_audio(source_id)
     running.wait_for(first.job.id, JobState.SUCCEEDED)
 
     assert second.job.id == first.job.id

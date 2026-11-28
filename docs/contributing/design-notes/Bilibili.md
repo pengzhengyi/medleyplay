@@ -19,6 +19,7 @@
 - [Adding from a link](#adding-from-a-link)
   - [One album file](#one-album-file)
 - [Downloads](#downloads)
+  - [Selecting a downloader](#selecting-a-downloader)
   - [Publishing a Download](#publishing-a-download)
 - [Playing a Download](#playing-a-download)
 - [Video details](#video-details)
@@ -379,6 +380,31 @@ A *Download* points to a Bilibili Source's current saved audio file.
   Temporary space for joins is checked separately, not allocated in advance.
   A full disk fails the Job and its working folder is removed.
 
+### Selecting a downloader
+
+The default downloader key is `bilibili`. To use a different registered
+Source Downloader, set its key in `medleyplay.toml` and restart the
+server. Enable the plugin that owns the key separately. This example
+assumes a plugin registered `bilibili.example`:
+
+```toml
+[download_backends]
+bilibili = "bilibili.example"
+```
+
+In its `Plugin` metadata, the alternate adapter declares its key, site,
+and revision with `DownloadBackend`. The key must be registered by that
+plugin on `SOURCE_DOWNLOADER`. Increase the revision when the adapter
+changes independently of Medleyplay. Metadata lookup, login, and the
+configured route still belong to the site, not to the adapter.
+
+The Job process loads only the selected plugin and checks the declaration
+before calling it. Automatic retries use the same backend identity and
+route, or stop. An unavailable backend does not fall back to another one.
+An explicit Retry creates a fresh Job using the current selection, but
+changing adapters does not clear a Download Hold. A join still records
+FFmpeg as the producer of its saved file.
+
 ### Publishing a Download
 
 The download Job and manual upload use the same path. After the writer stops,
@@ -392,11 +418,13 @@ cannot publish after a manual replacement wins the same database write
 transaction. Play and storage policy also recheck the pointer when queuing work,
 so they cannot schedule a download over a file just added by hand.
 
-The server keeps replaced files until startup so a reader can finish. Startup
-reclaims unreferenced files, except inputs of active silence Jobs. It identifies
-the download directory by filesystem identity, not path capitalization. A
-silence result applies only to the same file it read; if the file changes or an
-old request lacks a verifiable identity, find the gaps again.
+The server reclaims retired audio during storage policy evaluations and at
+startup. Live upload staging and inputs of active silence Jobs are kept during
+policy evaluations. An open audio stream keeps reading its original file.
+If playback reads a name just before it is reclaimed, it checks the current
+name once before giving up. A silence result applies only to the same file
+it read; if the file changes or a request lacks a verifiable identity, find
+the gaps again.
 
 ## Playing a Download
 

@@ -9,6 +9,7 @@ no site.
 """
 
 import http.server
+import os
 import shutil
 import threading
 import wave
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import uvicorn
 
+from medleyplay.plugin_host.loader import plugin_names
 from medleyplay.server import PluginSource, Settings, build_app
 
 PORT = 4174
@@ -52,10 +54,22 @@ def local_check() -> str:
     return f"http://127.0.0.1:{server.server_port}/generate_204"
 
 
-def serve(data_dir: Path, port: int, source: PluginSource = PluginSource()) -> None:  # noqa: B008 -- a frozen value
+def serve(
+    data_dir: Path,
+    port: int,
+    source: PluginSource = PluginSource(),  # noqa: B008 -- a frozen value
+    *,
+    local_library_only: bool = False,
+) -> None:
     """Run a server on `port` over `data_dir`, with the plugins in `source`."""
     data_dir.mkdir(parents=True, exist_ok=True)
     config = f'[[mode.checks]]\nurl = "{local_check()}"\nstatus = 204\n'
+    if local_library_only:
+        config += "".join(
+            f"\n[plugins.{name}]\nenabled = false\n"
+            for name in plugin_names(source.package)
+            if name not in {"fsspec-library", "tinytag-tags"}
+        )
     (data_dir / "medleyplay.toml").write_text(config, encoding="utf-8")
     settings = Settings(data_dir=data_dir, allowed_hosts=("127.0.0.1", "localhost"))
     uvicorn.run(build_app(settings, source), host="127.0.0.1", port=port)
@@ -69,11 +83,13 @@ def main() -> None:
     silence(music / "Alpha.wav", 60)
     silence(music / "Bravo.wav", 60)
     silence(music / "Charlie.wav", 2)
-    silence(ROOT / "Delta.wav", 60)
+    silence(ROOT / "Delta.wav", int(os.environ.get("MEDLEYPLAY_E2E_ZIP_SECONDS", "60")))
     with zipfile.ZipFile(ROOT / "Old Mixes.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         archive.write(ROOT / "Delta.wav", "Delta.wav")
     (ROOT / "Delta.wav").unlink()
-    serve(ROOT / "data", PORT)
+    serve(
+        ROOT / "data", PORT, local_library_only=os.environ.get("MEDLEYPLAY_E2E_LOCAL_ONLY") == "1"
+    )
 
 
 if __name__ == "__main__":

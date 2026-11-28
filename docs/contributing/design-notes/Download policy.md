@@ -285,13 +285,17 @@ first:
 - **The removals are checked again where they happen, and go together or not at
   all,** since the plan's Downloads were sized to fit once all of them are gone.
   The transaction takes the write lock with its first statement, then plans the
-  removable files again from the rows as they are now. Only if every planned
-  removal is still among them are the rows deleted and the files renamed to
-  `downloads/.removed-<id>-<uuid>`; after the commit the renamed files and the
-  cache copies are unlinked. A rename that fails puts back the ones before it. A Job that completes later
-  renames its own file over `<source id>.<ext>`, which no removal touches. A crash
-  leaves either the row with no file, which plays by downloading again, or a
-  renamed file no row names, which the sweep at startup removes.
+  removable files again from the rows as they are now. Every planned removal
+  must still qualify, and each Download must still name the same file.
+  Commit the row removals together before unlinking the retired files. A
+  failed commit leaves the current files intact. If cleanup is interrupted,
+  startup reclaims files with no current Download or active silence input.
+  A replacement uses a new name, so cleanup never deletes its bytes.
+  Cache copies are unlinked separately.
+- **Confirm room before starting work that depended on removal.** Use current
+  disk space, the storage limit, and active reservations without counting
+  further removals. A failed unlink or an open reader can leave the disk
+  space in use after the Download row is gone.
 - **A plan is acted on fresh or not at all.** When anything requested an
   evaluation after the snapshot was read, or a planned removal no longer may
   go, the whole plan is dropped, its Downloads too, and the policy asks for the

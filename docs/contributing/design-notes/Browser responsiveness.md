@@ -611,12 +611,12 @@ expanding it into a shared-label provider or changing gallery access.
 ### Gallery-owned translation
 
 > [!NOTE]
-> **In progress.** Album cards also share the gallery's existing translator,
+> **Implemented.** Album cards also share the gallery's existing translator,
 > without changing the default kind-mark interface.
 
 `KindMarkWithWords` takes a required `t: Words` and retains the current
-rendering and lyrics-context read. The existing `KindMark` becomes a
-small wrapper that obtains `useWords` and delegates to that renderer.
+rendering and lyrics-context read. `KindMark` is a small wrapper that
+obtains `useWords` and delegates to that renderer.
 `AlbumList` already subscribes for its metadata labels; it passes that
 translator to `KindMarkWithWords`. Other callers keep using `KindMark`.
 An internal props type keeps the two component signatures consistent.
@@ -627,18 +627,46 @@ parent list. All card markup, labels, glyphs, styles, links, keyboard
 behavior, and browser search stay unchanged. No new provider, label
 cache, viewport policy, or dependency is introduced.
 
-A build-only diagnostic on the large catalog meets the prospective
-bar: six of seven content and scripting pairs improve, with median
-paired savings of 35.8 ms content and 35.6 ms scripting. This is not
-production retention evidence.
+The production comparison uses the same seven-pair large-catalog bar,
+with source provenance limited to `KindMark.tsx` and `Views.tsx`.
+The default wrapper remains covered outside the gallery; focused tests
+verify supplied-language changes and lyrics-only context refresh on
+the same DOM node.
 
-The implementation must preserve existing tests and add focused coverage
-for the supplied translator and context-only refresh. Retention uses
-the same seven-pair large-catalog bar and controls above, with source
-provenance limited to `KindMark.tsx` and `Views.tsx`. Default-wrapper
-behavior remains covered outside the gallery. If the candidate misses
-the bar, drop it rather than expanding this step into a provider or
-viewport-driven rendering.
+On a four-core GitHub-hosted Linux runner, seven alternating pairs use
+7,000 synthetic tracks with varied durations and 3,262 album cards.
+Each browser invocation has an unrecorded warmup. Both production
+builds use the same dependencies and backend, and complete card counts
+and contents match.
+
+| Albums measure | Baseline median | Implementation median | Median paired saving |
+| --- | ---: | ---: | ---: |
+| Click to content | 172.5 ms | 142.4 ms | 21.2 ms (12.4%) |
+| Scripting | 160.2 ms | 130.0 ms | 20.7 ms (13.2%) |
+| Click to frame opportunity | 304.2 ms | 276.6 ms | 18.3 ms (6.3%) |
+
+Every primary pair improves. The captured kind-mark CPU frame falls
+from about 33 to 17 ms; the gallery renderer no longer calls `useWords`
+per card. These sampled, inclusive values are not added to the timing
+savings, and a frame opportunity is not an exact paint timestamp.
+
+Three-pair controls cover 1,906 tracks, 210 tracks, full-album grouping,
+and direct loading. Albums has paired content savings of 10.4, 1.1,
+1.6, and 25.6 ms, respectively. The small-catalog frame control is
+0.3 ms slower. Artist controls are small and mixed; no improvement is
+claimed for them. No control shows a repeatable threshold regression.
+
+Each hosted cohort starts at load no greater than half the core count
+and rejects samples above the core count. Observed load is 0.81–2.28;
+CPU steal is below 0.003%, and baseline medians stay within 11% of their
+own reference samples. The hosted matrix is used because later local
+control attempts could not start under their quiet-load gate.
+
+A separate Mac production comparison also improves in all seven
+primary pairs, with a paired 34.9 ms content saving. Its absolute
+timings are not compared with Linux timings. Neither the build-only
+prototype nor the blocked local control starts substitute for the
+complete hosted matrix. No startup or INP improvement is claimed.
 
 ## Further investigations
 

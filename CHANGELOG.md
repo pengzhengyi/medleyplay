@@ -1012,6 +1012,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Album **Auto-Match lyrics** opens in the Songs window, with a scrollable
   list and a close button that stays in view.
+- Skip repeated navigation by keyboard. Light-theme controls and error messages
+  have better contrast, rating and artist-link targets are larger, and closing
+  Devices returns focus to its button.
 
 - Storage eviction retires the Download before reclaiming its file. A failed
   commit leaves the audio intact, and new downloads wait for measured space.

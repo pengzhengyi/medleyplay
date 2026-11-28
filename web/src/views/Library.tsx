@@ -323,6 +323,11 @@ export function Library({
   const [listingShortcuts, setListingShortcuts] = useState(false);
   // Whether the guide to listening on another device is open.
   const [listening, setListening] = useState(false);
+  const devicesButton = useRef<HTMLButtonElement>(null);
+  const closeDevices = () => {
+    setListening(false);
+    devicesButton.current?.focus({ preventScroll: true });
+  };
   const devices = useDeviceManagement(
     !admin
       ? null
@@ -338,6 +343,7 @@ export function Library({
   );
   // The header stays at the top, so what else stays there sits under it, however tall it is.
   const top = useRef<HTMLElement>(null);
+  const content = useRef<HTMLElement>(null);
   const deck = useRef<HTMLElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -834,6 +840,16 @@ export function Library({
         .filter(Boolean)
         .join(" ")}
     >
+      <a
+        className="skip-to-main"
+        href="#library-content"
+        onClick={(event) => {
+          event.preventDefault();
+          content.current?.focus();
+        }}
+      >
+        {t("Skip to main content")}
+      </a>
       <header ref={top} className="top">
         <h1>
           <a className="wordmark" href={hrefOf({ view: "library" })} aria-label="medleyplay">
@@ -881,6 +897,7 @@ export function Library({
         </div>
         <ThemeSwitch />
         <button
+          ref={devicesButton}
           type="button"
           className="icon listen-button"
           aria-label={t("Devices")}
@@ -931,7 +948,7 @@ export function Library({
         }}
         account={{ name: account.display_name, onSignOut: signOut }}
       />
-      <main>
+      <main id="library-content" ref={content} tabIndex={-1}>
         {library.error !== "" && <p role="alert">{library.error}</p>}
         {library.loaded ? (
           <CurrentView
@@ -1203,13 +1220,7 @@ export function Library({
         <LazyPart
           doing="Loading…"
           frame={(shown) => (
-            <DialogOpening
-              className="listen"
-              title={t("Devices")}
-              onClose={() => {
-                setListening(false);
-              }}
-            >
+            <DialogOpening className="listen" title={t("Devices")} onClose={closeDevices}>
               {shown}
             </DialogOpening>
           )}
@@ -1221,9 +1232,7 @@ export function Library({
             username={account.username}
             load={api.addresses}
             playback={playback.picker}
-            onClose={() => {
-              setListening(false);
-            }}
+            onClose={closeDevices}
           />
         </LazyPart>
       )}

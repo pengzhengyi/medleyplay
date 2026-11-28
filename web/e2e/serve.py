@@ -11,6 +11,7 @@ no site.
 import http.server
 import os
 import shutil
+import sys
 import threading
 import wave
 import zipfile
@@ -20,11 +21,15 @@ import uvicorn
 
 from medleyplay.plugin_host.loader import plugin_names
 from medleyplay.server import PluginSource, Settings, build_app
+from medleyplay.web.pages import CLIENT_DIR
 
 PORT = 4174
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent / ".cache" / "e2e"
 RATE = 8000
+
+sys.path.insert(0, str(HERE.parents[1]))
+from tests.support.fakes import MemorySecrets  # noqa: E402 -- the fixture is in the repository
 
 
 def silence(path: Path, seconds: int) -> None:
@@ -60,6 +65,7 @@ def serve(
     source: PluginSource = PluginSource(),  # noqa: B008 -- a frozen value
     *,
     local_library_only: bool = False,
+    client_dir: Path = CLIENT_DIR,
 ) -> None:
     """Run a server on `port` over `data_dir`, with the plugins in `source`."""
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -72,23 +78,32 @@ def serve(
         )
     (data_dir / "medleyplay.toml").write_text(config, encoding="utf-8")
     settings = Settings(data_dir=data_dir, allowed_hosts=("127.0.0.1", "localhost"))
-    uvicorn.run(build_app(settings, source), host="127.0.0.1", port=port)
+    app = build_app(settings, source, secrets=MemorySecrets(), client_dir=client_dir)
+    uvicorn.run(app, host="127.0.0.1", port=port)
 
 
 def main() -> None:
     """Make the music and the data folder, then become the server."""
-    shutil.rmtree(ROOT, ignore_errors=True)
-    music = ROOT / "Music"
+    accessibility = os.environ.get("MEDLEYPLAY_E2E_ACCESSIBILITY") == "1"
+    root = ROOT.with_name("accessibility-e2e") if accessibility else ROOT
+    port = 4181 if accessibility else PORT
+    client_dir = ROOT.with_name("accessibility-client") if accessibility else CLIENT_DIR
+    if root.exists():
+        shutil.rmtree(root)
+    music = root / "Music"
     music.mkdir(parents=True)
     silence(music / "Alpha.wav", 60)
     silence(music / "Bravo.wav", 60)
     silence(music / "Charlie.wav", 2)
-    silence(ROOT / "Delta.wav", int(os.environ.get("MEDLEYPLAY_E2E_ZIP_SECONDS", "60")))
-    with zipfile.ZipFile(ROOT / "Old Mixes.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.write(ROOT / "Delta.wav", "Delta.wav")
-    (ROOT / "Delta.wav").unlink()
+    silence(root / "Delta.wav", int(os.environ.get("MEDLEYPLAY_E2E_ZIP_SECONDS", "60")))
+    with zipfile.ZipFile(root / "Old Mixes.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write(root / "Delta.wav", "Delta.wav")
+    (root / "Delta.wav").unlink()
     serve(
-        ROOT / "data", PORT, local_library_only=os.environ.get("MEDLEYPLAY_E2E_LOCAL_ONLY") == "1"
+        root / "data",
+        port,
+        local_library_only=os.environ.get("MEDLEYPLAY_E2E_LOCAL_ONLY") == "1",
+        client_dir=client_dir,
     )
 
 

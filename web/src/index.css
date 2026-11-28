@@ -15,7 +15,7 @@
   --ink: #17201d;
   --muted: #5d6b67;
   --line: #dbe2df;
-  --accent: var(--chosen-accent-light, #0b8a70);
+  --accent: var(--chosen-accent-light, #00705a);
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --caution: #8a4b00;
   --caution-soft: rgb(196 120 20 / 14%);
@@ -164,7 +164,7 @@ h2 {
 }
 
 [role="alert"] {
-  color: #d1495b;
+  color: var(--no);
 }
 
 /* Icon controls: quiet until pointed at. */
@@ -1018,6 +1018,21 @@ button[aria-disabled="true"] {
 
   /* Clipped rather than scrolled: the window scrolls, so what sticks, sticks to it. */
   overflow-x: clip;
+}
+
+.skip-to-main {
+  position: fixed;
+  z-index: 20;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.skip-to-main:not(:focus) {
+  clip-path: inset(50%);
 }
 
 .section {
@@ -3185,6 +3200,10 @@ button[aria-disabled="true"] {
   font-weight: 700;
 }
 
+.views-avatar::before {
+  content: attr(data-initial);
+}
+
 .views-account-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4244,7 +4263,8 @@ details.dropdown[open] > summary.filter-summary {
 }
 
 .tracks button.star {
-  width: 1.45rem;
+  width: 1.5rem;
+  min-width: 24px;
   height: 1.75rem;
   font-size: 0.95rem;
 }
@@ -4669,7 +4689,7 @@ button.icon.heart.on:hover,
 }
 
 .queue .error {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .history-confirm {
@@ -4690,7 +4710,7 @@ button.icon.heart.on:hover,
 }
 
 .history-confirm button.danger {
-  color: #d1495b;
+  color: var(--no);
 }
 
 /* The player: a deck floating over the page, its position along the top edge. */
@@ -4938,7 +4958,7 @@ button.icon.heart.on:hover,
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  color: #d1495b;
+  color: var(--no);
 }
 
 .spin {
@@ -5413,6 +5433,12 @@ button.icon.heart.on:hover,
     text-overflow: ellipsis;
   }
 
+  .tracks .subtitle .artist-link {
+    display: inline-block;
+    min-height: 24px;
+    align-content: center;
+  }
+
   .tracks .subtitle .artist-link:focus-visible {
     outline-offset: -1px;
   }
@@ -5687,7 +5713,7 @@ dialog.modal::backdrop {
 
 .add-to-playlist .error {
   margin: 0.75rem 0 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
 }
 
@@ -5932,7 +5958,7 @@ dialog.modal::backdrop {
 .add-link .error,
 .add-file .error {
   margin: 0.5rem 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
@@ -6468,7 +6494,7 @@ dialog.modal::backdrop {
 }
 
 .lookup-status.failed {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .cover img {
@@ -6629,7 +6655,7 @@ dialog.modal::backdrop {
 
 .edit-details .error {
   margin: 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
 }
 
@@ -6901,7 +6927,7 @@ button.songs-back:hover {
 }
 
 .ai-note-count.over {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .ai-note .ai-note-ask {
@@ -7020,14 +7046,14 @@ button.songs-back:hover {
 }
 
 .list-editor-status .error {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .list-problems {
   margin: 0.25rem 0 0;
   padding: 0;
   list-style: none;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.82rem;
 }
 
@@ -7265,7 +7291,7 @@ button.song-handle {
 
 .songs-panel .error {
   margin: 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
 }
 
@@ -8079,7 +8105,7 @@ kbd {
 }
 
 .settings-section .hint.refused {
-  color: #d1495b;
+  color: var(--no);
 }
 
 @media (width <= 30rem) {

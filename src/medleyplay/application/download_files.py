@@ -3,6 +3,7 @@
 # cspell:ignore samefile samestat
 
 import os
+import re
 import stat
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
@@ -14,6 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from medleyplay.domain.catalog import TrackId
+from medleyplay.domain.downloads import MANUAL_EXTENSIONS
 from medleyplay.domain.errors import InvalidInputError
 from medleyplay.domain.jobs import ACTIVE_STATES
 from medleyplay.domain.silences import FIND_SILENCES_KIND
@@ -21,6 +23,7 @@ from medleyplay.persistence.schema import DownloadRow, JobRow, SilenceRow
 
 _OPEN_FILE: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _OPEN_FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_PUBLISHED_STEM: Final = re.compile(r"[1-9][0-9]*(?:-[0-9a-f]{32})?")
 
 
 def publish_staged(
@@ -84,15 +87,22 @@ def download_basename(folder: Path, path: str) -> str | None:
 
 def sweep_download_files(db: Session, folder: Path) -> None:
     """Reclaim unreferenced files before the server admits new uploads or Jobs."""
-    _reclaim_files(db, folder)
+    with _directory(folder) as directory:
+        _reclaim_files(db, folder, directory, _file_names(directory), strict=True)
 
 
-def reclaim_retired_downloads(db: Session, folder: Path, names: Collection[str]) -> tuple[str, ...]:
-    """Reclaim only retired filenames that have no current reader or Download."""
-    if not names:
-        return ()
+def reclaim_retired_downloads(
+    db: Session, folder: Path, names: Collection[str] | None = None
+) -> tuple[str, ...]:
+    """Reclaim unreferenced published audio, or only the supplied retired names."""
     try:
-        return _reclaim_files(db, folder, names)
+        with _directory(folder) as directory:
+            candidates = (
+                tuple(name for name in _file_names(directory) if _published(name))
+                if names is None
+                else names
+            )
+            return _reclaim_files(db, folder, directory, candidates, strict=False)
     except FileNotFoundError:
         return ()
     except OSError as error:
@@ -100,20 +110,20 @@ def reclaim_retired_downloads(db: Session, folder: Path, names: Collection[str])
 
 
 def _reclaim_files(
-    db: Session, folder: Path, names: Collection[str] | None = None
+    db: Session, folder: Path, directory: int, candidates: Collection[str], *, strict: bool
 ) -> tuple[str, ...]:
+    if not candidates:
+        return ()
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     protected = _referenced_names(db, folder)
     failed: list[str] = []
-    with _directory(folder) as directory:
-        candidates = _file_names(directory) if names is None else names
-        for name in sorted(set(candidates) - protected):
-            try:
-                _unlink_file(directory, name)
-            except OSError as error:
-                if names is None:
-                    raise
-                failed.append(f"Reclaiming a retired Download: {type(error).__name__}.")
+    for name in sorted(set(candidates) - protected):
+        try:
+            _unlink_file(directory, name)
+        except OSError as error:
+            if strict:
+                raise
+            failed.append(f"Reclaiming a retired Download: {type(error).__name__}.")
     return tuple(failed)
 
 
@@ -133,6 +143,14 @@ def _referenced_names(db: Session, folder: Path) -> set[str]:
 def _file_names(directory: int) -> tuple[str, ...]:
     with os.scandir(directory) as entries:
         return tuple(entry.name for entry in entries)
+
+
+def _published(name: str) -> bool:
+    file = Path(name)
+    return (
+        file.suffix.removeprefix(".") in MANUAL_EXTENSIONS
+        and _PUBLISHED_STEM.fullmatch(file.stem) is not None
+    )
 
 
 def _unlink_file(directory: int, name: str) -> None:

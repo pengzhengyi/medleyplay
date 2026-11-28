@@ -163,9 +163,15 @@ class PolicyService:
                 heard = self._requests
             now = self._clock()
             try:
+                with self._units.begin() as db:
+                    cleanup = reclaim_retired_downloads(db, self._downloads.folder)
                 with self._reading() as db:
                     snapshot = self._snapshot(db, now, read_settings(db).storage_limit)
                 evaluation = self._apply(plan(snapshot.state), snapshot.file_names, now, heard)
+                if cleanup:
+                    evaluation = replace(
+                        evaluation, failed_actions=(*cleanup, *evaluation.failed_actions)
+                    )
             except Exception as error:  # noqa: BLE001 -- any failure fails closed, and is shown
                 evaluation = Evaluation(now, error=_said(error))
             self._last = evaluation

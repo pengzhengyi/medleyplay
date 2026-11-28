@@ -392,11 +392,13 @@ cannot publish after a manual replacement wins the same database write
 transaction. Play and storage policy also recheck the pointer when queuing work,
 so they cannot schedule a download over a file just added by hand.
 
-The server keeps replaced files until startup so a reader can finish. Startup
-reclaims unreferenced files, except inputs of active silence Jobs. It identifies
-the download directory by filesystem identity, not path capitalization. A
-silence result applies only to the same file it read; if the file changes or an
-old request lacks a verifiable identity, find the gaps again.
+The server reclaims retired audio during storage policy evaluations and at
+startup. Live upload staging and inputs of active silence Jobs are kept during
+policy evaluations. An open audio stream keeps reading its original file.
+If playback reads a name just before it is reclaimed, it checks the current
+name once before giving up. A silence result applies only to the same file
+it read; if the file changes or a request lacks a verifiable identity, find
+the gaps again.
 
 ## Playing a Download
 

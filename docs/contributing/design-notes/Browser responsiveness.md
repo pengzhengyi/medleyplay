@@ -1,13 +1,13 @@
 # Browser responsiveness
 
 > [!NOTE]
-> **Implemented; rollout review pending.** Albums uses windowed rows,
+> **Implemented; performance retention approved.** Albums uses windowed rows,
 > with **Show all albums** for complete-list reading.
 > The Artists list stays complete. Both reuse unchanged cards during playback.
 > The first Library startup sequence is unchanged.
 > Gallery renders also reuse repeated count-and-duration labels.
-> [Windowed Albums](#windowed-albums) still needs performance retention
-> and actual screen-reader review before merging the new default.
+> [Windowed Albums](#windowed-albums) still needs actual screen-reader
+> review and current-revision CI before merging the new default.
 
 ## Contents
 
@@ -678,11 +678,11 @@ complete hosted matrix. No startup or INP improvement is claimed.
 ## Windowed Albums
 
 > [!NOTE]
-> **Implemented; retention review pending.** Render the visible album rows and a nearby
+> **Implemented; performance retention approved.** Render the visible album rows and a nearby
 > buffer instead of constructing every card before the first useful frame.
 > In-app Search remains authoritative for the whole catalog. Browser Find
-> searches only mounted cards. Independent correctness review is approved;
-> performance retention and the actual screen-reader merge gate remain open.
+> searches only mounted cards. Independent correctness and retention reviews
+> are approved; the actual screen-reader merge gate remains open.
 
 ### Goal and boundary
 
@@ -726,7 +726,7 @@ masonry lanes. Each rendered row uses CSS Grid in the existing left-to-right
 order. The page remains the scroll container; there is no nested scrollbar.
 A sized list container reserves the estimated total height, and rendered
 rows occupy their corresponding vertical positions within it. Every row
-uses `repeat(columns, minmax(0, 1fr))`, including a partial final row.
+has exactly the computed number of equal-width columns, including a partial final row.
 The `gap` supplied to the adapter equals the CSS row gap.
 
 CSS remains the owner of minimum card width, gaps, padding, and line
@@ -882,8 +882,7 @@ or a new user focus action cancels pending restoration; programmatic scroll
 events alone do not. Do not change global `history.scrollRestoration` or
 rewrite unrelated history state.
 
-Back restoration and user interruption are verified; Forward remains an
-explicit browser-validation case. If a route-local correction cannot reliably avoid
+Back, Forward, and user interruption are verified. If a route-local correction cannot reliably avoid
 browser scroll races, stop for design review rather than adding global
 router or history ownership.
 
@@ -901,20 +900,20 @@ compatibility mode; replace the default Albums all-mounted assertion with
 bounded mounting and complete-catalog reachability checks. Do not weaken
 content, link, favorite, or playback assertions.
 
-- [ ] Compare every album's identity, text, cover reference, and destination
+- [x] Compare every album's identity, text, cover reference, and destination
       with the full-list baseline by scrolling through the entire catalog.
       Timing samples check viewport parity separately, outside traversal work.
 - [x] Verify first and last albums, a partial final row, empty and one-row
       lists, artist filtering, and Play/Shuffle's complete existing order.
-- [ ] Exercise forward and reverse Tab across unmounted boundaries, entry
+- [x] Exercise forward and reverse Tab across unmounted boundaries, entry
       and exit, rapid repeated keys, pointer-scrolling with a focused card,
       removal during a pending move, and modified link activation. Enter
       a scrolled gallery from both sides and immediately reverse direction.
-- [ ] Verify metadata, favorite, locale, lyrics-only, and cover updates both
+- [x] Verify metadata, favorite, locale, lyrics-only, and cover updates both
       while mounted and after scrolling away and back.
-- [ ] Check Back/Forward, fresh route entry, filter changes, Account changes,
+- [x] Check Back/Forward, fresh route entry, filter changes, Account changes,
       resize, rail width, enlarged text, and interrupted restoration.
-- [ ] Preserve desktop/phone, light/dark, reduced-motion, focus-outline,
+- [x] Preserve desktop/phone, light/dark, reduced-motion, focus-outline,
       hover-shadow, and cover geometry without overlapping or clipped rows.
 - [ ] Check accessible list positions and full-list mode in automation.
       Obtain an actual screen-reader interaction review before default rollout;
@@ -929,7 +928,7 @@ silent and headless, with synthetic data and no household service access.
 Any interactive assistive-technology review is arranged separately.
 
 Before implementation timing, register fixed production baseline and
-candidate hashes, fixtures, viewports, buffer, cache policy, and host-load
+candidate hashes, fixtures, viewport sizes, buffer, cache policy, and host-load
 limits. The primary case is settled Albums navigation with the existing
 7,000-track varied-duration fixture. Require seven alternating pairs,
 at least six improvements each in content, scripting, and frame opportunity,
@@ -967,7 +966,71 @@ renderer rather than expanding scope. This component has no hidden rollout
 flag: merging the new default to `main` requires the actual screen-reader
 gate. If that review is unavailable, keep the implementation unmerged.
 Merging a dormant option instead would require a separate decision.
-This proposal does not authorize deployment or replacement of the household preview.
+This component does not authorize deployment or replacement of the household preview.
+
+### Windowed measurements
+
+Separate production builds use identical backend code and pinned dependencies on
+one four-core hosted Linux runner, with headless Chromium at 1280 by 844.
+Only the local-file plugin is enabled over a disposable synthetic catalog.
+Each invocation has an unrecorded warmup, fresh browser contexts, and
+alternating baseline and implementation samples. No build runs during timing.
+
+The primary catalog has 7,000 tracks with varied durations and 3,262 albums.
+Seven paired samples open Albums from a settled Library. The content measure
+checks that the initial viewport's expected cards contain text and links
+at the correct positions; it includes that bounded layout check. It is not
+the single-link insertion measure used in the earlier full-list experiments.
+
+| Albums measure | Baseline median | Implementation median | Median paired saving |
+| --- | ---: | ---: | ---: |
+| Click to viewport content | 264.9 ms | 48.6 ms | 221.2 ms (82.1%) |
+| Click to frame opportunity | 312.2 ms | 50.6 ms | 265.8 ms (84.0%) |
+| Scripting | 145.9 ms | 31.4 ms | 118.8 ms (78.9%) |
+| Initially mounted cards | 3,262 | 22 | — |
+
+Every primary content, frame, and scripting pair improves. Columns are
+separate medians; subtracting them need not give the median paired saving.
+The complete-list mode's text, image references, and destinations match
+the baseline digest. The windowed traversal checks every album separately.
+
+The same runner covers smaller and differently grouped catalogs. A
+1,906-track catalog with 885 albums saves a paired 56.8 ms of content time;
+grouping that track count into 164 full albums saves 5.1 ms. The 210-track,
+93-album control instead costs 1.1 ms more content time, below the control
+bar, while its frame opportunity improves by 5.6 ms. Direct entry to Albums
+saves a paired 239.4 ms; that control is not a general Library-startup claim.
+
+Artists stays nearly unchanged. Search keeps its complete list and includes
+the normal input debounce in its readiness measure. Its initial control
+costs a paired 25.2 ms (16.4%) more scripting, crossing the investigation bar,
+although content and frame changes are below 3%.
+A separately specified seven-pair Search follow-up on another four-core
+Linux runner costs 2.4 ms (1.5%) more scripting, 5.1 ms (1.0%) more content
+time, and 3.5 ms (0.6%) more frame time. It does not repeat the threshold
+regression. Both Search cohorts remain in the evidence; their absolute
+timings are not compared across runners. No Search improvement is claimed.
+
+Scripted jumps across the complete gallery and back have median per-sample
+95th-percentile frame gaps of 33.4 versus 16.7 ms. Local row-coverage checks
+find no uncovered or overlapping viewport areas at the sampled frames, and
+no additional settling frames are needed. These are DOM and animation-frame
+observations, not proof of exact pixel presentation or physical-wheel latency.
+Separate repeated-scroll checks show no growth in collected DOM nodes or
+listeners after garbage collection.
+
+The playback control uses real silent audio and verifies clock advancement
+and three volume decreases. Median input-to-frame opportunity is 331.4
+versus 329.7 ms, a paired 1.7 ms difference: this does not establish a
+meaningful playback-input improvement. Playback scroll gaps improve from
+116.7 to 83.4 ms without uncovered ranges.
+
+The complete matrix's observed load is 0.82–1.93, with zero CPU steal and
+baseline reference ratios within 4%. The follow-up also meets the load,
+steal, parity, and reference gates. Shared-Mac diagnostics and the incomplete
+hosted attempt are not substituted for this complete matrix. Performance
+retention is approved; actual screen-reader review and current-revision CI
+still gate the new default.
 
 ## Further investigations
 

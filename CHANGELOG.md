@@ -790,7 +790,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supporting Library reads use lower browser priority, so opening an editor can
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.
-- Albums renders nearby rows while keeping full-catalog Search, playback,
+- Large album galleries open faster while keeping full-catalog Search, playback,
   and keyboard navigation. **Show all albums** restores the complete list
   for reading tools and browser Find; otherwise Find covers mounted cards.
   Kind, lyrics, and duration labels remain current.

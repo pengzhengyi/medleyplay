@@ -15,7 +15,7 @@ from tests.conftest import TEST_HOST
 from tests.support.api import set_up_as_alice
 from tests.support.audio import Song, folder_of, wav_bytes, zip_of
 from tests.support.fakes import FakeClock
-from tests.support.libraries import Libraries, running_libraries
+from tests.support.libraries import Libraries, hold_cache_jobs, running_libraries
 
 INTRO = wav_bytes(Song("Intro"))
 
@@ -208,7 +208,7 @@ def test_a_stored_zip_member_is_served_as_audio_not_as_a_zip(
 
 
 def test_a_compressed_member_answers_preparing_then_plays(
-    player: TestClient, running: Libraries, tmp_path: Path
+    player: TestClient, running: Libraries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_up_as_alice(player)
     archive = zip_of(
@@ -216,8 +216,9 @@ def test_a_compressed_member_answers_preparing_then_plays(
     )
     tracks = _register(player, running, "zip", archive)
 
-    first = player.post(f"/api/tracks/{tracks['Deflated']}/playback").json()
-    early = player.get(f"/api/sources/{first['source_id']}/audio")
+    with hold_cache_jobs(monkeypatch):
+        first = player.post(f"/api/tracks/{tracks['Deflated']}/playback").json()
+        early = player.get(f"/api/sources/{first['source_id']}/audio")
     running.wait_for(JobId(first["job_id"]), JobState.SUCCEEDED)
     ready = player.post(f"/api/tracks/{tracks['Deflated']}/playback").json()
 

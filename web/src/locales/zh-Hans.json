@@ -1580,7 +1580,7 @@
   "Asking the AI about “{{title}}”.": "正在向 AI 查询「{{title}}」。",
   "Looking up the lyrics of “{{title}}”.": "正在查询「{{title}}」的歌词。",
   "It waits until medleyplay is Online.": "medleyplay 恢复在线后才会开始查询。",
-  "Used the cover on {{count}} songs.": "已将封面应用到 {{count}} 首歌曲。",
+  "Used the cover for “{{album}}”.": "已更新「{{album}}」的专辑封面。",
   "“{{title}}” is now an album.": "「{{title}}」已归类为专辑。",
   "“{{title}}” is now a song.": "「{{title}}」已归类为歌曲。",
   "Saved the songs of “{{title}}”.": "已保存「{{title}}」的歌曲。",

@@ -1,6 +1,6 @@
 """Plugin hosts and plugin services that load the test plugins in `tests.support.plugins`."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -49,6 +49,7 @@ def started_plugins(
     *enabled: str,
     unknown: tuple[str, ...] = (),
     safe_mode: bool = False,
+    download_backends: Mapping[str, str] | None = None,
 ) -> Iterator[PluginService]:
     """Start a plugin service over the test plugins with `enabled` on, and stop it afterwards.
 
@@ -56,7 +57,9 @@ def started_plugins(
     """
     on = () if safe_mode else enabled
     lineup = Lineup(plugin_names(TEST_PLUGINS), on, unknown, safe_mode)
-    service = PluginService(units, clock, lineup, host_of(*on) if on else None)
+    service = PluginService(
+        units, clock, lineup, host_of(*on) if on else None, download_backends=download_backends
+    )
     service.start()
     try:
         yield service

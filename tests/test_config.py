@@ -36,6 +36,21 @@ def test_the_file_sets_the_core_settings_and_plugin_toggles(tmp_path: Path) -> N
     )
 
 
+def test_the_file_selects_a_downloader_by_key_without_enabling_its_plugin(tmp_path: Path) -> None:
+    path = _written(
+        tmp_path,
+        """
+        [download_backends]
+        bilibili = "bilibili.fixture"
+        """,
+    )
+
+    config = load_config(path)
+
+    assert config.download_backends == {"bilibili": "bilibili.fixture"}
+    assert config.enabled_plugins(["bilibili"]) == ()
+
+
 def test_every_plugin_is_on_unless_the_file_turns_it_off() -> None:
     config = Config(plugins={"fsspec-library": PluginConfig(enabled=False)})
 

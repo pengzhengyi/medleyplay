@@ -15,6 +15,8 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
+from medleyplay.plugin_api import DownloadBackend
+
 MAX_LINE: Final = 16 * 1024 * 1024
 """The longest message, in characters, either side accepts."""
 
@@ -60,6 +62,7 @@ class Loaded(_Message):
     type: Literal["loaded"] = "loaded"
     name: str
     keys: dict[str, tuple[str, ...]]
+    downloaders: tuple[DownloadBackend, ...] = ()
 
 
 class Quarantined(_Message):

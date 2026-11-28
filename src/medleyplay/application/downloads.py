@@ -232,9 +232,7 @@ class DownloadService:
     ) -> dict[str, JobId]:
         """Return dismissed sign-in failures the caller can retry, by Source locator."""
         renewed = self._linked.valid_saved_at_in(db, caller.id, BILIBILI_SOURCE)
-        if renewed is None or BILIBILI_SOURCE not in self._plugins.available_keys().get(
-            SOURCE_DOWNLOADER.name, []
-        ):
+        if renewed is None or self._plugins.downloader_for(BILIBILI_SOURCE) is None:
             return {}
         targets = {
             download_target(SourceId(source.id)): source
@@ -330,9 +328,7 @@ class DownloadService:
         *,
         by_policy: bool,
     ) -> Job | None:
-        available = BILIBILI_SOURCE in self._plugins.available_keys().get(
-            SOURCE_DOWNLOADER.name, []
-        )
+        available = self._plugins.downloader_for(BILIBILI_SOURCE) is not None
         with self._units.begin() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             job, created = self._start_in(
@@ -383,7 +379,7 @@ class DownloadService:
 
     def queue_new_in(self, db: Session, caller: Account, source: SourceRow) -> Job | None:
         """Queue audio for a newly inserted Source before its import commits."""
-        if source.kind not in self._plugins.available_keys().get(SOURCE_DOWNLOADER.name, []):
+        if self._plugins.downloader_for(source.kind) is None:
             return None
         login = caller.id if self._linked.has_valid(caller.id, source.kind) else None
         return queue_job_in(

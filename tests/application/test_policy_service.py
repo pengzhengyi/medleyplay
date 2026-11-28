@@ -42,6 +42,7 @@ from medleyplay.domain.segments import SongRow
 from medleyplay.domain.settings import Settings
 from medleyplay.domain.video_text import Song as ListedSong
 from medleyplay.persistence.schema import DownloadRow, PlaylistRow, SourceRow
+from medleyplay.plugin_host.job_wire import SelectedDownloader
 from tests.support.audio import Song, wav_bytes
 from tests.support.factories import NewAccountFactory, SourceKeyFactory, TrackDetailsFactory
 from tests.support.fakes import FakeClock, MemorySecrets
@@ -153,13 +154,13 @@ def test_policy_admission_cannot_queue_over_a_just_committed_manual_download(
 ) -> None:
     [track] = _tracks(site, 1)
     source_id = _source(units, track)
-    capabilities = site.plugins.available_keys
+    downloader_for = site.plugins.downloader_for
 
-    def finish_upload() -> dict[str, list[str]]:
+    def finish_upload(kind: str) -> SelectedDownloader | None:
         _add_file_by_hand(site, track)
-        return capabilities()
+        return downloader_for(kind)
 
-    monkeypatch.setattr(site.plugins, "available_keys", finish_upload)
+    monkeypatch.setattr(site.plugins, "downloader_for", finish_upload)
 
     assert site.downloads.start_for(alice.id, source_id) is None
     assert site.jobs.latest(DOWNLOAD_KIND, download_target(source_id)) is None
@@ -390,13 +391,13 @@ def _hearing_a_change_while_planning(
     site: Site, policy: PolicyService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Make every snapshot hear a change as it is read, as a concurrent edit would."""
-    available_keys = site.plugins.available_keys
+    downloadable_sites = site.plugins.downloadable_sites
 
-    def heard_a_change() -> dict[str, list[str]]:
+    def heard_a_change() -> frozenset[str]:
         policy.request("catalog")
-        return available_keys()
+        return downloadable_sites()
 
-    monkeypatch.setattr(site.plugins, "available_keys", heard_a_change)
+    monkeypatch.setattr(site.plugins, "downloadable_sites", heard_a_change)
 
 
 def test_a_change_heard_while_planning_drops_the_plan_and_asks_again(

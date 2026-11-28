@@ -1,7 +1,7 @@
 """The test plugin `tube` answering for `bilibili`, with real download Jobs and the services."""
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -73,7 +73,13 @@ class Site:
 
 @contextmanager
 def running_site(
-    units: sessionmaker[Session], clock: FakeClock, data_dir: Path, secrets: MemorySecrets
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    data_dir: Path,
+    secrets: MemorySecrets,
+    *,
+    extra_plugins: tuple[str, ...] = (),
+    download_backends: Mapping[str, str] | None = None,
 ) -> Iterator[Site]:
     """Run `tube`, download Jobs, and the link, download, and playback services over `data_dir`.
 
@@ -88,7 +94,9 @@ def running_site(
         cache.name: cache,
         LOOKUP_KIND.name: LOOKUP_KIND,
     }
-    with started_plugins(units, clock, "tube") as plugins:
+    with started_plugins(
+        units, clock, "tube", *extra_plugins, download_backends=download_backends
+    ) as plugins:
         linked = LinkedAccountService(units, clock, plugins, secrets)
         proxies = ProxyService(units, clock, secrets)
         runner = JobRunner(

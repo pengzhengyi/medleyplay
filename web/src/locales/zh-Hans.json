@@ -58,6 +58,7 @@
   "Download retry limit reached.": "已达到下载重试次数上限。",
   "The configured provider route changed. No retry scheduled.": "站点的连接路线已更改。不会自动重试。",
   "The configured download backend changed. No retry scheduled.": "配置的下载后端已更改。不会自动重试。",
+  "The configured download backend is unavailable.": "配置的下载后端不可用。",
   "A local file replaced this download.": "本地文件已替换此下载。",
   "The download could not be completed.": "无法完成下载。",
   "Songs stay in your Library.": "歌曲仍会保留在音乐库中。",

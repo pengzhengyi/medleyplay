@@ -217,7 +217,9 @@ def build_services(  # noqa: PLR0913, PLR0915
     enabled = () if safe_mode else config.enabled_plugins(available)
     lineup = Lineup(available, enabled, config.unknown_plugins(available), safe_mode)
     host = PluginHost(enabled, package=source.package, command=source.command) if enabled else None
-    plugins = PluginService(units, clock, lineup, host, changes.tell)
+    plugins = PluginService(
+        units, clock, lineup, host, changes.tell, download_backends=config.download_backends
+    )
     keychain = secrets or KeychainSecrets()
     linked = LinkedAccountService(units, clock, plugins, keychain, changes.tell)
     proxies = ProxyService(units, clock, keychain)

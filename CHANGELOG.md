@@ -790,9 +790,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supporting Library reads use lower browser priority, so opening an editor can
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.
-- Large album galleries open sooner while keeping kind and lyrics labels current.
-  Album and artist cards also reuse repeated song-count and duration labels;
-  every card remains available to navigation and browser search.
+- Albums renders nearby rows while keeping full-catalog Search, playback,
+  and keyboard navigation. **Show all albums** restores the complete list
+  for reading tools and browser Find; otherwise Find covers mounted cards.
+  Kind, lyrics, and duration labels remain current.
 - Lazy-loaded editors and views show useful controls sooner after their code
   loads, whether preloaded or opened while loading. Drafts and load recovery
   remain intact.
@@ -814,8 +815,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit details has a compact cross beside the album fold arrow to mark a song
   as a single. It asks for confirmation and leaves the change unsaved until
   **Save**; stored metadata and files are not deleted.
-- Large album galleries open faster while keeping every album and the same
-  keyboard navigation.
 - The Library/Bilibili toggle sits to the left of the search field.
 - In **Clean up → Missing artist or album**, **Ask AI** and **Ask again**
   now sit alongside **Use**, **Edit**, and **Skip**.

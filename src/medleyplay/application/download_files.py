@@ -4,7 +4,7 @@
 
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
@@ -84,7 +84,40 @@ def download_basename(folder: Path, path: str) -> str | None:
 
 def sweep_download_files(db: Session, folder: Path) -> None:
     """Reclaim unreferenced files before the server admits new uploads or Jobs."""
+    _reclaim_files(db, folder)
+
+
+def reclaim_retired_downloads(db: Session, folder: Path, names: Collection[str]) -> tuple[str, ...]:
+    """Reclaim only retired filenames that have no current reader or Download."""
+    if not names:
+        return ()
+    try:
+        return _reclaim_files(db, folder, names)
+    except FileNotFoundError:
+        return ()
+    except OSError as error:
+        return (f"Opening the download directory for cleanup: {type(error).__name__}.",)
+
+
+def _reclaim_files(
+    db: Session, folder: Path, names: Collection[str] | None = None
+) -> tuple[str, ...]:
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    protected = _referenced_names(db, folder)
+    failed: list[str] = []
+    with _directory(folder) as directory:
+        candidates = _file_names(directory) if names is None else names
+        for name in sorted(set(candidates) - protected):
+            try:
+                _unlink_file(directory, name)
+            except OSError as error:
+                if names is None:
+                    raise
+                failed.append(f"Reclaiming a retired Download: {type(error).__name__}.")
+    return tuple(failed)
+
+
+def _referenced_names(db: Session, folder: Path) -> set[str]:
     named = set(db.scalars(select(DownloadRow.file_name)))
     paths = db.scalars(
         select(JobRow.__table__.c.request["local_path"].as_string()).where(
@@ -94,9 +127,23 @@ def sweep_download_files(db: Session, folder: Path) -> None:
     for path in paths:
         if isinstance(path, str) and (name := download_basename(folder, path)) is not None:
             named.add(name)
-    for entry in folder.iterdir():
-        if entry.name not in named and not (entry.is_dir() and not entry.is_symlink()):
-            entry.unlink(missing_ok=True)
+    return named
+
+
+def _file_names(directory: int) -> tuple[str, ...]:
+    with os.scandir(directory) as entries:
+        return tuple(entry.name for entry in entries)
+
+
+def _unlink_file(directory: int, name: str) -> None:
+    if name in {"", ".", ".."} or Path(name).name != name:
+        return
+    try:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode):
+            os.unlink(name, dir_fd=directory)
+    except FileNotFoundError:
+        pass
 
 
 @contextmanager

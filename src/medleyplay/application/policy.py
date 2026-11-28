@@ -15,7 +15,6 @@ error shows in the storage report until an evaluation succeeds.
 import contextlib
 import threading
 import time
-import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -26,12 +25,13 @@ from sqlalchemy import delete, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
+from medleyplay.application.download_files import reclaim_retired_downloads
 from medleyplay.application.downloads import DownloadService
 from medleyplay.application.plugins import PluginService
 from medleyplay.application.policy_snapshot import Snapshot, read_snapshot
 from medleyplay.application.settings import read_settings
 from medleyplay.domain.accounts import Account, AccountId
-from medleyplay.domain.catalog import TrackId
+from medleyplay.domain.catalog import SourceId, TrackId
 from medleyplay.domain.errors import ForbiddenError
 from medleyplay.domain.playback import CACHE_FOLDER
 from medleyplay.domain.policy import (
@@ -50,7 +50,12 @@ DELAY: Final = timedelta(seconds=5)
 """How long after the first request an evaluation starts, so a burst of changes is one."""
 TICK: Final = timedelta(hours=1)
 """How often an evaluation runs with no request, for rules on time and any request missed."""
-REMOVED_PREFIX: Final = ".removed-"
+
+
+@dataclass(frozen=True)
+class _Removal:
+    removed: int = 0
+    failures: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -160,7 +165,7 @@ class PolicyService:
             try:
                 with self._reading() as db:
                     snapshot = self._snapshot(db, now, read_settings(db).storage_limit)
-                evaluation = self._apply(plan(snapshot.state), now, heard)
+                evaluation = self._apply(plan(snapshot.state), snapshot.file_names, now, heard)
             except Exception as error:  # noqa: BLE001 -- any failure fails closed, and is shown
                 evaluation = Evaluation(now, error=_said(error))
             self._last = evaluation
@@ -219,9 +224,11 @@ class PolicyService:
         snapshot = read_snapshot(db, now, limit, sites, self._data_dir)
         return replace(snapshot, state=replace(snapshot.state, online=self._online()))
 
-    def _apply(self, planned: Plan, now: datetime, heard: int) -> Evaluation:
-        removed = self._remove(planned, now, heard) if planned.removals else 0
-        if removed is None:
+    def _apply(
+        self, planned: Plan, names: Mapping[SourceId, str], now: datetime, heard: int
+    ) -> Evaluation:
+        removal = self._remove(planned, names, now, heard) if planned.removals else _Removal()
+        if removal is None:
             # The next evaluation plans from what changed.
             self.request()
             return Evaluation(now, shortfalls=planned.shortfalls, plan_dropped=True)
@@ -232,9 +239,18 @@ class PolicyService:
                     .where(DownloadRow.source_id.in_(planned.wanted_downloads))
                     .values(last_wanted_at=now)
                 )
-        failed: list[str] = []
+        starts, shortfalls = planned.starts, planned.shortfalls
+        if planned.removals and starts:
+            with self._reading() as db:
+                fresh = self._snapshot(db, now, read_settings(db).storage_limit)
+            sources = {start.source_id for start in starts}
+            candidates = tuple(each for each in fresh.state.wanted if each.source_id in sources)
+            confirmed = plan(replace(fresh.state, wanted=candidates), allow_removals=False)
+            starts = confirmed.starts
+            shortfalls = {**shortfalls, **confirmed.shortfalls}
+        failed = list(removal.failures)
         started = 0
-        for start in planned.starts:
+        for start in starts:
             try:
                 job = self._downloads.start_for(start.requester, start.source_id)
             except Exception as error:  # noqa: BLE001 -- one failed action leaves the others
@@ -243,58 +259,53 @@ class PolicyService:
             started += job is not None
         return Evaluation(
             now,
-            removed=removed,
+            removed=removal.removed,
             started=started,
-            shortfalls=planned.shortfalls,
+            shortfalls=shortfalls,
             failed_actions=tuple(failed),
         )
 
-    def _remove(self, planned: Plan, now: datetime, heard: int) -> int | None:
-        """Remove every planned file, or none of them; return how many, or `None` if none.
+    def _remove(
+        self, planned: Plan, names: Mapping[SourceId, str], now: datetime, heard: int
+    ) -> _Removal | None:
+        retired = self._retire(planned, names, now, heard)
+        if retired is None:
+            return None
+        failed: list[str] = []
+        if retired:
+            with self._units.begin() as db:
+                failed.extend(reclaim_retired_downloads(db, self._downloads.folder, retired))
+        removed = len(retired)
+        cache = self._data_dir / CACHE_FOLDER
+        for each in planned.removals:
+            if isinstance(each, RemoveCache):
+                try:
+                    (cache / each.name).unlink(missing_ok=True)
+                except OSError as error:
+                    failed.append(f"Removing a cache copy: {type(error).__name__}.")
+                else:
+                    removed += 1
+        return _Removal(removed, tuple(failed))
 
-        The plan's Downloads were sized to fit once its removals happen, so its
-        removals happen together or not at all. They are judged again inside the
-        transaction that deletes the rows: its first statement writes, so it holds
-        the write lock before it reads, and nothing it checks can change until it
-        commits. A request heard since the snapshot also drops them.
-        """
-        folder, cache = self._downloads.folder, self._data_dir / CACHE_FOLDER
+    def _retire(
+        self, planned: Plan, names: Mapping[SourceId, str], now: datetime, heard: int
+    ) -> tuple[str, ...] | None:
         removals = planned.removals
         downloads = [each.source_id for each in removals if isinstance(each, Remove)]
-        copies = [each.name for each in removals if isinstance(each, RemoveCache)]
-        renamed: list[tuple[Path, Path]] = []
         with self._units.begin() as db:
-            db.execute(
-                update(DownloadRow)
-                .where(DownloadRow.source_id.in_(downloads))
-                .values(size=DownloadRow.size)
-            )
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             with self._wake:
                 if self._requests != heard:
                     return None
             fresh = self._snapshot(db, now, read_settings(db).storage_limit)
             if not set(removals) <= set(removable(fresh.state)):
                 return None
+            if any(names[source_id] != fresh.file_names[source_id] for source_id in downloads):
+                return None
             if any(start.joined for start in planned.starts) and plan(fresh.state) != planned:
                 return None
             db.execute(delete(DownloadRow).where(DownloadRow.source_id.in_(downloads)))
-            try:
-                for source_id in downloads:
-                    original = folder / fresh.file_names[source_id]
-                    target = folder / f"{REMOVED_PREFIX}{source_id}-{uuid.uuid4().hex}"
-                    with contextlib.suppress(FileNotFoundError):
-                        original.rename(target)
-                        renamed.append((original, target))
-            except OSError:
-                # The rows stay; so must their files.
-                for original, target in renamed:
-                    target.rename(original)
-                raise
-        for _, target in renamed:
-            target.unlink(missing_ok=True)
-        for name in copies:
-            (cache / name).unlink(missing_ok=True)
-        return len(removals)
+        return tuple(names[source_id] for source_id in downloads)
 
     def _run(self) -> None:
         next_tick = time.monotonic() + self._tick

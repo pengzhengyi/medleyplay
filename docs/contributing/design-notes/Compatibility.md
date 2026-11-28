@@ -1,8 +1,7 @@
 # Modern platform and browser compatibility
 
-> [!IMPORTANT]
-> **In progress.** Verify the current player and server on representative
-> platforms without changing the app's architecture.
+> [!NOTE]
+> **Implemented.** CI verifies the player and server on representative platforms.
 
 ## Scope
 
@@ -20,21 +19,35 @@ process-group cleanup.
 | macOS | WebKit smoke at desktop and phone sizes | Real |
 | Windows | Chrome and Edge Stable smoke | Test API |
 
-Each smoke test runs the production build. [Playwright WebKit][webkit] on macOS
-is a proxy for Safari, not Apple's release browser or a physical iPhone.
-The matrix does not cover every browser and platform combination, legacy
-browsers, OS playback controls, credentials, or the macOS sharing helper.
+Each smoke test runs the production build. The Windows test uses the same
+assets in a separate test directory and serves real WAV bytes over HTTP.
+It exercises the LAN client, not Windows server behavior.
 
-[webkit]: https://playwright.dev/docs/browsers#webkit
+[Playwright WebKit](https://playwright.dev/docs/browsers#webkit) on macOS is a
+proxy for Safari, not Apple's release browser or a physical iPhone. The matrix
+does not cover every browser and platform combination, legacy browsers, OS
+playback controls, credentials, or the macOS sharing helper.
 
 ## Acceptance
 
-- [ ] Keep the existing Linux suites and coverage floors, and require each
-  smoke lane in the Frontend check. Keep each lane's failure report separate.
-- [ ] Play a Library track from a click, observe the audio advance, seek, and
+- [x] Keep the existing Linux suites and coverage floors, and require each
+  smoke lane in the Frontend check. The report must show a pass for each
+  required scenario, not just a successful setup or a successful job.
+  Keep each lane's failure report separate.
+- [x] Play a Library track from a click, observe the audio advance, seek, and
   open and close Now Playing. Check controls at a phone size using taps.
-- [ ] Play a ZIP-backed track through the real server on each host. On Windows,
+- [x] Play a ZIP-backed track through the real server on each host. On Windows,
   serve synthetic audio and a test API instead of starting the Python server.
-- [ ] Keep tests headless and use disposable data; no live music, logins, or
+- [x] Keep tests headless and use disposable data; no live music, logins, or
   provider requests.
-- [ ] Document how to check the same flow in current Safari.
+- [x] Document how to check the same flow in current Safari.
+
+## Check released Safari
+
+Use a disposable server with a folder and a ZIP archive of test audio. Open
+the player in Safari and sign in. Play a folder track, seek well ahead, and
+confirm that playback continues. Open and close **Now Playing**, then play
+the ZIP-backed track. On an iPhone, check that the same controls can be tapped
+without zooming. Record the OS and Safari versions, app revision, and whether
+the test used loopback, LAN HTTP, or HTTPS. A WebKit CI result does not replace
+this check.

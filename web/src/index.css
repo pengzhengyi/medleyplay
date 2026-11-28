@@ -2844,22 +2844,80 @@ button[aria-disabled="true"] {
 
 /* Artists, albums, and Playlists: tiles, each lifting when pointed at. */
 .groups {
+  --gallery-minimum: 10rem;
+  --gallery-row-gap: 0.75rem;
   --gallery-padding: 0.75rem;
   --gallery-gap: 0.3rem;
   --gallery-cover-gap: 0.35rem;
   --gallery-meta-size: 0.82rem;
 
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(var(--gallery-minimum), 1fr));
+  gap: var(--gallery-row-gap);
   padding: 0;
   margin: 0 0 1.5rem;
 }
 
-.groups li {
+.groups li,
+.groups [role="listitem"] {
   min-width: 0;
   margin: 0;
   list-style: none;
+}
+
+.album-reading-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.album-reading-mode button {
+  width: auto;
+  margin: 0;
+}
+
+.album-reading-mode small {
+  color: var(--muted);
+}
+
+.album-gallery {
+  position: relative;
+  display: block;
+}
+
+.album-gallery > .groups {
+  margin: 0;
+}
+
+.album-sizing {
+  position: absolute;
+  width: var(--gallery-minimum);
+  height: calc(
+    var(--gallery-cover-gap) + 1lh + var(--gallery-meta-size) * var(--pico-line-height) + 2 *
+      var(--gallery-gap)
+  );
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.album-loading {
+  min-height: 50vh;
+}
+
+.album-window {
+  position: relative;
+  overflow-anchor: none;
+}
+
+.album-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 100%;
+  column-gap: var(--gallery-row-gap);
 }
 
 .groups a {
@@ -2940,7 +2998,8 @@ button[aria-disabled="true"] {
 }
 
 .groups li.favorite .avatar,
-.groups li.favorite .cover-tile {
+.groups li.favorite .cover-tile,
+.groups [role="listitem"].favorite .cover-tile {
   box-shadow:
     0 0 0 2px var(--surface),
     0 0 0 4px var(--accent);
@@ -5320,7 +5379,7 @@ button.icon.heart.on:hover,
   }
 
   .groups {
-    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    --gallery-minimum: 8.5rem;
   }
 
   .top {

@@ -11,7 +11,7 @@ import {
   ShuffleIcon,
   PencilSimpleIcon,
 } from "@phosphor-icons/react";
-import { Fragment, type ReactNode, memo, useMemo, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, memo, useMemo, useRef, useState } from "react";
 import { Trans } from "react-i18next";
 
 import type {
@@ -43,7 +43,6 @@ import {
   isFavoriteArtist,
 } from "../library/favoriteGroups";
 import {
-  type Album,
   type Artist,
   albumsOf,
   albumYearOf,
@@ -61,7 +60,10 @@ import { querySaid } from "../library/query";
 import { type Words, useWords } from "../locale";
 import { type Route, hrefOf, navigate } from "../routes";
 import { AlbumAbout } from "./AlbumAbout";
-import { KindMarkWithWords } from "./KindMark";
+import { AlbumGallery } from "./AlbumGallery";
+import { AlbumList } from "./AlbumList";
+import { AlbumPositions } from "./albumWindow";
+import { FavoriteBadge } from "./FavoriteBadge";
 import { AlbumHeading } from "./AlbumHeading";
 import { AlbumLyricsAction } from "./AlbumLyricsAction";
 import { PictureHeading } from "./PictureHeading";
@@ -156,6 +158,7 @@ export interface ViewProps {
 /** The view `route` names; each route is a view of its own, opening with no filters on. */
 export function CurrentView(given: ViewProps) {
   const t = useWords();
+  const albumPositions = useMemo(() => new AlbumPositions(given.accountId), [given.accountId]);
   // Search stays one view while its words change, so typing keeps what it has found; the
   // Library stays one view while it shows a song asked for, then drops it from the address.
   const key =
@@ -180,7 +183,7 @@ export function CurrentView(given: ViewProps) {
         <link key={cover} rel="prefetch" as="image" href={coverUrl(cover, "medium")} />
       ))}
       <LocalArtistProfiles value={profiles}>
-        <Fragment key={key}>{viewOf(given, pages, profiles, t)}</Fragment>
+        <Fragment key={key}>{viewOf(given, pages, profiles, t, albumPositions)}</Fragment>
       </LocalArtistProfiles>
     </>
   );
@@ -203,6 +206,7 @@ function viewOf(
   pages: ReturnType<typeof playingPages>,
   profiles: ArtistProfiles,
   t: Words,
+  albumPositions: AlbumPositions,
 ) {
   // A Playlist names its Tracks by id among them all; every other view lists songs.
   const props = {
@@ -350,6 +354,7 @@ function viewOf(
           actions={props.actions}
           artist={route.artist}
           links={props.links}
+          positions={albumPositions}
         />
       );
     case "album": {
@@ -739,6 +744,7 @@ function AlbumPage({
 }
 
 function ViewHeading({
+  headingRef,
   title,
   railNamed,
   subtitle,
@@ -749,6 +755,7 @@ function ViewHeading({
   edit,
   children,
 }: {
+  readonly headingRef?: RefObject<HTMLHeadingElement | null>;
   readonly title: string;
   readonly railNamed?: boolean | undefined;
   readonly subtitle?: string | undefined;
@@ -773,14 +780,24 @@ function ViewHeading({
       )}
       {beside ? (
         <div className="view-title">
-          <h2 className="section" data-rail-named={named}>
+          <h2
+            ref={headingRef}
+            tabIndex={headingRef === undefined ? undefined : -1}
+            className="section"
+            data-rail-named={named}
+          >
             {title}
           </h2>
           {heart}
           {edit}
         </div>
       ) : (
-        <h2 className="section" data-rail-named={named}>
+        <h2
+          ref={headingRef}
+          tabIndex={headingRef === undefined ? undefined : -1}
+          className="section"
+          data-rail-named={named}
+        >
           {title}
         </h2>
       )}
@@ -876,6 +893,7 @@ function Albums({
   actions,
   artist,
   links,
+  positions,
 }: {
   readonly tracks: readonly Track[];
   readonly favorites: FavoriteGroups;
@@ -883,8 +901,10 @@ function Albums({
   /** Show only the albums this artist sings on, by any name it goes by. */
   readonly artist?: string | undefined;
   readonly links?: ArtistLinks | undefined;
+  readonly positions: AlbumPositions;
 }) {
   const t = useWords();
+  const heading = useRef<HTMLHeadingElement>(null);
   const allAlbums = useMemo(() => albumsOf(tracks), [tracks]);
   const albums = useMemo(() => {
     if (artist === undefined) {
@@ -904,7 +924,7 @@ function Albums({
   );
   return (
     <>
-      <ViewHeading title={t("Albums")} railNamed>
+      <ViewHeading title={t("Albums")} railNamed headingRef={heading}>
         {albums.length > 0 && t("{{count}} albums", { count: albums.length })}
       </ViewHeading>
       {albums.length > 0 && (
@@ -954,7 +974,14 @@ function Albums({
         </div>
       )}
       {albums.length > 0 ? (
-        <AlbumList albums={albums} favorites={favorites} deferOffscreen />
+        <AlbumGallery
+          key={positions.accountId}
+          albums={albums}
+          favorites={favorites}
+          route={hrefOf({ view: "albums", ...(artist !== undefined && { artist }) })}
+          positions={positions}
+          heading={heading}
+        />
       ) : allAlbums.length > 0 ? (
         <p className="empty">{t("No albums match this artist filter.")}</p>
       ) : (
@@ -975,65 +1002,6 @@ function namesOf(tracks: readonly Track[]): string[] {
 
 /** An album's key: its artist and name, compared folded. */
 const albumKeyOf = (artist: string, name: string) => fold(`${artist}\n${name}`);
-
-const AlbumList = memo(function AlbumList({
-  albums,
-  favorites,
-  deferOffscreen = false,
-}: {
-  readonly albums: readonly Album[];
-  readonly favorites: FavoriteGroups;
-  readonly deferOffscreen?: boolean;
-}) {
-  const t = useWords();
-  const lengthOf = lengthFormatter(t);
-  return (
-    <ul className={deferOffscreen ? "groups deferred-gallery" : "groups"} aria-label={t("Albums")}>
-      {albums.map((album) => {
-        const favorite = isFavoriteAlbum(favorites, album.artist, album.name);
-        return (
-          <li key={`${album.artist}\n${album.name}`} className={favorite ? "favorite" : ""}>
-            <a href={hrefOf({ view: "album", artist: album.artist, name: album.name })}>
-              <span className="tile-frame">
-                <Cover size="medium" cover={album.cover} className="cover-tile">
-                  {initialOf(album.name)}
-                </Cover>
-                {favorite && <FavoriteBadge />}
-              </span>
-              <span className="group-name">
-                <KindMarkWithWords
-                  t={t}
-                  kind="album"
-                  reason="named"
-                  lyrics={{ artist: album.artist, album: album.name }}
-                  besideTitle
-                />
-                {album.name || t(UNKNOWN_ALBUM)}
-              </span>
-              <span className="group-meta">
-                {t("{{artist}}, {{length}}", {
-                  artist: album.artist || t(UNKNOWN_ARTIST),
-                  length: lengthOf(album.count, album.durationMs),
-                })}
-              </span>
-            </a>
-          </li>
-        );
-      })}
-    </ul>
-  );
-});
-
-/** A favorite artist's or album's mark on its tile. */
-function FavoriteBadge() {
-  const t = useWords();
-  return (
-    <span className="favorite-badge" title={t("Favorite")}>
-      <HeartIcon weight="fill" aria-hidden />
-      <span className="visually-hidden">{t("Favorite")}</span>
-    </span>
-  );
-}
 
 function Playlists({
   tracks,

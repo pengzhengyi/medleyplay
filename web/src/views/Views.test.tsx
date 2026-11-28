@@ -104,6 +104,58 @@ afterEach(() => {
 });
 
 describe("album contents stay current", () => {
+  it("remembers reading mode independently for an artist-filtered Albums route", () => {
+    const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY });
+    const { rerender } = render(<CurrentView {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show all albums" }));
+
+    rerender(<CurrentView {...props} route={{ view: "albums", artist: "ryo" }} />);
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    rerender(<CurrentView {...props} />);
+
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("resets the full-list reading mode when the Account changes on the same route", () => {
+    const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY, accountId: 1 });
+    const { rerender } = render(<CurrentView {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show all albums" }));
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    rerender(<CurrentView {...props} accountId={2} />);
+
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("focuses the Albums heading when the focused final album disappears", async () => {
+    const props = viewPropsOf({
+      route: { view: "albums" },
+      tracks: [trackOf(1, "Melt", { artist: "ryo", album: "Supercell" })],
+    });
+    const { rerender } = render(<CurrentView {...props} />);
+    within(screen.getByRole("list", { name: "Albums" }))
+      .getByRole("link")
+      .focus();
+
+    rerender(<CurrentView {...props} tracks={[]} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Albums" })).toHaveFocus();
+    });
+  });
+
   it.each(["albums", "search"] as const)(
     "updates metadata, covers and favorites in the mounted %s gallery",
     async (view) => {

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Operators can select a registered Source Downloader per site in
+  `medleyplay.toml`. Unavailable backends do not fall back, and automatic
+  retries cannot switch backends.
 - **Download details** shows the Job outcome separately from saved audio.
   The requester or an admin can copy a trace with attempts, stages, and HTTP
   statuses, without raw provider messages.

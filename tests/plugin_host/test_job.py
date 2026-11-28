@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from medleyplay.plugin_api import DownloadBackend
 from medleyplay.plugin_host.job import run_job
 from medleyplay.plugin_host.job_wire import (
     RESULT_FILE,
@@ -12,6 +15,7 @@ from medleyplay.plugin_host.job_wire import (
     JobProgress,
     JobStart,
     KeyOutcome,
+    SelectedDownloader,
 )
 from tests.support.echo import Say
 from tests.support.hosts import TEST_PLUGINS
@@ -34,6 +38,9 @@ def test_a_gone_download_does_not_store_the_provider_message_in_its_scratch_resu
             "max_bytes": 1000,
         },
         work_dir=str(tmp_path),
+        downloader=SelectedDownloader(
+            owner="tube", backend=DownloadBackend(key="bilibili", site="bilibili", revision="1")
+        ),
     )
 
     outcome = run_job(start, lambda _: None)
@@ -42,6 +49,43 @@ def test_a_gone_download_does_not_store_the_provider_message_in_its_scratch_resu
     assert isinstance(outcome, JobFinished)
     assert (result["gone"], result["file"]) == (True, None)
     assert "message" not in result
+
+
+@pytest.mark.parametrize(
+    "downloader",
+    [
+        None,
+        SelectedDownloader(
+            owner="tube", backend=DownloadBackend(key="bilibili", site="bilibili", revision="2")
+        ),
+    ],
+    ids=["not-selected", "different-revision"],
+)
+def test_a_download_worker_without_the_pinned_backend_never_calls_the_site(
+    tmp_path: Path, downloader: SelectedDownloader | None
+) -> None:
+    start = JobStart(
+        package=TEST_PLUGINS,
+        plugins=("tube",),
+        program="medleyplay.programs.download_source:DOWNLOAD_SOURCE",
+        request={
+            "site": "bilibili",
+            "video": "BVremoved",
+            "part": 1,
+            "quality": "best",
+            "extensions": ["m4a"],
+            "max_bytes": 1000,
+        },
+        work_dir=str(tmp_path),
+        downloader=downloader,
+    )
+
+    outcome = run_job(start, lambda _: None)
+
+    assert isinstance(outcome, JobFailed)
+    assert outcome.kind == "backend_unavailable"
+    assert not outcome.outcomes
+    assert not (tmp_path / RESULT_FILE).exists()
 
 
 def _run(

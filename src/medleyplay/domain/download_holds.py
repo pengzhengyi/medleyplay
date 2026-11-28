@@ -8,7 +8,9 @@ from urllib.parse import urlsplit
 from medleyplay.bilibili_links import canonical_video_id
 from medleyplay.domain.links import BILIBILI_SOURCE, lookup_link
 
-NO_AUTOMATIC_RETRY: Final = frozenset({"retry_exhausted", "route_changed", "backend_changed"})
+NO_AUTOMATIC_RETRY: Final = frozenset(
+    {"retry_exhausted", "route_changed", "backend_changed", "backend_unavailable", "plugin"}
+)
 
 
 class HoldReason(StrEnum):

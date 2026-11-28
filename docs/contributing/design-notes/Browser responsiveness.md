@@ -744,6 +744,8 @@ Maintain `scrollMargin` from the gallery's document offset, including
 header notices, wrapped controls, and filter changes. Read the sticky
 header and bottom player/navigation bounds for `scrollPaddingStart` and
 `scrollPaddingEnd`; a focused album must not be hidden by those controls.
+Apply the same margins to keyboard-focused links so native Tab moves also
+clear the fixed bars, leaving space for the focus outline.
 Anchor offsets are relative to that unobstructed viewport. Recalculate
 these bounds on relevant layout changes, not on every card's render.
 

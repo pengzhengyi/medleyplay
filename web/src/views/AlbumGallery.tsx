@@ -303,6 +303,8 @@ function WindowedAlbums({
   const [pending, setPending] = useState<{ key: string; generation: number }>();
   const requested = useRef(pending);
   const count = Math.ceil(albums.length / geometry.columns);
+  const focusBefore = geometry.before + 8;
+  const focusAfter = geometry.after + 8;
   const rowKeys = useMemo(
     () =>
       Array.from({ length: count }, (_, index) =>
@@ -326,8 +328,8 @@ function WindowedAlbums({
     overscan: 2,
     gap: geometry.gap,
     scrollMargin: geometry.top,
-    scrollPaddingStart: geometry.before,
-    scrollPaddingEnd: geometry.after,
+    scrollPaddingStart: focusBefore,
+    scrollPaddingEnd: focusAfter,
     rangeExtractor,
     getItemKey: useCallback((index: number) => rowKeys[index] ?? index, [rowKeys]),
   });
@@ -423,13 +425,18 @@ function WindowedAlbums({
     setPending(request);
   };
 
+  const style = {
+    height: virtual.getTotalSize(),
+    "--album-focus-before": `${String(focusBefore)}px`,
+    "--album-focus-after": `${String(focusAfter)}px`,
+  };
   return (
     <div
       ref={root}
       role="list"
       aria-label={t("Albums")}
       className="album-window"
-      style={{ height: virtual.getTotalSize() }}
+      style={style}
       onKeyDown={onKeyDown}
       onFocusCapture={(event) => {
         const key = event.target.closest<HTMLElement>("[data-album-key]")?.dataset.albumKey;

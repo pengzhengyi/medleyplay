@@ -1007,11 +1007,35 @@ test("windowed Albums restores its anchor after Back and text-size changes", asy
       Math.abs((await album.evaluate((link) => link.getBoundingClientRect().top)) - before),
     )
     .toBeLessThanOrEqual(1);
+  const visibleAnchor = await gallery.evaluate((list) => {
+    const top = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+    const item = [...list.querySelectorAll<HTMLElement>("[aria-posinset]")].find(
+      (each) => each.getBoundingClientRect().bottom > top,
+    );
+    if (item === undefined) throw new Error("The gallery must have a visible anchor");
+    return {
+      index: item.getAttribute("aria-posinset"),
+      offset: item.getBoundingClientRect().top - top,
+    };
+  });
   await page.evaluate(() => {
     window.dispatchEvent(new Event("scroll"));
     document.documentElement.style.fontSize = "125%";
   });
-  await expect(album).toBeVisible();
+  const anchored = gallery.locator(`[aria-posinset="${String(visibleAnchor.index)}"]`);
+  await expect(anchored).toBeInViewport();
+  // Page scrolling rounds coordinates while row widths can remain fractional.
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await anchored.evaluate(
+          (item) =>
+            item.getBoundingClientRect().top -
+            (document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0),
+        )) - visibleAnchor.offset,
+      ),
+    )
+    .toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -1340,6 +1364,27 @@ test("windowed Albums retries a broken cover once per remount without a stationa
     await expect(link).toHaveCount(0);
   }
 });
+
+for (const width of [1280, 390]) {
+  test(`windowed Albums keeps keyboard-focused titles clear of the player at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await serveLargeGallery(page);
+    await page.goto("/#/albums");
+    await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+    for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
+    const title = page.getByRole("list", { name: "Albums" }).locator(":focus .group-name");
+
+    const covered = await title.evaluate((element) => {
+      const player = document.querySelector(".player");
+      if (player === null) throw new Error("The fixture must show the player");
+      return element.getBoundingClientRect().bottom > player.getBoundingClientRect().top;
+    });
+
+    expect(covered).toBe(false);
+  });
+}
 
 test("windowed Albums keeps native modified link activation", async ({ page }) => {
   await serveLargeGallery(page);

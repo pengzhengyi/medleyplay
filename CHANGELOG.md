@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and prepares clear picks to review and save, without replacing existing lyrics.
   Reopen Songs to see each Job's result beside its song. In Settings → Lyrics,
   choose whether to confirm first (the default) or search directly.
+- Select **Auto-Match lyrics** beside the edit pencil on a named album to match
+  its songs. Review and save ready lyrics without editing the song list.
 - **Auto-Match lyrics** looks for the same recording and duration, keeps the
   original sung language, and prefers an available paired translation in your
   interface language when the recording and timing fit equally well.

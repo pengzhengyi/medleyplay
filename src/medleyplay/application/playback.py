@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from medleyplay.application.details import split_song_end
 from medleyplay.application.downloads import SERVED_EVERY, DownloadService
 from medleyplay.application.jobs import JobKind, JobService
 from medleyplay.application.plugins import PluginService
@@ -572,19 +573,4 @@ def _song_of(db: Session, song: SourceRow) -> tuple[SourceRow | None, Stretch | 
     segment = db.get(SegmentRow, segment_id)
     if album is None or segment is None:
         return None, None
-    next_start = db.scalar(
-        select(SegmentRow.start_ms)
-        .where(
-            SegmentRow.album_source_id == segment.album_source_id,
-            SegmentRow.start_ms > segment.start_ms,
-        )
-        .order_by(SegmentRow.start_ms)
-        .limit(1)
-    )
-    end = next_start if next_start is not None else _length_of(db, album)
-    return album, Stretch(segment.start_ms, end)
-
-
-def _length_of(db: Session, source: SourceRow) -> int | None:
-    track = db.get(TrackRow, source.track_id)
-    return None if track is None else track.duration_ms
+    return album, Stretch(segment.start_ms, split_song_end(db, segment, album))

@@ -50,10 +50,7 @@ class PreferencesService:
     def get(self, account_id: AccountId) -> Preferences:
         """Return the Account's preferences, or none at revision 0 if it never saved them."""
         with self._units() as db:
-            row = db.get(PreferenceRow, account_id)
-            if row is None:
-                return Preferences()
-            return _preferences_of(PreferencesDocument.model_validate(row.document), row.revision)
+            return read_preferences(db, account_id)
 
     def put(self, account_id: AccountId, preferences: Preferences) -> Preferences:
         """Replace the preferences read at `preferences.revision`; return them at the next.
@@ -102,6 +99,14 @@ class PreferencesService:
             )
             raise ConflictError(message)
         return self.get(account_id)
+
+
+def read_preferences(db: Session, account_id: AccountId) -> Preferences:
+    """Read the Account's preferences in the caller's transaction."""
+    row = db.get(PreferenceRow, account_id)
+    if row is None:
+        return Preferences()
+    return _preferences_of(PreferencesDocument.model_validate(row.document), row.revision)
 
 
 def _preferences_of(document: PreferencesDocument, revision: int) -> Preferences:

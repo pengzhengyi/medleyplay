@@ -22,6 +22,7 @@ export function AlbumHeading({
   note,
   heart,
   edit,
+  action,
   playPlace,
 }: {
   readonly title: string;
@@ -37,6 +38,7 @@ export function AlbumHeading({
   readonly note?: ReactNode;
   readonly heart?: ReactNode;
   readonly edit?: ReactNode;
+  readonly action?: ReactNode;
   /** The element Play and Shuffle are drawn in, first on the line of buttons. */
   readonly playPlace: Ref<HTMLDivElement>;
 }) {
@@ -49,6 +51,7 @@ export function AlbumHeading({
       picture={cover}
       heart={heart}
       edit={edit}
+      action={action}
       playPlace={playPlace}
       className="album-heading"
     >

@@ -1,6 +1,6 @@
-"""Validate and confirm the exact Auto-Match picks named by Songs Save."""
+"""Validate and confirm the exact Auto-Match picks named at save."""
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -19,11 +19,12 @@ from medleyplay.plugin_api import LyricsOption
 from medleyplay.programs.find_lyrics import ChooseLyricsJob, FindLyricsJob
 
 PICK_CHANGED: Final = "A lyric pick or its song changed. Review the current picks and save again."
+type PickScope = TrackId | Callable[[TrackId], bool]
 
 
 @dataclass(frozen=True)
 class ReadyPick:
-    """A checked lyrics pick in the Songs write transaction."""
+    """A checked lyrics pick in the caller's write transaction."""
 
     search: LyricsSearchRow
     option: LyricsOption
@@ -44,13 +45,13 @@ class ReadyPick:
 
 
 def ready_picks(
-    db: Session, album: TrackId, choice_ids: Collection[JobId]
+    db: Session, album: PickScope, choice_ids: Collection[JobId]
 ) -> tuple[ReadyPick, ...]:
     """Require each choice to be the pending pick of an unchanged song of this album."""
     return tuple(_ready_pick(db, album, job_id) for job_id in dict.fromkeys(choice_ids))
 
 
-def _ready_pick(db: Session, album: TrackId, job_id: JobId) -> ReadyPick:
+def _ready_pick(db: Session, album: PickScope, job_id: JobId) -> ReadyPick:
     choice = db.get(JobRow, job_id)
     if choice is None or choice.kind != MATCH_CHOOSE or choice.state != JobState.SUCCEEDED:
         raise ConflictError(PICK_CHANGED)
@@ -69,12 +70,18 @@ def _ready_pick(db: Session, album: TrackId, job_id: JobId) -> ReadyPick:
     ):
         raise ConflictError(PICK_CHANGED)
     request = FindLyricsJob.model_validate(root.request)
-    segment = None if request.match is None else db.get(SegmentRow, request.match.segment_id)
-    source = None if segment is None else db.get(SourceRow, segment.album_source_id)
-    if source is None or source.track_id != album or request.track_id != asked.track_id:
+    if request.track_id != asked.track_id or not _in_album(db, request, album):
         raise ConflictError(PICK_CHANGED)
     try:
         option = validate_match_in(db, request, asked, search)
     except ConflictError as error:
         raise ConflictError(PICK_CHANGED) from error
     return ReadyPick(search, option)
+
+
+def _in_album(db: Session, search: FindLyricsJob, album: PickScope) -> bool:
+    if not isinstance(album, int):
+        return search.recording is not None and album(TrackId(search.track_id))
+    segment = None if search.match is None else db.get(SegmentRow, search.match.segment_id)
+    source = None if segment is None else db.get(SourceRow, segment.album_source_id)
+    return source is not None and source.track_id == album

@@ -56,6 +56,61 @@ def matching(
             yield client, running
 
 
+def test_album_page_matches_saved_songs_and_saves_exact_picks_after_membership_grows(
+    matching: tuple[TestClient, Enriching],
+) -> None:
+    client, running = matching
+    song = running.add_song("Melt", "ryo", "Re:Start")
+    miss = running.add_song("Nowhere", "ryo", "RE:START")
+    file = running.add_song("Whole recording", "ryo", "Re:Start", duration_ms=3_600_000)
+    running.add_song("Another artist", "other", "Re:Start")
+    url = "/api/albums/lyrics-match"
+    album = {"album": "Re:Start", "artist": "ryo"}
+
+    assert client.get(url, params=album).status_code == 401
+    alice = set_up_as_alice(client)
+    provider = client.post("/api/ai/providers", json={"base_url": OLLAMA, "model": "synthetic"})
+    assert provider.status_code == 201, provider.text
+    shown = {"account_id": alice["id"], "songs": [song, miss], "confirmed": False}
+    assert client.post(url, params=album, json=shown).status_code == 409
+    assert (
+        client.put(
+            "/api/me/preferences", json={"lyrics_match_confirmation": "direct", "revision": 0}
+        ).status_code
+        == 200
+    )
+    former_account = client.post(url, params=album, json={**shown, "account_id": 9})
+    assert former_account.status_code == 409
+    assert "account changed" in former_account.json()["detail"]
+    stale = client.post(url, params=album, json={**shown, "songs": [song, miss, file]})
+    assert stale.status_code == 409
+    started = client.post(url, params=album, json=shown)
+    assert started.status_code == 202, started.text
+    running.finish_every_job()
+    ready, skipped = client.get(url, params=album).json()
+    assert (ready["track_id"], ready["state"]) == (song, "ready")
+    assert (skipped["track_id"], skipped["state"]) == (miss, "skipped")
+    assert client.post(url, params=album, json=shown).json() == [ready, skipped]
+    choice = ready["choice_job_id"]
+    review = client.get(f"{url}/picks/{choice}", params=album)
+    assert review.json()["text"] == lyrics_of("Melt")
+    wrong_album = {"album": "Re:Start", "artist": "other"}
+    assert client.get(f"{url}/picks/{choice}", params=wrong_album).status_code == 409
+    assert client.get(f"/api/tracks/{song}/lyrics").json() is None
+
+    large_stale_save = client.put(
+        url, params=album, json={"picks": [choice, *range(choice + 1, choice + 301)]}
+    )
+    assert large_stale_save.status_code == 409
+    added = running.add_song("Encore", "ryo", "Re:Start")
+    saved = client.put(url, params=album, json={"picks": [choice]})
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == [song]
+    assert client.get(f"/api/tracks/{song}/lyrics").json()["text"] == lyrics_of("Melt")
+    assert client.get(f"/api/tracks/{added}/lyrics").json() is None
+
+
 def test_one_batch_finds_and_chooses_then_another_page_saves_every_ready_song(
     matching: tuple[TestClient, Enriching],
 ) -> None:

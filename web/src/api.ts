@@ -1560,6 +1560,11 @@ function get<T>(path: string, first?: Promise<Response | undefined>): Promise<T>
       );
 }
 
+function albumLyricsPath(album: string, artist: string, pick?: number): string {
+  const path = pick === undefined ? "" : `/picks/${String(pick)}`;
+  return `/api/albums/lyrics-match${path}?${new URLSearchParams({ album, artist }).toString()}`;
+}
+
 /** The last answer read from a path, and the ETag it came with. */
 interface Held {
   readonly etag: string;
@@ -1839,6 +1844,25 @@ export const api = {
       })),
       { "Accept-Language": language },
     ),
+  albumLyricsMatches: (album: string, artist: string) =>
+    call<readonly LyricsMatch[]>("GET", albumLyricsPath(album, artist)),
+  startAlbumLyricsMatch: (
+    album: string,
+    artist: string,
+    start: {
+      readonly account_id: number;
+      readonly songs: readonly number[];
+      readonly confirmed: boolean;
+    },
+    language: Language,
+  ) =>
+    call<readonly LyricsMatch[]>("POST", albumLyricsPath(album, artist), start, {
+      "Accept-Language": language,
+    }),
+  albumLyricsPick: (album: string, artist: string, pick: number) =>
+    call<LyricsOption>("GET", albumLyricsPath(album, artist, pick)),
+  saveAlbumLyricsPicks: (album: string, artist: string, picks: readonly number[]) =>
+    call<readonly number[]>("PUT", albumLyricsPath(album, artist), { picks }),
   /** Every artist name the Library shows, and the artists MusicBrainz knows them by. */
   artistNames: () => supportingReads.read<ArtistNames>("/api/artist-names"),
   /** Ask MusicBrainz about each name not linked yet; answers how many are being asked. */

@@ -394,6 +394,23 @@ def songs_of(db: Session, track_id: TrackId) -> list[SegmentRow]:
     )
 
 
+def split_song_end(db: Session, song: SegmentRow, parent: SourceRow) -> int | None:
+    """Return the next song's start, or the parent file's current length."""
+    next_start = db.scalar(
+        select(SegmentRow.start_ms)
+        .where(
+            SegmentRow.album_source_id == song.album_source_id,
+            SegmentRow.start_ms > song.start_ms,
+        )
+        .order_by(SegmentRow.start_ms)
+        .limit(1)
+    )
+    if next_start is not None:
+        return next_start
+    file = db.get(TrackRow, parent.track_id)
+    return None if file is None else file.duration_ms
+
+
 def album_file_values(song: SegmentRow, album_file: Mapping[Field, Shown]) -> dict[Field, Value]:
     """Return what a song takes from its row, its place, and its album file's shown values.
 

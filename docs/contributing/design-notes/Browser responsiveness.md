@@ -608,6 +608,66 @@ need investigation; direct loads use a 20 ms absolute floor.
 If the primary requirement is missed, drop the change rather than
 expanding it into a shared-label provider or changing gallery access.
 
+### Gallery-owned translation
+
+> [!NOTE]
+> **Implemented.** Album cards also share the gallery's existing translator,
+> without changing the default kind-mark interface.
+
+`KindMarkWithWords` takes a required `t: Words` and retains the current
+rendering and lyrics-context read. `KindMark` is a small wrapper that
+obtains `useWords` and delegates to that renderer.
+`AlbumList` already subscribes for its metadata labels; it passes that
+translator to `KindMarkWithWords`. Other callers keep using `KindMark`.
+An internal props type keeps the two component signatures consistent.
+
+Language changes still reach album marks through the gallery, while
+lyrics-only context changes update each mark without rebuilding its
+parent list. All card markup, labels, glyphs, styles, links, keyboard
+behavior, and browser search stay unchanged. No new provider, label
+cache, viewport policy, or dependency is introduced.
+
+The production comparison uses the same seven-pair large-catalog bar,
+with source provenance limited to `KindMark.tsx` and `Views.tsx`.
+The default wrapper remains covered outside the gallery; focused tests
+verify supplied-language changes and lyrics-only context refresh on
+the same DOM node.
+
+On a four-core GitHub-hosted Linux runner, seven alternating pairs use
+7,000 synthetic tracks with varied durations and 3,262 album cards.
+Each browser invocation has an unrecorded warmup. Both production
+builds use the same dependencies and backend, and complete card counts
+and contents match.
+
+| Albums measure | Baseline median | Implementation median | Median paired saving |
+| --- | ---: | ---: | ---: |
+| Click to content | 172.5 ms | 142.4 ms | 21.2 ms (12.4%) |
+| Scripting | 160.2 ms | 130.0 ms | 20.7 ms (13.2%) |
+| Click to frame opportunity | 304.2 ms | 276.6 ms | 18.3 ms (6.3%) |
+
+Every primary pair improves. The captured kind-mark CPU frame falls
+from about 33 to 17 ms; the gallery renderer no longer calls `useWords`
+per card. These sampled, inclusive values are not added to the timing
+savings, and a frame opportunity is not an exact paint timestamp.
+
+Three-pair controls cover 1,906 tracks, 210 tracks, full-album grouping,
+and direct loading. Albums has paired content savings of 10.4, 1.1,
+1.6, and 25.6 ms, respectively. The small-catalog frame control is
+0.3 ms slower. Artist controls are small and mixed; no improvement is
+claimed for them. No control shows a repeatable threshold regression.
+
+Each hosted cohort starts at load no greater than half the core count
+and rejects samples above the core count. Observed load is 0.81–2.28;
+CPU steal is below 0.003%, and baseline medians stay within 11% of their
+own reference samples. The hosted matrix is used because later local
+control attempts could not start under their quiet-load gate.
+
+A separate Mac production comparison also improves in all seven
+primary pairs, with a paired 34.9 ms content saving. Its absolute
+timings are not compared with Linux timings. Neither the build-only
+prototype nor the blocked local control starts substitute for the
+complete hosted matrix. No startup or INP improvement is claimed.
+
 ## Further investigations
 
 Investigate browser work between the track response and the first playable

@@ -785,9 +785,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supporting Library reads use lower browser priority, so opening an editor can
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.
-- Large album galleries open sooner. Album and artist cards reuse repeated
-  song-count and duration labels without hiding content; navigation and browser
-  search remain unchanged.
+- Large album galleries open sooner while keeping kind and lyrics labels current.
+  Album and artist cards also reuse repeated song-count and duration labels;
+  every card remains available to navigation and browser search.
 - Lazy-loaded editors and views show useful controls sooner after their code
   loads, whether preloaded or opened while loading. Drafts and load recovery
   remain intact.

@@ -3,15 +3,47 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { downloadUnderWayOf, trackOf } from "../testing/server";
-import { useLanguageChoice } from "../locale";
+import { simplifiedChineseWords, useLanguageChoice, useWords } from "../locale";
 import { Cover } from "./Cover";
-import { KindMark } from "./KindMark";
+import { KindMark, KindMarkWithWords } from "./KindMark";
 import { LyricsAvailabilityProvider } from "./LyricsAvailabilityProvider";
 import { Downloading } from "./Downloading";
 import { SongLyricsButton } from "./AlbumLyricsMatch";
 import { LyricsBadge } from "./LyricsBadge";
 
 describe("lyrics availability marks", () => {
+  it("uses the supplied translator while lyrics-only context and translator props change", () => {
+    const { result } = renderHook(() => useWords());
+    const first = trackOf(1, "First light", { has_lyrics: true });
+    const last = trackOf(2, "Last train");
+    const lyrics = { artist: first.artist, album: first.album };
+    const shown = (
+      <KindMarkWithWords kind="album" reason="named" lyrics={lyrics} t={simplifiedChineseWords} />
+    );
+    const { rerender } = render(
+      <LyricsAvailabilityProvider tracks={[first, last]}>{shown}</LyricsAvailabilityProvider>,
+    );
+    const mark = screen.getByRole("img", { name: "专辑" });
+
+    rerender(
+      <LyricsAvailabilityProvider tracks={[first, { ...last, has_lyrics: true }]}>
+        {shown}
+      </LyricsAvailabilityProvider>,
+    );
+
+    expect(screen.getByRole("img", { name: "专辑，所有歌曲都有歌词" })).toBe(mark);
+    expect(mark).toHaveAttribute("title", "专辑，所有歌曲都有歌词");
+
+    rerender(
+      <LyricsAvailabilityProvider tracks={[first, { ...last, has_lyrics: true }]}>
+        <KindMarkWithWords kind="album" reason="named" lyrics={lyrics} t={result.current} />
+      </LyricsAvailabilityProvider>,
+    );
+
+    expect(screen.getByRole("img", { name: "Album, All songs have lyrics" })).toBe(mark);
+    expect(mark).toHaveAttribute("title", "Album, All songs have lyrics");
+  });
+
   it("uses the same quotation for saved song lyrics and opens it from the keyboard", async () => {
     const onOpen = vi.fn();
     const { container } = render(

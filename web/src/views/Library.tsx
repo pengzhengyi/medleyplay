@@ -413,19 +413,20 @@ export function Library({
     );
   };
   /** Use `cover` on every song of `songs`. */
-  const setAlbumCover = async (songs: readonly Track[], cover: string, album?: CoverAlbum) => {
+  const setAlbumCover = async (songs: readonly Track[], cover: string, subject?: CoverAlbum) => {
     const [first] = songs;
     if (first === undefined) throw new CoverScopeError("This track is no longer in the Library.");
+    const album = subject ?? { album: first.album, artist: albumArtistOf(first) };
     await coverAlbumOf(first, { kind: "songs", ids: songs.map(({ id }) => id) }, cover, {
-      album: album ?? { album: first.album, artist: albumArtistOf(first) },
+      album,
     });
-    noteAlbumCover(songs.length);
+    noteAlbumCover(album);
   };
-  const noteAlbumCover = (count: number) => {
+  const noteAlbumCover = ({ album }: CoverAlbum) => {
     setNotice({
       kind: "message",
-      key: "Used the cover on {{count}} songs.",
-      values: { count },
+      key: "Used the cover for “{{album}}”.",
+      values: { album },
     });
   };
   // The image becomes the first song's cover, then every song's.
@@ -440,7 +441,7 @@ export function Library({
       throw new Error("The cover could not be kept.");
     }
     await coverAlbumOf(first, place, cover, { album, uploaded: true });
-    noteAlbumCover(songs.length);
+    noteAlbumCover(album);
     return cover;
   };
   /**

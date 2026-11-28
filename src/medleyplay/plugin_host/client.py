@@ -10,7 +10,7 @@ from typing import Final
 
 from pydantic import BaseModel, ValidationError
 
-from medleyplay.plugin_api import Operation
+from medleyplay.plugin_api import DownloadBackend, Operation
 from medleyplay.plugin_host.loader import BUILT_IN_PLUGINS
 from medleyplay.plugin_host.process import (
     ChildExitedError,
@@ -75,6 +75,7 @@ class LoadReport:
 
     loaded: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     quarantined: dict[str, str] = field(default_factory=dict)
+    downloaders: dict[str, tuple[DownloadBackend, ...]] = field(default_factory=dict)
 
     def owner(self, point: str, key: str) -> str | None:
         """Return the loaded plugin that registered `key` for `point`, if any."""
@@ -203,6 +204,7 @@ class PluginHost:
             report.quarantined[loading] = "It hung or crashed the plugin host while loading."
             pending.remove(loading)
             report.loaded.clear()
+            report.downloaders.clear()
 
     def _load(self, process: _Process, plugins: Sequence[str], report: LoadReport) -> str | None:
         """Load `plugins`; return the plugin that was loading when the host failed, if any."""
@@ -213,8 +215,10 @@ class PluginHost:
                 match process.receive(self._load_deadline.total_seconds()):
                     case Loading(name=name):
                         loading = name
-                    case Loaded(name=name, keys=keys):
+                    case Loaded(name=name, keys=keys, downloaders=downloaders):
                         report.loaded[name] = keys
+                        if downloaders:
+                            report.downloaders[name] = downloaders
                         loading = None
                     case Quarantined(name=name, reason=reason):
                         report.quarantined[name] = reason

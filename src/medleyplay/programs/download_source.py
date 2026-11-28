@@ -14,7 +14,7 @@ from typing import Annotated, Final, Literal, NoReturn, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from medleyplay.download_limits import MAX_JOIN_INPUT_BYTES, disk_floor
-from medleyplay.download_receipts import DownloadStage
+from medleyplay.download_receipts import DownloadReason, DownloadStage, reason_message
 from medleyplay.plugin_api import DOWNLOAD_PART, DownloadPart, PartNumber, QualityId, VideoId
 from medleyplay.plugin_api.progress import ProgressSink
 from medleyplay.plugin_host.job import (
@@ -97,12 +97,16 @@ def _download_part(
     *,
     part_progress: ProgressSink | None = None,
 ) -> DownloadedSource:
+    key = context.download_key
+    if key is None:
+        message = reason_message(DownloadReason.BACKEND_UNAVAILABLE)
+        raise AnswerFailedError(message, kind="backend_unavailable")
     context.report_download(DownloadStage.RESOLVE, part=part)
     report = part_progress or _transfer_progress(context, part)
     try:
         downloaded = context.call(
             DOWNLOAD_PART,
-            request.site,
+            key,
             DownloadPart(
                 video=request.video,
                 part=part,

@@ -28,6 +28,7 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from medleyplay.application.connectivity import DEFAULT_CHECKS, Check
+from medleyplay.plugin_api.extension import ProviderKey
 
 CONFIG_FILE: Final = "medleyplay.toml"
 OFF_BY_DEFAULT: Final = frozenset({"ai-details", "bilibili", "bilibili-details", "musicbrainz"})
@@ -82,6 +83,7 @@ class Config(BaseModel):
 
     multiple_accounts: bool = False
     plugins: dict[str, PluginConfig] = Field(default_factory=dict)
+    download_backends: dict[ProviderKey, ProviderKey] = Field(default_factory=dict)
     mode: ModeConfig = Field(default_factory=ModeConfig)
 
     def enabled_plugins(self, available: Iterable[str]) -> tuple[str, ...]:

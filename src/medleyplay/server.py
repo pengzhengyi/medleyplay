@@ -84,6 +84,7 @@ from medleyplay.plugin_host.loader import BUILT_IN_PLUGINS, plugin_names
 from medleyplay.web.app import create_app
 from medleyplay.web.cached import CachedAnswers
 from medleyplay.web.deps import Services
+from medleyplay.web.pages import CLIENT_DIR
 
 if TYPE_CHECKING:
     from medleyplay.lan_sharing import ShareControl
@@ -431,6 +432,8 @@ def build_app(
     source: PluginSource = PluginSource(),
     *,
     sharing: "ShareControl | None" = None,
+    secrets: Secrets | None = None,
+    client_dir: Path = CLIENT_DIR,
 ) -> FastAPI:
     """Return the server's app for `settings`.
 
@@ -443,7 +446,12 @@ def build_app(
     config = load_config(settings.data_dir / CONFIG_FILE)
     engine = open_database(settings.data_dir)
     services = build_services(
-        engine, settings.data_dir, config=config, safe_mode=settings.safe_mode, source=source
+        engine,
+        settings.data_dir,
+        config=config,
+        safe_mode=settings.safe_mode,
+        source=source,
+        secrets=secrets,
     )
 
     @asynccontextmanager
@@ -481,7 +489,9 @@ def build_app(
         finally:
             engine.dispose()
 
-    app = create_app(services, settings.allowed_hosts, lifespan=run_in_background)
+    app = create_app(
+        services, settings.allowed_hosts, lifespan=run_in_background, client_dir=client_dir
+    )
     if sharing is not None:
         app.state.share_address = sharing.address
     return app

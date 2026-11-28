@@ -749,7 +749,7 @@ describe("storage settings", () => {
       "POST /api/storage/folder/show?scope=server": { status: 204 },
     });
     const overview = within(storage().getByRole("region", { name: "Server storage" }));
-    const show = await overview.findByRole("button", { name: "Show server storage in Finder" });
+    const show = await overview.findByRole("button", { name: "Show in Finder: server storage" });
 
     await userEvent.click(show);
 

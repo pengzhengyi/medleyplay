@@ -13,7 +13,7 @@ import { useSyncExternalStore } from "react";
 import { shadesOf } from "./color";
 
 /** The accent every page starts with, as the light scheme shows it. */
-export const DEFAULT_ACCENT = "#0b8a70";
+export const DEFAULT_ACCENT = "#00705a";
 
 const KEY = "medleyplay.accent";
 const HEX = /^#[0-9a-f]{6}$/;

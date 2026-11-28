@@ -178,6 +178,19 @@ production build but do not start the Python server. On macOS or Linux, set
 `MEDLEYPLAY_COMPAT_CLIENT_ONLY=1` to exercise the client fixture locally.
 When a test fails, its CI lane uploads a separate `playwright-compat-*` report.
 
+The required **Frontend accessibility** lane checks rendered UI, keyboard
+behavior, and a touch queue using a separate disposable server on port 4181:
+
+```bash
+npx playwright install chromium
+npm run e2e:a11y
+```
+
+In CI, the `playwright-accessibility` artifact contains the report, including
+inconclusive scan results. A passing run is not an accessibility conformance
+claim. See the [accessibility design note](docs/contributing/design-notes/Accessibility.md)
+for the manual screen reader checks and scope.
+
 ### Markdown
 
 Every Markdown file is linted by

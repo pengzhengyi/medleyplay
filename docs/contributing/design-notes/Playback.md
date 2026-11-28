@@ -442,6 +442,7 @@ Find, screen-reader navigation, folding, and dragging keep the complete list.
 | `QueueItemBody` | Reuse the cover, kind mark, title, artist, and menu while their inputs are unchanged. |
 | `QueueItemMenu` | Keep the existing Radix root and trigger; build the menu content only while open. |
 | `AlbumRow` | Keep its grouping and controls, using the shared translator. |
+| `useReorderSensors` | Keep configuration and descriptors stable without sharing active sensor instances between lists. |
 
 `QueueItemBody` uses the default `React.memo` comparison. The sortable hook
 stays outside that body: changes to `SortableContext` still update its consumers
@@ -464,7 +465,12 @@ render, and no effect-only callback is used as an event handler.
 
 Sortable identifiers are reused while the shown entries are unchanged. Opening
 or closing a menu must not create a new sortable item array and repeat the
-per-row array work.
+per-row array work. Sensor options must also keep their identity:
+`useReorderSensors` supplies read-only configuration objects to each list's
+hooks. Stable item identifiers alone do not prevent drag-context updates when
+the sensor descriptors and their activation handlers change. The pointer,
+touch, and keyboard settings stay the same; active sensor instances remain
+owned by their list.
 
 ```mermaid
 flowchart LR
@@ -515,7 +521,8 @@ Performance comparisons use separate baseline and candidate production builds
 on the same quiet hosted runner, with alternating orders and an unrecorded
 warmup pair. Measure five pairs per action with 1,906 Tracks and three with
 7,000. Cover nearby and far Up next clicks, Next with and without a ready
-prefetch, Play next, Shuffle all, and the Shuffle toggle. Preserve exact queue,
+prefetch, Play next, Shuffle all, the Shuffle toggle, and opening a queue menu.
+Preserve exact queue,
 media, scroll-settling, and prefetch assertions. Profiles run separately from
 timings; their nearest-frame and self-only totals are not added together.
 
@@ -527,11 +534,15 @@ At this scale, nearby clicks and both Next cases must also reduce
 click-to-playing by at least 35%. Every primary-action pair must improve.
 Profiles must confirm reduced translation, menu, and React work.
 
-For far Up next selections and both Shuffle actions, a median paired regression
+For far Up next selections, both Shuffle actions, and opening a queue menu,
+a median paired regression
 must stay within 5% or 15 ms, whichever is larger, in frame opportunity or
 click-to-playing. A heap delta regression over 5% also blocks retention.
 A crossed bar requires a
-reviewed follow-up, not removing inconvenient samples. CPU steal must remain
+reviewed follow-up, not removing inconvenient samples. Raw heap deltas depend
+on garbage collection timing. A separate memory diagnostic collects garbage
+before and after the action to compare retained memory; its timings are not
+performance evidence. CPU steal must remain
 at or below 1%, and load must stay within the recorded runner limits.
 
 #### Remaining limits

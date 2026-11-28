@@ -61,7 +61,7 @@ import { querySaid } from "../library/query";
 import { type Words, useWords } from "../locale";
 import { type Route, hrefOf, navigate } from "../routes";
 import { AlbumAbout } from "./AlbumAbout";
-import { KindMark } from "./KindMark";
+import { KindMarkWithWords } from "./KindMark";
 import { AlbumHeading } from "./AlbumHeading";
 import { PictureHeading } from "./PictureHeading";
 import { AlbumRatingNote } from "./AlbumRatingNote";
@@ -980,7 +980,8 @@ const AlbumList = memo(function AlbumList({
                 {favorite && <FavoriteBadge />}
               </span>
               <span className="group-name">
-                <KindMark
+                <KindMarkWithWords
+                  t={t}
                   kind="album"
                   reason="named"
                   lyrics={{ artist: album.artist, album: album.name }}

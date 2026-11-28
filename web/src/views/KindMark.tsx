@@ -7,7 +7,7 @@
 import { MusicNoteSimpleIcon, VinylRecordIcon } from "@phosphor-icons/react";
 
 import { type Kind, type KindReason, kindSettled } from "../api";
-import { useWords } from "../locale";
+import { type Words, useWords } from "../locale";
 import { LyricsBadge } from "./LyricsBadge";
 import { type LyricsSubject, useLyricsLabel } from "./lyricsAvailability";
 
@@ -16,19 +16,27 @@ const UNSETTLED: Readonly<Partial<Record<KindReason, string>>> = {
   default: "as no one named it",
 };
 
-/** A note for a song, a record for an album in one file; solid once settled. */
-export function KindMark({
-  kind,
-  reason,
-  lyrics,
-  besideTitle = false,
-}: {
+interface KindMarkProps {
   readonly kind: Kind;
   readonly reason: KindReason;
   readonly lyrics?: LyricsSubject | undefined;
   readonly besideTitle?: boolean;
-}) {
+}
+
+/** A note for a song, a record for an album in one file; solid once settled. */
+export function KindMark(props: KindMarkProps) {
   const t = useWords();
+  return <KindMarkWithWords {...props} t={t} />;
+}
+
+/** A kind mark using its caller's translator, such as the one shared by an album gallery. */
+export function KindMarkWithWords({
+  kind,
+  reason,
+  lyrics,
+  besideTitle = false,
+  t,
+}: KindMarkProps & { readonly t: Words }) {
   const lyricsLabel = useLyricsLabel(lyrics, t);
   const album = kind === "album";
   const settled = kindSettled(reason);

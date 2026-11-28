@@ -305,10 +305,10 @@ class PlaybackService:
             source = _source(row, {lib.id: lib for lib in db.scalars(select(LibraryRow))})
             bilibili = row.kind == BILIBILI_SOURCE
         if bilibili:
-            name = self._download_name(source_id)
-            audio = None if name is None else self._open_named_download(source_id, name)
-            if name is None or audio is None:
+            download = self._open_current_download(source_id)
+            if download is None:
                 return None
+            name, audio = download
             audio.close()
             return LocalAudio(str(self._downloads.folder / name), 0, audio.length, name)
         opened = self._try_open(source)
@@ -389,8 +389,21 @@ class PlaybackService:
             return None if row is None else row.file_name
 
     def _open_download(self, source_id: SourceId) -> AudioFile | None:
+        download = self._open_current_download(source_id)
+        return None if download is None else download[1]
+
+    def _open_current_download(self, source_id: SourceId) -> tuple[str, AudioFile] | None:
         name = self._download_name(source_id)
-        return None if name is None else self._open_named_download(source_id, name)
+        if name is None:
+            return None
+        audio = self._open_named_download(source_id, name)
+        if audio is not None:
+            return name, audio
+        current = self._download_name(source_id)
+        if current is None or current == name:
+            return None
+        audio = self._open_named_download(source_id, current)
+        return None if audio is None else (current, audio)
 
     def _open_named_download(self, source_id: SourceId, name: str) -> AudioFile | None:
         try:

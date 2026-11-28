@@ -17,6 +17,7 @@ from sqlalchemy import event, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from medleyplay.application import manual_downloads
 from medleyplay.application.accounts import AccountService
 from medleyplay.application.links import PartChoice
 from medleyplay.application.manual_downloads import (
@@ -26,6 +27,7 @@ from medleyplay.application.manual_downloads import (
     audio_length_ms,
 )
 from medleyplay.application.playback import Ready
+from medleyplay.application.policy import PolicyService
 from medleyplay.domain.accounts import Account
 from medleyplay.domain.catalog import SourceId, SourceKey, SourceState, TrackDetails, TrackId
 from medleyplay.domain.downloads import (
@@ -528,17 +530,23 @@ def test_a_same_format_upload_keeps_the_saved_audio_if_the_commit_fails(
     assert [file.name for file in site.downloads.folder.iterdir()] == [named]
 
 
+@pytest.mark.parametrize("reclaimed", [False, True])
 def test_local_audio_uses_one_file_for_its_name_and_length(
     site: Site,
     alice: Account,
     units: sessionmaker[Session],
+    clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    reclaimed: bool,
 ) -> None:
     track_id = _failed_part(site, alice)
     source_id = _source_of(units, track_id)
     original = _two_second_wav()
     _store(site.manual, track_id, "original.wav", original)
     pathname = site.saved_file(source_id)
+    replacement = wav_bytes(Song(seconds=3))
+    policy = PolicyService(units, clock, site.downloads, site.plugins, site.data_dir)
     lookup = site.playback._download_name  # noqa: SLF001 -- replace between pointer read and open
     replaced = False
 
@@ -547,7 +555,9 @@ def test_local_audio_uses_one_file_for_its_name_and_length(
         name = lookup(source)
         if not replaced:
             replaced = True
-            _store(site.manual, track_id, "different.wav", wav_bytes(Song(seconds=3)))
+            _store(site.manual, track_id, "different.wav", replacement)
+            if reclaimed:
+                policy.evaluate()
         return name
 
     monkeypatch.setattr(site.playback, "_download_name", replace_before_open)
@@ -555,15 +565,20 @@ def test_local_audio_uses_one_file_for_its_name_and_length(
     audio = site.playback.local_audio(source_id)
 
     assert audio is not None
-    assert (audio.path, audio.length) == (str(pathname), len(original))
-    assert site.saved_file(source_id) != pathname
+    current = site.saved_file(source_id)
+    expected = (str(current), len(replacement)) if reclaimed else (str(pathname), len(original))
+    assert (audio.path, audio.length) == expected
+    assert current != pathname
 
 
-def test_startup_cleanup_keeps_an_active_silence_jobs_old_input_until_it_ends(
+@pytest.mark.parametrize("runtime", [False, True], ids=["startup", "runtime"])
+def test_cleanup_keeps_an_active_silence_jobs_old_input_until_it_ends(
     site: Site,
     alice: Account,
     units: sessionmaker[Session],
     clock: FakeClock,
+    *,
+    runtime: bool,
 ) -> None:
     track_id = _failed_part(site, alice)
     source_id = _source_of(units, track_id)
@@ -588,16 +603,56 @@ def test_startup_cleanup_keeps_an_active_silence_jobs_old_input_until_it_ends(
         db.add(job)
     _store(site.manual, track_id, "replacement.wav", wav_bytes(Song(seconds=3)))
     current = site.saved_file(source_id)
+    policy = PolicyService(units, clock, site.downloads, site.plugins, site.data_dir)
+    clean_up = policy.evaluate if runtime else site.playback.sweep_downloads
 
-    site.playback.sweep_downloads()
+    clean_up()
 
     assert old.is_file()
     assert current.is_file()
     with units.begin() as db:
         db.get_one(JobRow, job.id).state = JobState.CANCELLED
-    site.playback.sweep_downloads()
+    clean_up()
     assert not old.exists()
     assert current.is_file()
+
+
+def test_runtime_cleanup_keeps_upload_staging_and_an_open_reader(
+    site: Site,
+    alice: Account,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = _failed_part(site, alice)
+    source = _source_of(units, track)
+    original = _two_second_wav()
+    _store(site.manual, track, "original.wav", original)
+    old = site.saved_file(source)
+    opened = site.playback.open_audio(source)
+    policy = PolicyService(units, clock, site.downloads, site.plugins, site.data_dir)
+    replacement = wav_bytes(Song(seconds=3))
+
+    def sweep_while_validating(path: Path) -> int:
+        policy.evaluate()
+        assert path.read_bytes() == replacement
+        return audio_length_ms(path)
+
+    monkeypatch.setattr(manual_downloads, "audio_length_ms", sweep_while_validating)
+    try:
+        with site.manual.upload(track, "replacement.wav") as upload:
+            upload.write(replacement[:100])
+            policy.evaluate()
+            upload.write(replacement[100:])
+            upload.finish()
+
+        policy.evaluate()
+
+        assert not old.exists()
+        assert site.saved_file(source).read_bytes() == replacement
+        assert os.pread(opened.descriptor, opened.length, 0) == original
+    finally:
+        opened.close()
 
 
 def test_a_same_format_upload_switches_the_pointer_without_overwriting_the_old_file(

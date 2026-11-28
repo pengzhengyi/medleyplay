@@ -230,9 +230,9 @@ def removable(state: PolicyState) -> list[Remove | RemoveCache]:
     ]
 
 
-def plan(state: PolicyState) -> Plan:
+def plan(state: PolicyState, *, allow_removals: bool = True) -> Plan:
     """Return what to remove and start so wanted Tracks have Downloads, within the limit."""
-    pool = removable(state)
+    pool = removable(state) if allow_removals else []
     taken = 0
     use, free = state.use(), state.free - state.reserved
     slots = MAX_ACTIVE - state.active_policy_jobs

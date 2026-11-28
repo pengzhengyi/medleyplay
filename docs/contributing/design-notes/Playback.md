@@ -1,7 +1,8 @@
 # Playback
 
 > [!NOTE]
-> **Status: implemented; the iOS lock-screen check is still to do by hand.** This
+> **Status: implemented, with queue-rendering changes in progress below; the iOS
+> lock-screen check is still to do by hand.** This
 > note describes how a browser plays a Track: how the core picks a Source and serves its audio, how a compressed zip member is
 > prepared, how plays are recorded, and the bare web client that plays them. What
 > playback must do is in [MVP](MVP.md#play); how Libraries locate files is in
@@ -411,6 +412,139 @@ and the full views are in [Web client](Web%20client.md).
 - **The queue and the current position are saved in IndexedDB,** best effort. A
   restored position is applied, paused, once the Track's metadata loads; when the
   browser can't save, or has cleared it, the page starts with an empty queue.
+
+### Queue rendering
+
+> [!IMPORTANT]
+> **Approved; implementation in progress.** Reuse unchanged Up next row content
+> to let queue changes reach the player sooner. The complete queue and every
+> unfolded row remain present.
+
+#### Goal and scope
+
+Clicks on Up next, Next, and Play next cause every remaining sortable row to
+render. Each row repeats translation, menu, and visual work before the browser
+can respond. Controlled comparisons that keep the complete queue but omit its
+rows identify this work as the main delay, rather than generating the shuffle
+order.
+
+This change reduces repeated row work. It does not change queue generation,
+shuffle, repeat, persistence, device handoff, playback loading, or dependencies.
+It does not postpone the queue update or show stale interactive rows. Browser
+Find, screen-reader navigation, folding, and dragging keep the complete list.
+
+#### Components and updates
+
+| Component | Responsibility |
+| --- | --- |
+| `QueueContents` | Own shared translations, stable commands, sortable identities, and the open menu's entry key. |
+| `QueueItem` | Keep the sortable hook, row click, drag handle, and transform current. |
+| `QueueItemBody` | Reuse the cover, kind mark, title, artist, and menu while their inputs are unchanged. |
+| `QueueItemMenu` | Keep the existing Radix root and trigger; build the menu content only while open. |
+| `AlbumRow` | Keep its grouping and controls, using the shared translator. |
+
+`QueueItemBody` uses the default `React.memo` comparison. The sortable hook
+stays outside that body: changes to `SortableContext` still update its consumers
+even when their component is wrapped in `React.memo`. No additional DOM wrapper
+changes the row's grid or accessible structure.
+
+`QueueContents` reads the translator once. Static labels are computed once per
+translator; labels containing a Track title are computed again only when that
+title or translator changes. `KindMarkWithWords` receives the shared translator
+and receives the availability of lyrics through its existing context. A language
+or metadata change still updates the row immediately.
+
+The player's `playAt` function changes when the current entry changes. To keep
+that change from invalidating every row, `QueueContents` keeps its latest
+commands and positions in a ref updated by `useLayoutEffect`. Stable handlers
+read that ref only when invoked. They forward the entry key to the current
+player and record moves from the current position map. They neither capture an
+old player nor change the player's own loading logic. No ref is updated during
+render, and no effect-only callback is used as an event handler.
+
+Sortable identifiers are reused while the shown entries are unchanged. Opening
+or closing a menu must not create a new sortable item array and repeat the
+per-row array work.
+
+```mermaid
+flowchart LR
+  Q["Complete upcoming entries"] --> S["Sortable row and handle"]
+  S --> B["Reused row content"]
+  C["Latest committed commands"] --> E["Entry-key event handlers"]
+  E --> B
+  M["Open menu key and current position"] --> B
+  L["Language and Track metadata"] --> B
+```
+
+#### Menu state and boundaries
+
+At most one entry key names an open menu. Closed rows receive no menu position
+or last-position value; those values are supplied only to the open row. This
+keeps closed rows' props equal when Next changes every upcoming position.
+The open menu receives current move destinations after any queue change.
+
+The Radix root and trigger stay mounted. Only the portal and its items depend
+on the open state, preserving keyboard activation, Escape, and focus return.
+Closing an older menu cannot clear a newer menu's key. Removing or folding away
+the open row clears its open state, so bringing it back does not reopen a menu.
+Duplicate Tracks remain distinct because commands and menu state use entry keys,
+not Track identifiers. Existing move announcements and focus restoration remain owned
+by `QueueContents`.
+
+#### Acceptance and retention
+
+- [ ] Unchanged row content is not recomputed when Next or an Up next click
+  changes its position; a newly queued row and changed metadata still render.
+- [ ] Title and row-body clicks play the exact entry, including duplicate Tracks.
+- [ ] A selected local or remote player's latest commands receive every action.
+- [ ] Open-menu move destinations stay correct through queue changes; closed
+  menus do not build their items.
+- [ ] Keyboard opening, Escape, focus return, move announcements, and pointer,
+  touch, and keyboard dragging keep their behavior.
+- [ ] Language and lyrics updates remain live; split-file folding, removing a
+  group, missing metadata, and empty queues keep their behavior.
+- [ ] Paired production measurements meet the retention gates below without
+  missing rows, page errors, or IndexedDB errors.
+
+Focused component tests cover these behaviors and instrument expensive child
+renders to check reuse without timing assertions. Browser checks exercise
+native clicks, menus, focus, and dragging at desktop and phone widths, in both
+themes. Existing queue and player tests remain the behavioral contract.
+
+Performance comparisons use separate baseline and candidate production builds
+on the same quiet hosted runner, with alternating orders and an unrecorded
+warmup pair. Measure five pairs per action with 1,906 Tracks and three with
+7,000. Cover nearby and far Up next clicks, Next with and without a ready
+prefetch, Play next, Shuffle all, and the Shuffle toggle. Preserve exact queue,
+media, scroll-settling, and prefetch assertions. Profiles run separately from
+timings; their nearest-frame and self-only totals are not added together.
+
+For nearby clicks, both Next cases, and Play next, require a median paired
+reduction of at least 40% in click-to-frame opportunity at 1,906 Tracks, and
+at least 35% in click-to-playing where the action starts audio. At 7,000 Tracks,
+require at least 40% in click-to-frame opportunity, except Play next's 30%.
+At this scale, nearby clicks and both Next cases must also reduce
+click-to-playing by at least 35%. Every primary-action pair must improve.
+Profiles must confirm reduced translation, menu, and React work.
+
+For far Up next selections and both Shuffle actions, a median paired regression
+must stay within 5% or 15 ms, whichever is larger, in frame opportunity or
+click-to-playing. A heap delta regression over 5% also blocks retention.
+A crossed bar requires a
+reviewed follow-up, not removing inconvenient samples. CPU steal must remain
+at or below 1%, and load must stay within the recorded runner limits.
+
+#### Remaining limits
+
+Every unfolded row still mounts. Registering or removing sortable rows copies
+growing or shrinking maps; each sortable row also derives arrays from the full
+sortable order. Those costs can grow quadratically. Shuffle still moves the
+complete DOM list, and a far Up next click still removes many rows.
+
+Reusing row content does not remove these costs or promise instant playback
+for arbitrarily large queues. Windowing the queue is a separate design: it must
+resolve Find, screen-reader navigation, keyboard dragging, and drag overlays
+before changing the mounted list.
 
 ### Playing-badge rendering
 

@@ -234,7 +234,7 @@ def running_enrichment(
                 ),
                 album_covers=AlbumCoverService(units, plugins, jobs, album_covers, clock),
                 lyrics_search=LyricsSearchService(units, plugins, jobs, lyrics_search),
-                lyrics_match=LyricsMatchService(units, plugins, jobs, lyrics_match.find),
+                lyrics_match=LyricsMatchService(units, plugins, jobs, lyrics_match.find, clock),
                 artist_pictures=ArtistPictureService(units, plugins, jobs, pictures),
                 image_links=ImageLinkService(
                     units, plugins, jobs, image_links, data_dir / COVERS_FOLDER

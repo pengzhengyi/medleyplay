@@ -99,7 +99,7 @@ export function LyricsMatchSettings() {
         </select>
       </label>
       <p className="hint" id={hint}>
-        {t("This choice is kept with your account. Searching from Songs may make paid AI calls.")}
+        {t("This choice is kept with your account. Auto-Match may make paid AI calls.")}
       </p>
       <p className={classOf(notes.note, "hint saved")} role="status">
         {loadFailed

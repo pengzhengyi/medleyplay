@@ -4,6 +4,7 @@ The songs are found by a title and artist. What the finder answers is the result
 lyrics and all: nothing is written to disk.
 """
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -40,6 +41,36 @@ class MatchSong(_Model):
     artist: _Artist
 
 
+class RecordingDownload(_Model):
+    """The saved audio of a Source at the time its recording was matched."""
+
+    file_name: str
+    size: int
+    downloaded_at: datetime
+
+
+class RecordingSource(_Model):
+    """The saved source of the recording, including changes to the file it names."""
+
+    id: int
+    track_id: int
+    kind: str
+    locator: str
+    fingerprint: str | None
+    audio_size: int | None
+    audio_modified_ns: int | None
+    missing: bool
+    download: RecordingDownload | None
+
+
+class MatchRecording(_Model):
+    """The sources, album artist and timing that identify the recording being matched."""
+
+    sources: tuple[RecordingSource, ...]
+    album_artist: str
+    end_ms: int | None = None
+
+
 class FindLyricsJob(_Model):
     """Ask `finder` for the songs titled `title` by `artist`, for the Track `track_id`.
 
@@ -56,6 +87,7 @@ class FindLyricsJob(_Model):
     match: MatchSong | None = None
     match_album: str | None = None
     interface_language: LyricsInterfaceLanguage | None = None
+    recording: MatchRecording | None = None
 
 
 class FoundLyricsResult(_Model):

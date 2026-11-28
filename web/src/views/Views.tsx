@@ -63,6 +63,7 @@ import { type Route, hrefOf, navigate } from "../routes";
 import { AlbumAbout } from "./AlbumAbout";
 import { KindMarkWithWords } from "./KindMark";
 import { AlbumHeading } from "./AlbumHeading";
+import { AlbumLyricsAction } from "./AlbumLyricsAction";
 import { PictureHeading } from "./PictureHeading";
 import { AlbumRatingNote } from "./AlbumRatingNote";
 import { ArtistFacts, ArtistPicture } from "./ArtistAbout";
@@ -144,6 +145,10 @@ export interface ViewProps {
     readonly onUsed?: () => void;
   };
   readonly missingDetailsRevision?: string;
+  readonly albumLyrics?: {
+    readonly version: string;
+    readonly editor: (track: Track) => ReactNode;
+  };
   /** How many names wait to be cleaned up. */
   readonly toDo?: number;
 }
@@ -429,6 +434,22 @@ function viewOf(
                       <PencilSimpleIcon aria-hidden />
                     </button>
                   </Hint>
+                )
+              }
+              action={
+                props.albumLyrics !== undefined &&
+                route.name !== "" &&
+                songs.length > 0 && (
+                  <AlbumLyricsAction
+                    key={props.accountId}
+                    accountId={props.accountId}
+                    album={route.name}
+                    artist={route.artist}
+                    songs={songs.filter((track) => track.kind === "song")}
+                    online={props.mode?.online !== false}
+                    version={props.albumLyrics.version}
+                    lyricsOf={props.albumLyrics.editor}
+                  />
                 )
               }
             />

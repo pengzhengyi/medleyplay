@@ -34,6 +34,7 @@ from medleyplay.application.lyrics_match_state import (
     require_no_active_match,
     supersede_match,
 )
+from medleyplay.application.lyrics_recordings import recording_of
 from medleyplay.application.plugins import PluginService
 from medleyplay.application.settings import read_settings
 from medleyplay.domain.accounts import Account
@@ -250,7 +251,8 @@ class LyricsSearchService:
         with self._units() as db:
             require_matching(db, self._jobs, self._plugins)
             track = db.get(TrackRow, track_id)
-            if track is None or not _segment_matches(db, track_id, match):
+            segment = db.get(SegmentRow, match.segment_id)
+            if track is None or segment is None or not _segment_matches(segment, track_id, match):
                 raise ConflictError(_CHANGED)
             require_empty(db, track_id)
             title, artist = track.title, track.artist
@@ -481,9 +483,8 @@ def require_empty(db: Session, track_id: TrackId) -> None:
         raise ConflictError(message)
 
 
-def _segment_matches(db: Session, track_id: TrackId, match: MatchSong) -> bool:
-    segment = db.get(SegmentRow, match.segment_id)
-    return segment is not None and (
+def _segment_matches(segment: SegmentRow, track_id: int, match: MatchSong) -> bool:
+    return (
         segment.track_id,
         segment.start_ms,
         segment.title,
@@ -492,8 +493,18 @@ def _segment_matches(db: Session, track_id: TrackId, match: MatchSong) -> bool:
 
 
 def require_same_search(db: Session, track: TrackRow, search: FindLyricsJob) -> None:
-    """Refuse an Auto-Match whose saved segment or Track details have changed."""
-    if search.match is None or not _segment_matches(db, TrackId(track.id), search.match):
+    """Refuse an Auto-Match whose saved recording or Track details have changed."""
+    if search.track_id != track.id:
+        raise ConflictError(_CHANGED)
+    if search.match is not None:
+        segment = db.get(SegmentRow, search.match.segment_id)
+        if segment is None or not _segment_matches(segment, track.id, search.match):
+            raise ConflictError(_CHANGED)
+    else:
+        segment = db.scalar(select(SegmentRow).where(SegmentRow.track_id == track.id))
+        if segment is not None or search.recording is None:
+            raise ConflictError(_CHANGED)
+    if search.recording is not None and search.recording != recording_of(db, track, segment):
         raise ConflictError(_CHANGED)
     song = (track.title.strip(), track.artist.strip(), track.duration_ms)
     if song != (search.title, search.artist, search.duration_ms):

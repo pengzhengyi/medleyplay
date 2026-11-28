@@ -388,7 +388,7 @@ def lyrics_match(
     units: sessionmaker[Session], clock: FakeClock, plugins: PluginService, jobs: JobService
 ) -> LyricsMatchService:
     kinds = lyrics_match_kinds(clock, lyrics_search_kinds(clock), plugins)
-    return LyricsMatchService(units, plugins, jobs, kinds.find)
+    return LyricsMatchService(units, plugins, jobs, kinds.find, clock)
 
 
 @pytest.fixture

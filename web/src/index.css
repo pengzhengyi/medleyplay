@@ -11377,6 +11377,59 @@ button.rail-order-handle {
   font-size: 1.1rem;
 }
 
+.album-heading .picture-actions {
+  flex-wrap: wrap;
+}
+
+.picture-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-inline-start: auto;
+}
+
+.picture-tools button.edit-heading {
+  flex: none;
+  margin-inline-start: 0;
+}
+
+.picture-actions .album-lyrics-action {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+}
+
+.album-lyrics-songs {
+  padding: 0;
+}
+
+.album-lyrics-song {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding-block: 0.35rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.album-lyrics-song-status {
+  margin-inline-start: auto;
+  color: var(--muted);
+  text-align: end;
+}
+
+.album-lyrics-songs .song-lyrics {
+  flex-shrink: 0;
+}
+
+.album-lyrics-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* How many songs and how long they last, under them. */
 .album-length {
   margin: 0.75rem 0 0 0.75rem;
@@ -11437,6 +11490,10 @@ button.rail-order-handle {
 
   .picture-actions button.edit-heading {
     margin-left: 0;
+  }
+
+  .picture-tools {
+    margin-inline-start: 0;
   }
 }
 

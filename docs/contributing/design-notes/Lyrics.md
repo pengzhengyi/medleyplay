@@ -17,6 +17,7 @@
 - [Looking lyrics up on NetEase](#looking-lyrics-up-on-netease)
 - [Suggesting lyrics that nearly match](#suggesting-lyrics-that-nearly-match)
 - [Finding lyrics by hand](#finding-lyrics-by-hand)
+  - [Auto-Match from the album page](#auto-match-from-the-album-page)
 - [What the API shows](#what-the-api-shows)
 - [Showing them](#showing-them)
 - [Editing them](#editing-them)
@@ -270,7 +271,7 @@ the household looks for the lyrics itself, by a title and artist of its own.
   records the pick with its choice Job, without writing lyrics. Network work
   waits while Offline. A [restart](Jobs.md#recovery-after-a-restart) can repeat an interrupted
   stage but does not repeat one that committed. To try a finished match again,
-  start Auto-Match from Songs so it checks the saved song again.
+  use the song's lyrics editor, or start Auto-Match from its Songs editor.
 - **Match feedback** stays with each saved song and returns when Songs reopens.
   Its Lyrics button uses the same quotation-mark glyph as the availability badge,
   with the match state distinguished by its fill and border. An arc rotates around
@@ -287,6 +288,35 @@ the household looks for the lyrics itself, by a title and artist of its own.
   lookup can try again if the song is still coming up and eligible. An unsaved
   pick does not count as a song's lyrics.
 
+### Auto-Match from the album page
+
+> [!NOTE]
+> **Implemented.** The album page matches and saves lyrics without editing a song list.
+
+Select **Auto-Match lyrics** beside **Edit details** to open **Match lyrics**.
+**Search directly** uses that opening click to start once;
+**Ask before searching** requires **Start matching**. A status refresh or pick
+review never submits work. Leaving before submission cancels the start. Jobs
+the server already accepted continue after the dialog closes.
+
+The server checks the account and compares the displayed song IDs with the
+album's complete Library membership before accepting work. Separate files and
+saved split songs can match. Whole album files and dismissed downloads hidden
+from the Library cannot. An album with no saved songs must be split first.
+New searches have the same batch limit as in Songs. That limit does not hide
+or cap ready picks at save. A compatible active match is reused, and a
+finished miss is not retried. Existing lyrics and dismissed suggestions are kept.
+
+The Lyrics button for a ready pick reads that exact choice and lets the listener
+review the text without starting a search. **Save ready lyrics** checks every
+submitted choice before writing any lyrics. The choice must still match the
+song's current album, audio source, and metadata. A scan that detects a change
+to the audio file, a replaced download, or a moved split boundary invalidates
+the pick. Adding an unrelated song does not prevent saving unchanged picks.
+Saving works Offline and does not change the album or its list. Older split
+picks that did not record the source stay available in Songs; the album dialog
+does not retry them.
+
 ## What the API shows
 
 | Route | Who | Does |
@@ -301,6 +331,10 @@ the household looks for the lyrics itself, by a title and artist of its own.
 | `POST /api/tracks/{id}/songs/lyrics-match` | Signed in | Starts Auto-Match for saved rows, using `Accept-Language: en` or `zh-Hans` when sent; 202 with a Job ID or an optional previous Job ID and a skip reason per song |
 | `GET /api/tracks/{id}/songs/lyrics-match` | Signed in | Reads manual lyrics selections and the latest Auto-Match for other songs in this album; failure details show only to the requester or an admin |
 | `PUT /api/tracks/{id}/songs` | Signed in | Saves the song list and any exact ready picks named by `lyric_picks`, in one transaction; 409 if a named pick is stale |
+| `GET /api/albums/lyrics-match` | Signed in | Reads Auto-Match outcomes for the album named by the `album` and `artist` query parameters |
+| `POST /api/albums/lyrics-match` | Signed in | Starts missing lyrics for the displayed `account_id` and roster in `songs`; `confirmed: false` requires the account's Search directly preference |
+| `GET /api/albums/lyrics-match/picks/{id}` | Signed in | Reads one pending choice in that album without asking the finder or chooser |
+| `PUT /api/albums/lyrics-match` | Signed in | Saves the exact choice Job IDs in `picks`, all together; 409 if a pick or its song is stale |
 | `POST /api/tracks/{id}/lyrics/match/find` | Signed in | Starts only the search stage for a saved song, without automatic saving |
 | `POST /api/tracks/{id}/lyrics/match/choose` | Signed in | Requests a pick for that search if it is still current |
 | `POST /api/tracks/{id}/lyrics/match/apply` | Signed in | Saves that pick for an unchanged song with no lyrics |

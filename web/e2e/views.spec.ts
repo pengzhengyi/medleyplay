@@ -1,4 +1,5 @@
 // cspell:ignore charl
+// cspell:ignore posinset setsize
 import { type Page, expect, test } from "@playwright/test";
 
 import type { Features, Mode, Track, WaitingDevice } from "../src/api";
@@ -897,13 +898,17 @@ for (const width of [1280, 390]) {
     expect(await links.count()).toBeLessThan(80);
     await expect(gallery.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "120");
 
-    const destinations = new Set<string>();
+    const readCards = () =>
+      links.evaluateAll((anchors) =>
+        anchors.map((a) => ({
+          href: a.getAttribute("href") ?? "",
+          text: a.textContent,
+          image: a.querySelector("img")?.getAttribute("src") ?? null,
+        })),
+      );
+    const cards = new Map<string, { href: string; text: string | null; image: string | null }>();
     const collect = async () => {
-      for (const destination of await links.evaluateAll((anchors) =>
-        anchors.map((a) => a.getAttribute("href") ?? ""),
-      )) {
-        destinations.add(destination);
-      }
+      for (const card of await readCards()) cards.set(card.href, card);
     };
     await collect();
     const bottom = await gallery.evaluate(
@@ -929,10 +934,8 @@ for (const width of [1280, 390]) {
 
     await page.getByRole("button", { name: "Show all albums", exact: true }).click();
     await expect(links).toHaveCount(120);
-    expect([...destinations].sort()).toEqual(
-      (
-        await links.evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href") ?? ""))
-      ).sort(),
+    expect([...cards.values()].sort((a, b) => a.href.localeCompare(b.href))).toEqual(
+      (await readCards()).sort((a, b) => a.href.localeCompare(b.href)),
     );
   });
 }
@@ -954,8 +957,16 @@ test("windowed Albums tabs across missing rows and preserves native entry and ex
   }
   await page.keyboard.press("Tab");
   await expect(gallery.locator(":focus")).toHaveCount(0);
+  const afterGallery = await page.locator(":focus").elementHandle();
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight / 2);
+  });
   await page.keyboard.press("Shift+Tab");
   await expect(gallery.locator('[aria-posinset="120"] a')).toBeFocused();
+  await page.keyboard.press("Tab");
+  expect(await afterGallery.evaluate((element) => element === document.activeElement)).toBe(true);
+  await afterGallery.dispose();
+  await page.keyboard.press("Shift+Tab");
   for (let index = 119; index >= 1; index--) {
     await page.keyboard.press("Shift+Tab");
     await expect(gallery.locator(`[aria-posinset="${String(index)}"] a`)).toBeFocused();
@@ -967,7 +978,8 @@ test("windowed Albums tabs across missing rows and preserves native entry and ex
 test("windowed Albums restores its anchor after Back and text-size changes", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await serveLargeGallery(page);
-  await page.goto("/#/albums");
+  await page.goto("/#/library");
+  await page.locator('a.view-link[href="#/albums"]').click();
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
   await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
@@ -980,6 +992,15 @@ test("windowed Albums restores its anchor after Back and text-size changes", asy
   await expect(page.getByRole("heading", { name: "Album 060", exact: true })).toBeVisible();
   await page.goBack();
 
+  await expect(gallery).toHaveClass("album-window");
+  await expect
+    .poll(async () =>
+      Math.abs((await album.evaluate((link) => link.getBoundingClientRect().top)) - before),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/u);
+  await page.goForward();
   await expect(gallery).toHaveClass("album-window");
   await expect
     .poll(async () =>
@@ -1168,6 +1189,16 @@ test("windowed Albums refreshes metadata and lyrics before and after a card remo
 }) => {
   await galleryTrackUpdates(page);
   const tracks = await serveLargeGallery(page);
+  const favoriteAlbums: { artist: string; name: string }[] = [];
+  await page.route("**/api/favorites", (route) =>
+    route.fulfill({ json: { artists: [], albums: favoriteAlbums } }),
+  );
+  await page.route("**/api/covers/updated-cover*", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="navy"/></svg>',
+    }),
+  );
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
@@ -1176,7 +1207,8 @@ test("windowed Albums refreshes metadata and lyrics before and after a card remo
   for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
   const track = tracks[30];
   if (!track) throw new Error("Fixture needs an album outside the pinned boundary rows");
-  tracks[30] = { ...track, album: "Updated album", has_lyrics: true };
+  tracks[30] = { ...track, album: "Updated album", has_lyrics: true, cover: "updated-cover" };
+  favoriteAlbums.push({ artist: track.artist, name: "Updated album" });
 
   await page.evaluate(() => {
     document.dispatchEvent(new Event("fixture-tracks"));
@@ -1185,6 +1217,9 @@ test("windowed Albums refreshes metadata and lyrics before and after a card remo
   const changed = gallery.getByRole("link", { name: /Updated album/ });
   await expect(changed).toBeVisible();
   await expect(changed.getByRole("img", { name: "Album, All songs have lyrics" })).toBeVisible();
+  await expect(changed.getByTitle("Favorite")).toBeVisible();
+  await expect(changed.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
+  await expect(changed.locator("img")).toHaveJSProperty("naturalWidth", 64);
   await toggle.focus();
   await gallery.getByRole("link").last().scrollIntoViewIfNeeded();
   await expect(changed).toHaveCount(0);
@@ -1192,6 +1227,9 @@ test("windowed Albums refreshes metadata and lyrics before and after a card remo
   for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
   await expect(changed).toBeVisible();
   await expect(changed.getByRole("img", { name: "Album, All songs have lyrics" })).toBeVisible();
+  await expect(changed.getByTitle("Favorite")).toBeVisible();
+  await expect(changed.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
+  await expect(changed.locator("img")).toHaveJSProperty("naturalWidth", 64);
   await expect(gallery.getByRole("link", { name: /Album 031/ })).toHaveCount(0);
 });
 
@@ -1299,6 +1337,102 @@ test("windowed Albums retries a broken cover once per remount without a stationa
     await toggle.focus();
     await gallery.getByRole("link").last().scrollIntoViewIfNeeded();
     await expect(link).toHaveCount(0);
+  }
+});
+
+test("windowed Albums keeps native modified link activation", async ({ page }) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const link = page.getByRole("list", { name: "Albums" }).getByRole("link").first();
+  const original = page.url();
+  const destination = await link.getAttribute("href");
+  if (destination === null) throw new Error("Album link needs a destination");
+  const opened = page.context().waitForEvent("page");
+
+  await link.click({ modifiers: ["ControlOrMeta"] });
+
+  const other = await opened;
+  await expect(other).toHaveURL(new URL(destination, original).href);
+  await expect(page).toHaveURL(original);
+  await other.close();
+});
+
+test("windowed Albums keeps focus and favorite outlines in each theme and motion mode", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const first = gallery.getByRole("link").first();
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      for (const reducedMotion of ["reduce", "no-preference"] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion });
+        await first.hover();
+        await expect(first).not.toHaveCSS("box-shadow", "none");
+        await first.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(first).toBeFocused();
+        await expect(first).toHaveCSS("outline-style", "solid");
+        await expect(first.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
+        const unclipped = await first.evaluate((link) =>
+          [link.parentElement, link.closest(".album-row"), link.closest(".album-window")].every(
+            (element) =>
+              element !== null &&
+              getComputedStyle(element).overflow === "visible" &&
+              !getComputedStyle(element).contain.includes("paint"),
+          ),
+        );
+        expect(unclipped).toBe(true);
+      }
+    }
+  }
+});
+
+test("windowed Albums preserves its anchor when the navigation rail changes width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
+  const anchor = await gallery.evaluate((list) => {
+    const before = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+    const item = [...list.querySelectorAll<HTMLElement>("[role=listitem]")].find(
+      (each) => each.getBoundingClientRect().bottom > before,
+    );
+    return {
+      name: item?.querySelector(".group-name")?.textContent.trim() ?? "",
+      offset: (item?.getBoundingClientRect().top ?? 0) - before,
+    };
+  });
+  const album = gallery.getByRole("link").filter({ hasText: anchor.name });
+
+  for (const name of [
+    "Show the views' names",
+    "Show the views' names",
+    "Minimize the rail",
+    "Show the whole rail",
+  ]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect
+      .poll(() =>
+        album.evaluate((link) => {
+          const top = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+          const band =
+            document.querySelector(".library.rail-minimized .views")?.getBoundingClientRect()
+              .bottom ?? 0;
+          return link.getBoundingClientRect().top - Math.max(top, band);
+        }),
+      )
+      .toBeCloseTo(anchor.offset, 0);
   }
 });
 

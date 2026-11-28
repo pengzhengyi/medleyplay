@@ -1,3 +1,4 @@
+// cspell:ignore Ｍｅｌｔ
 import { describe, expect, it } from "vitest";
 
 import {

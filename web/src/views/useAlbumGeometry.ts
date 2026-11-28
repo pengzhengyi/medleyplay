@@ -1,4 +1,5 @@
 /** @file Measures the gallery's CSS sizing and the page bars that cover its viewport. */
+// cspell:ignore loadingdone
 
 import { type RefObject, useLayoutEffect, useState } from "react";
 

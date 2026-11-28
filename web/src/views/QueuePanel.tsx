@@ -35,10 +35,12 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
+  type SetStateAction,
   memo,
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -56,7 +58,7 @@ import { useNow } from "../useNow";
 import { Cover } from "./Cover";
 import { ClearQuestion, HistoryClear, HistoryList } from "./HistoryPanel";
 import { Hint } from "./Hint";
-import { KindMark } from "./KindMark";
+import { KindMarkWithWords } from "./KindMark";
 import { SleepTimerMenu } from "./SleepTimerMenu";
 import { useReorderSensors } from "./useReorderSensors";
 
@@ -67,6 +69,28 @@ const TABS: readonly (readonly [Tab, string])[] = [
   ["queue", "Up next"],
   ["history", "History"],
 ];
+
+function rowLabels(t: Words) {
+  return {
+    missingTrack: t("A Track no longer here"),
+    dragToReorder: t("Drag to reorder"),
+    sortable: t("sortable"),
+    playNow: t("Play now"),
+    moreActions: t("More actions"),
+    moveToTop: t("Move to top"),
+    moveUp: t("Move up"),
+    moveDown: t("Move down"),
+    moveToEnd: t("Move to end"),
+    remove: t("Remove"),
+  };
+}
+
+type RowLabels = ReturnType<typeof rowLabels>;
+interface MenuPosition {
+  readonly place: number;
+  readonly last: number;
+}
+type MenuChange = (key: string, open: SetStateAction<boolean>) => void;
 
 /** What plays after the current Track, and in its History tab, what played. */
 export function QueuePanel({
@@ -265,9 +289,11 @@ const QueueContents = memo(function QueueContents({
   readonly announceIn: HTMLElement | null | undefined;
 } & Pick<Player, "playAt" | "move" | "remove">) {
   const words = useWords();
+  const labels = useMemo(() => rowLabels(words), [words]);
   const songsIn = useMemo(() => songsByFile([...tracks.values()]), [tracks]);
   const places = useMemo(() => new Map(entries.map(({ key }, index) => [key, index])), [entries]);
   const list = useRef<HTMLOListElement>(null);
+  const [openMenuKey, setOpenMenuKey] = useState<string>();
   const [requestedMove, setRequestedMove] = useState<{
     readonly key: string;
     readonly from: number;
@@ -277,6 +303,30 @@ const QueueContents = memo(function QueueContents({
     readonly key: string;
     readonly arrived: { readonly entry: Entry | undefined; readonly place: number } | undefined;
   }>();
+  const commands = useRef({ playAt, move, remove, places });
+  useLayoutEffect(() => {
+    commands.current = { playAt, move, remove, places };
+  }, [playAt, move, remove, places]);
+  const playEntry = useCallback<Player["playAt"]>((key, seconds) => {
+    commands.current.playAt(key, seconds);
+  }, []);
+  const removeEntry = useCallback<Player["remove"]>((key) => {
+    commands.current.remove(key);
+  }, []);
+  const moveEntry = useCallback<Player["move"]>((key, to) => {
+    const { places, move } = commands.current;
+    const from = places.get(key);
+    if (from !== undefined && from !== to) {
+      setRequestedMove({ key, from, to });
+      move(key, to);
+    }
+  }, []);
+  const changeMenu = useCallback<MenuChange>((key, change) => {
+    setOpenMenuKey((was) => {
+      const open = typeof change === "function" ? change(was === key) : change;
+      return open ? key : was === key ? undefined : was;
+    });
+  }, []);
   if (requestedMove !== undefined) {
     const place = places.get(requestedMove.key);
     if (place !== requestedMove.from) {
@@ -308,9 +358,15 @@ const QueueContents = memo(function QueueContents({
   useEffect(() => {
     if (finishedMove !== undefined) focusMoved(finishedMove.key);
   }, [finishedMove]);
-  const shown = rows.flatMap((row) =>
-    row.kind === "album" && folded.has(row.fileId) ? [] : row.entries,
+  const shown = useMemo(
+    () =>
+      rows.flatMap((row) => (row.kind === "album" && folded.has(row.fileId) ? [] : row.entries)),
+    [rows, folded],
   );
+  const sortableKeys = useMemo(() => shown.map((entry) => entry.key), [shown]);
+  if (openMenuKey !== undefined && !sortableKeys.includes(openMenuKey)) {
+    setOpenMenuKey(undefined);
+  }
   const sensors = useReorderSensors();
   const titleOf = (entry: Entry | undefined) =>
     entry === undefined
@@ -360,10 +416,7 @@ const QueueContents = memo(function QueueContents({
       }}
       onDragEnd={drop}
     >
-      <SortableContext
-        items={shown.map((entry) => entry.key)}
-        strategy={verticalListSortingStrategy}
-      >
+      <SortableContext items={sortableKeys} strategy={verticalListSortingStrategy}>
         <ol ref={list}>
           {rows.flatMap((row) => {
             const items = (inAlbum: boolean) =>
@@ -373,22 +426,18 @@ const QueueContents = memo(function QueueContents({
                   entry={entry}
                   track={tracks.get(entry.trackId)}
                   inAlbum={inAlbum}
-                  place={placeOf(entry.key)}
-                  last={entries.length - 1}
+                  t={words}
+                  labels={labels}
+                  menuPosition={
+                    openMenuKey === entry.key
+                      ? { place: placeOf(entry.key), last: entries.length - 1 }
+                      : undefined
+                  }
                   container={announceIn}
-                  onMove={(to) => {
-                    const from = places.get(entry.key);
-                    if (from !== undefined && to !== from) {
-                      setRequestedMove({ key: entry.key, from, to });
-                      move(entry.key, to);
-                    }
-                  }}
-                  onPlay={() => {
-                    playAt(entry.key, 0);
-                  }}
-                  onRemove={() => {
-                    remove(entry.key);
-                  }}
+                  playAt={playEntry}
+                  move={moveEntry}
+                  remove={removeEntry}
+                  changeMenu={changeMenu}
                 />
               ));
             if (row.kind === "entry") {
@@ -406,6 +455,7 @@ const QueueContents = memo(function QueueContents({
                 place={first + 1}
                 count={songs.length}
                 folded={isFolded}
+                t={words}
                 onFold={() => {
                   onFold(row.fileId);
                 }}
@@ -477,6 +527,7 @@ function AlbumRow({
   onFold,
   onPlay,
   onRemove,
+  t,
 }: {
   readonly focusKey: string;
   readonly file: Track | undefined;
@@ -488,8 +539,8 @@ function AlbumRow({
   /** Play its first song queued now. */
   readonly onPlay: () => void;
   readonly onRemove: () => void;
+  readonly t: Words;
 }) {
-  const t = useWords();
   const title = file?.title ?? t("An album no longer here");
   const where = t("{{place}} of {{total}}", { place, total: count });
   return (
@@ -507,7 +558,7 @@ function AlbumRow({
       >
         <CaretRightIcon className="fold-caret" weight="bold" aria-hidden />
       </button>
-      <KindMark kind="album" reason="split" lyrics={file} />
+      <KindMarkWithWords kind="album" reason="split" lyrics={file} t={t} />
       <button
         type="button"
         className="album-title"
@@ -537,29 +588,29 @@ function AlbumRow({
  * One entry of what plays next: clicked anywhere but its own buttons, or its title
  * pressed, it plays now.
  */
-function QueueItem({
+const QueueItem = memo(function QueueItem({
   entry,
   track,
   inAlbum,
-  place,
-  last,
+  t,
+  labels,
+  menuPosition,
   container,
-  onMove,
-  onPlay,
-  onRemove,
+  playAt,
+  move,
+  remove,
+  changeMenu,
 }: {
   readonly entry: Entry;
   readonly track: Track | undefined;
   /** Whether it shows under its album's row. */
   readonly inAlbum: boolean;
-  readonly place: number;
-  readonly last: number;
+  readonly t: Words;
+  readonly labels: RowLabels;
+  readonly menuPosition: MenuPosition | undefined;
   readonly container: HTMLElement | null | undefined;
-  readonly onMove: (to: number) => void;
-  readonly onPlay: () => void;
-  readonly onRemove: () => void;
-}) {
-  const t = useWords();
+  readonly changeMenu: MenuChange;
+} & Pick<Player, "playAt" | "move" | "remove">) {
   const {
     attributes,
     listeners,
@@ -569,7 +620,8 @@ function QueueItem({
     transition,
     isDragging,
   } = useSortable({ id: entry.key });
-  const title = track?.title ?? t("A Track no longer here");
+  const title = track?.title ?? labels.missingTrack;
+  const reorderLabel = useMemo(() => t("Reorder {{view}}", { view: title }), [t, title]);
   return (
     <li
       ref={setNodeRef}
@@ -583,7 +635,7 @@ function QueueItem({
           event.currentTarget.contains(event.target) &&
           event.target.closest("button") === null
         ) {
-          onPlay();
+          playAt(entry.key, 0);
         }
       }}
     >
@@ -591,113 +643,176 @@ function QueueItem({
         type="button"
         className="icon handle"
         ref={setActivatorNodeRef}
-        aria-label={t("Reorder {{view}}", { view: title })}
-        title={t("Drag to reorder")}
+        aria-label={reorderLabel}
+        title={labels.dragToReorder}
         {...attributes}
         {...listeners}
         data-sortable-handle=""
-        aria-roledescription={t("sortable")}
+        aria-roledescription={labels.sortable}
       >
         <DotsSixVerticalIcon weight="bold" aria-hidden />
       </button>
+      <QueueItemBody
+        entryKey={entry.key}
+        title={title}
+        track={track}
+        t={t}
+        labels={labels}
+        menuPosition={menuPosition}
+        container={container}
+        playAt={playAt}
+        move={move}
+        remove={remove}
+        changeMenu={changeMenu}
+      />
+    </li>
+  );
+});
+
+const QueueItemBody = memo(function QueueItemBody({
+  entryKey,
+  title,
+  track,
+  t,
+  labels,
+  menuPosition,
+  container,
+  playAt,
+  move,
+  remove,
+  changeMenu,
+}: {
+  readonly entryKey: string;
+  readonly title: string;
+  readonly track: Track | undefined;
+  readonly t: Words;
+  readonly labels: RowLabels;
+  readonly menuPosition: MenuPosition | undefined;
+  readonly container: HTMLElement | null | undefined;
+  readonly changeMenu: MenuChange;
+} & Pick<Player, "playAt" | "move" | "remove">) {
+  const playLabel = useMemo(() => t("Play {{title}} now", { title }), [t, title]);
+  return (
+    <>
       <Cover size="small" cover={track?.cover ?? null} className="thumb" />
       {track !== undefined && (
-        <KindMark kind={track.kind} reason={track.kind_reason} lyrics={track} />
+        <KindMarkWithWords kind={track.kind} reason={track.kind_reason} lyrics={track} t={t} />
       )}
       <button
         type="button"
         className="entry-title"
-        aria-label={t("Play {{title}} now", { title })}
-        title={t("Play now")}
-        onClick={onPlay}
+        aria-label={playLabel}
+        title={labels.playNow}
+        onClick={() => {
+          playAt(entryKey, 0);
+        }}
       >
         {title}
       </button>
       <span className="entry-artist">{track?.artist}</span>
       <QueueItemMenu
-        entryKey={entry.key}
+        entryKey={entryKey}
         title={title}
-        place={place}
-        last={last}
+        t={t}
+        labels={labels}
+        position={menuPosition}
         container={container}
-        onMove={onMove}
-        onRemove={onRemove}
+        move={move}
+        remove={remove}
+        changeMenu={changeMenu}
       />
-    </li>
+    </>
   );
-}
+});
 
 function QueueItemMenu({
   entryKey,
   title,
-  place,
-  last,
+  t,
+  labels,
+  position,
   container,
-  onMove,
-  onRemove,
+  move,
+  remove,
+  changeMenu,
 }: {
   readonly entryKey: string;
   readonly title: string;
-  readonly place: number;
-  readonly last: number;
+  readonly t: Words;
+  readonly labels: RowLabels;
+  readonly position: MenuPosition | undefined;
   readonly container: HTMLElement | null | undefined;
-  readonly onMove: (to: number) => void;
-  readonly onRemove: () => void;
-}) {
-  const t = useWords();
-  const [open, setOpen] = useState(false);
-  const moves = [
-    { label: "Move to top", to: 0, icon: ArrowLineUpIcon },
-    { label: "Move up", to: place - 1, icon: ArrowUpIcon },
-    { label: "Move down", to: place + 1, icon: ArrowDownIcon },
-    { label: "Move to end", to: last, icon: ArrowLineDownIcon },
-  ];
+  readonly changeMenu: MenuChange;
+} & Pick<Player, "move" | "remove">) {
+  const actionLabel = useMemo(() => t("Up next actions for {{title}}", { title }), [t, title]);
+  const moves =
+    position === undefined
+      ? []
+      : [
+          { key: "top", label: labels.moveToTop, to: 0, icon: ArrowLineUpIcon },
+          { key: "up", label: labels.moveUp, to: position.place - 1, icon: ArrowUpIcon },
+          { key: "down", label: labels.moveDown, to: position.place + 1, icon: ArrowDownIcon },
+          { key: "end", label: labels.moveToEnd, to: position.last, icon: ArrowLineDownIcon },
+        ];
   return (
-    <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
+    <Menu.Root
+      modal={false}
+      open={position !== undefined}
+      onOpenChange={(open) => {
+        changeMenu(entryKey, open);
+      }}
+    >
       <Menu.Trigger asChild>
         <QueueMenuButton
           type="button"
           className="icon queue-more"
           data-queue-focus={entryKey}
-          aria-label={t("Up next actions for {{title}}", { title })}
-          title={t("More actions")}
+          aria-label={actionLabel}
+          title={labels.moreActions}
           onClick={() => {
-            setOpen((was) => !was);
+            changeMenu(entryKey, (was) => !was);
           }}
         >
           <DotsThreeIcon weight="bold" aria-hidden />
         </QueueMenuButton>
       </Menu.Trigger>
-      <Menu.Portal container={container}>
-        <Menu.Content
-          className="track-menu"
-          align="end"
-          sideOffset={4}
-          collisionPadding={8}
-          onPointerDown={(event) => {
-            event.stopPropagation();
-          }}
-        >
-          {moves.map(({ label, to, icon: Icon }) => (
+      {position !== undefined && (
+        <Menu.Portal container={container}>
+          <Menu.Content
+            className="track-menu"
+            align="end"
+            sideOffset={4}
+            collisionPadding={8}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+          >
+            {moves.map(({ key, label, to, icon: Icon }) => (
+              <Menu.Item
+                key={key}
+                className="track-menu-item"
+                disabled={to < 0 || to > position.last || to === position.place}
+                onSelect={() => {
+                  move(entryKey, to);
+                }}
+              >
+                <Icon className="track-menu-icon" aria-hidden />
+                {label}
+              </Menu.Item>
+            ))}
+            <Menu.Separator className="track-menu-separator" />
             <Menu.Item
-              key={label}
               className="track-menu-item"
-              disabled={to < 0 || to > last || to === place}
               onSelect={() => {
-                onMove(to);
+                remove(entryKey);
               }}
             >
-              <Icon className="track-menu-icon" aria-hidden />
-              {t(label)}
+              <XIcon className="track-menu-icon" aria-hidden />
+              {labels.remove}
             </Menu.Item>
-          ))}
-          <Menu.Separator className="track-menu-separator" />
-          <Menu.Item className="track-menu-item" onSelect={onRemove}>
-            <XIcon className="track-menu-icon" aria-hidden />
-            {t("Remove")}
-          </Menu.Item>
-        </Menu.Content>
-      </Menu.Portal>
+          </Menu.Content>
+        </Menu.Portal>
+      )}
     </Menu.Root>
   );
 }

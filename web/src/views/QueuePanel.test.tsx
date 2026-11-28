@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import { App } from "../App";
 import { EMPTY } from "../player/queue";
 import { playerOf, sleepTimerOf } from "../testing/player";
 import { serve, signedIn, trackOf } from "../testing/server";
+import * as covers from "./Cover";
 import { LanguageSelect } from "./LanguageSelect";
 import { LyricsAvailability } from "./lyricsAvailability";
 import { QueuePanel } from "./QueuePanel";
@@ -16,6 +17,195 @@ afterEach(() => {
 });
 
 describe("queue updates during playback", () => {
+  it("reuses unchanged row artwork when the queue advances", async () => {
+    const renderCover = vi.spyOn(covers, "Cover");
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 3 },
+        ],
+      },
+    });
+    const tracks = new Map([
+      [2, trackOf(2, "Long Road")],
+      [3, trackOf(3, "Outro")],
+    ]);
+    const sleep = sleepTimerOf();
+    const nextPlayAt = vi.fn();
+    try {
+      const { rerender } = render(<QueuePanel player={player} tracks={tracks} sleep={sleep} />);
+      expect(upNext()).toEqual(["Long Road", "Outro"]);
+      renderCover.mockClear();
+
+      rerender(
+        <QueuePanel
+          player={{ ...player, playAt: nextPlayAt, queue: { ...player.queue, position: 1 } }}
+          tracks={tracks}
+          sleep={sleep}
+        />,
+      );
+
+      expect(upNext()).toEqual(["Outro"]);
+      expect(renderCover).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Play Outro now" }));
+      expect(nextPlayAt).toHaveBeenCalledWith("c", 0);
+      expect(player.playAt).not.toHaveBeenCalled();
+    } finally {
+      renderCover.mockRestore();
+    }
+  });
+
+  it("updates an open menu's move destinations when playback advances", async () => {
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 3 },
+          { key: "d", trackId: 4 },
+        ],
+      },
+    });
+    const tracks = new Map([
+      [2, trackOf(2, "Long Road")],
+      [3, trackOf(3, "Outro")],
+      [4, trackOf(4, "Encore")],
+    ]);
+    const sleep = sleepTimerOf();
+    const { rerender } = render(<QueuePanel player={player} tracks={tracks} sleep={sleep} />);
+    await userEvent.click(screen.getByRole("button", { name: "Up next actions for Outro" }));
+    expect(screen.getByRole("menuitem", { name: "Move up" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    rerender(
+      <QueuePanel
+        player={{ ...player, queue: { ...player.queue, position: 1 } }}
+        tracks={tracks}
+        sleep={sleep}
+      />,
+    );
+
+    expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("menuitem", { name: "Move to top" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
+    expect(player.move).toHaveBeenCalledWith("c", 1);
+  });
+
+  it("keeps a returning row's menu closed after the open entry was removed", async () => {
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 3 },
+        ],
+      },
+    });
+    const tracks = new Map([
+      [2, trackOf(2, "Long Road")],
+      [3, trackOf(3, "Outro")],
+    ]);
+    const sleep = sleepTimerOf();
+    const { rerender } = render(<QueuePanel player={player} tracks={tracks} sleep={sleep} />);
+    await userEvent.click(screen.getByRole("button", { name: "Up next actions for Long Road" }));
+
+    rerender(
+      <QueuePanel
+        player={{
+          ...player,
+          queue: {
+            ...player.queue,
+            entries: player.queue.entries.filter(({ key }) => key !== "b"),
+          },
+        }}
+        tracks={tracks}
+        sleep={sleep}
+      />,
+    );
+    rerender(<QueuePanel player={player} tracks={tracks} sleep={sleep} />);
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Up next actions for Long Road" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("switches menus and returns keyboard focus to the newest trigger", async () => {
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 3 },
+        ],
+      },
+    });
+    const tracks = new Map([
+      [2, trackOf(2, "Long Road")],
+      [3, trackOf(3, "Outro")],
+    ]);
+    render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} />);
+    const first = screen.getByRole("button", { name: "Up next actions for Long Road" });
+    const second = screen.getByRole("button", { name: "Up next actions for Outro" });
+    await userEvent.click(first);
+
+    await userEvent.click(second);
+
+    expect(first).toHaveAttribute("aria-expanded", "false");
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(second).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(second).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps duplicate Tracks bound to their own entry keys", async () => {
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 2 },
+        ],
+      },
+    });
+    const tracks = new Map([[2, trackOf(2, "Long Road")]]);
+    render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} />);
+    const titles = screen.getAllByRole("button", { name: "Play Long Road now" });
+    expect(titles).toHaveLength(2);
+    const secondTitle = titles[1];
+    if (secondTitle === undefined) throw new Error("The second queued copy is missing.");
+
+    await userEvent.click(secondTitle);
+
+    expect(player.playAt).toHaveBeenCalledWith("c", 0);
+    const actions = screen.getAllByRole("button", { name: "Up next actions for Long Road" });
+    expect(actions).toHaveLength(2);
+    const firstActions = actions[0];
+    if (firstActions === undefined) throw new Error("The first queued copy has no actions.");
+    await userEvent.click(firstActions);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    expect(player.remove).toHaveBeenCalledWith("b");
+  });
+
   it("advances Up next when the current index changes but the entries are reused", () => {
     const player = playerOf({
       queue: {
@@ -380,6 +570,23 @@ async function playingMelt(lyrics: "none" | "partial" | "complete" = "none") {
 }
 
 describe("an album in the queue", () => {
+  it("keeps a song's menu closed after its album is folded and expanded", async () => {
+    const queue = await playingMelt();
+    await userEvent.click(within(queue).getByRole("button", { name: "Up next actions for 浮游" }));
+    expect(screen.getByRole("menu")).toBeVisible();
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Hide the songs of 生如夏花" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.click(within(queue).getByRole("button", { name: "Show the songs of 生如夏花" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(queue).getByRole("button", { name: "Up next actions for 浮游" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(upNext()).toEqual(["傲慢的上校", "浮游", "生如夏花", "Bremen"]);
+  });
+
   it("does not claim complete album lyrics when the only missing song leaves the queue", async () => {
     const queue = await playingMelt("partial");
 

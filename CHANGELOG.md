@@ -1007,6 +1007,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Storage eviction retires the Download before reclaiming its file. A failed
+  commit leaves the audio intact, and new downloads wait for measured space.
 - Replacing a download no longer overwrites the saved audio before the
   replacement commits. A failed upload or download leaves the old file
   playable.

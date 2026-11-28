@@ -1320,6 +1320,67 @@ test("Artists keep their existing rendering and namesake links", async ({ page }
   await expect(page.getByRole("button", { name: "Song 120", exact: true })).toBeVisible();
 });
 
+test("windowed Albums translates mounted controls when another tab changes language", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const first = page.getByRole("list", { name: "Albums" }).getByRole("link").first();
+  await expect(first).toBeVisible();
+  const original = await first.elementHandle();
+  const settings = await page.context().newPage();
+  await settings.goto("/#/settings");
+
+  await settings.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-Hans");
+
+  const gallery = page.getByRole("list", { name: "专辑", exact: true });
+  await expect(gallery).toHaveClass("album-window");
+  await expect(page.getByRole("button", { name: "显示全部专辑", exact: true })).toBeVisible();
+  await expect(gallery.getByRole("link").first()).toContainText("Album 001");
+  await expect(gallery.getByRole("link").first()).toContainText("Artist 001");
+  await expect(gallery.locator(".group-meta").first()).not.toContainText("song");
+  expect(await original.evaluate((link) => link.isConnected)).toBe(true);
+  await original.dispose();
+  await settings.close();
+});
+
+test("windowed Albums releases offscreen card nodes and listeners after repeated scrolling", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const cdp = await page.context().newCDPSession(page);
+  let previous: { nodes: number; jsEventListeners: number } | undefined;
+
+  for (let batch = 0; batch < 3; batch++) {
+    for (let scroll = 0; scroll < 5; scroll++) {
+      await gallery.getByRole("link").last().scrollIntoViewIfNeeded();
+      await gallery.getByRole("link").first().scrollIntoViewIfNeeded();
+    }
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    await cdp.send("HeapProfiler.collectGarbage");
+    const current = await cdp.send("Memory.getDOMCounters");
+    if (previous !== undefined) {
+      expect(current.nodes).toBeLessThanOrEqual(previous.nodes);
+      expect(current.jsEventListeners).toBeLessThanOrEqual(previous.jsEventListeners);
+    }
+    previous = current;
+  }
+
+  await cdp.detach();
+});
+
 test("search result galleries do not apply offscreen gallery skipping", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await serveLargeGallery(page);

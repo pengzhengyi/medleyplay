@@ -874,6 +874,9 @@ hash navigation may already have moved the browser. Pause recording until
 positive geometry is available and pending restoration has settled or been
 canceled. Native `scroll` events during height changes or hash restoration
 must neither cancel restoration nor overwrite the saved anchor.
+Before recording, compare the gallery and sizing probe with the measured
+geometry. A scroll callback can observe changed CSS before the resize observer
+updates the rows; keep the last settled anchor during that interval.
 
 Apply restoration only to the active Albums generation after its target
 row is mounted. Allow one measurement correction, then stop. Explicit user

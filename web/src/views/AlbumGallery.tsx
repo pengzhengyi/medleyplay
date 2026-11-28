@@ -94,6 +94,17 @@ export const AlbumGallery = memo(function AlbumGallery({
     const element = root.current;
     if (element === null || geometry === undefined || restoring.current || restore !== undefined)
       return;
+    const bounds = element.getBoundingClientRect();
+    const sizing = probe.current?.getBoundingClientRect();
+    // Keep the last settled anchor while CSS and row measurements disagree.
+    if (
+      sizing === undefined ||
+      Math.abs(bounds.width - geometry.width) > 0.5 ||
+      Math.abs(bounds.top + window.scrollY - geometry.top) > 0.5 ||
+      Math.abs(sizing.width - geometry.minimumWidth) > 0.5 ||
+      Math.abs(sizing.height - geometry.rowExtraHeight) > 0.5
+    )
+      return;
     const current = visibleAlbum(element, keys, geometry.before);
     if (current === undefined) return;
     anchor.current = current;
@@ -124,7 +135,9 @@ export const AlbumGallery = memo(function AlbumGallery({
       (previousGeometry.current.width !== geometry.width ||
         previousGeometry.current.rowHeight !== geometry.rowHeight ||
         previousGeometry.current.columns !== geometry.columns ||
-        previousGeometry.current.before !== geometry.before);
+        previousGeometry.current.before !== geometry.before ||
+        previousGeometry.current.top !== geometry.top ||
+        previousGeometry.current.gap !== geometry.gap);
     const reordered =
       previousKeys.current.length !== keys.length ||
       previousKeys.current.some((key, index) => keys[index] !== key);

@@ -8,6 +8,8 @@ import { albumColumns } from "./albumWindow";
 /** Pixel geometry shared by row layout, measurement, and scrolling. */
 export interface AlbumGeometry {
   readonly width: number;
+  readonly minimumWidth: number;
+  readonly rowExtraHeight: number;
   readonly columns: number;
   readonly rowHeight: number;
   readonly gap: number;
@@ -50,6 +52,8 @@ export function useAlbumGeometry(
       }
       const next = {
         width: box.width,
+        minimumWidth: size.width,
+        rowExtraHeight: size.height,
         columns,
         rowHeight: (box.width - gap * (columns - 1)) / columns + size.height,
         gap,

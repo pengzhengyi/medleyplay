@@ -1008,6 +1008,7 @@ test("windowed Albums restores its anchor after Back and text-size changes", asy
     )
     .toBeLessThanOrEqual(1);
   await page.evaluate(() => {
+    window.dispatchEvent(new Event("scroll"));
     document.documentElement.style.fontSize = "125%";
   });
   await expect(album).toBeVisible();
@@ -1379,7 +1380,7 @@ test("windowed Albums keeps focus and favorite outlines in each theme and motion
         await expect(first).toBeFocused();
         await expect(first).toHaveCSS("outline-style", "solid");
         await expect(first.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
-        const unclipped = await first.evaluate((link) =>
+        const allowsOverflow = await first.evaluate((link) =>
           [link.parentElement, link.closest(".album-row"), link.closest(".album-window")].every(
             (element) =>
               element !== null &&
@@ -1387,7 +1388,7 @@ test("windowed Albums keeps focus and favorite outlines in each theme and motion
               !getComputedStyle(element).contain.includes("paint"),
           ),
         );
-        expect(unclipped).toBe(true);
+        expect(allowsOverflow).toBe(true);
       }
     }
   }

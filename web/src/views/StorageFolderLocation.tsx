@@ -61,7 +61,7 @@ export function StorageFolderLocation({
         <button
           type="button"
           className="text storage-folder-show"
-          aria-label={scope === "server" ? t("Show server storage in Finder") : undefined}
+          aria-label={scope === "server" ? t("Show in Finder: server storage") : undefined}
           disabled={showing}
           aria-busy={showing}
           onClick={() => {

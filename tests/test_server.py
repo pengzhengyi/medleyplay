@@ -145,6 +145,36 @@ def test_the_built_app_creates_its_database_and_answers(tmp_path: Path) -> None:
     assert data_dir.stat().st_mode & 0o777 == 0o700
 
 
+def test_an_isolated_browser_server_uses_its_own_client_and_secret_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse_system_keychain() -> None:
+        message = "A disposable server must not touch the system Keychain."
+        raise AssertionError(message)
+
+    monkeypatch.setattr(server, "KeychainSecrets", refuse_system_keychain)
+    monkeypatch.setattr(server, "reachable", lambda _checks: True)
+    html = "<!doctype html><title>Isolated player</title>"
+    client_dir = tmp_path / "client"
+    client_dir.mkdir()
+    (client_dir / "index.html").write_text(html, encoding="utf-8")
+    secrets = MemorySecrets()
+    app = build_app(
+        Settings(data_dir=tmp_path / "data", allowed_hosts=("testserver",), safe_mode=True),
+        secrets=secrets,
+        client_dir=client_dir,
+    )
+    with TestClient(app, client=HOST_PEER) as client:
+        set_up_as_alice(client)
+
+        browser = client.get("/")
+        settings = client.get("/api/image-search")
+
+    assert browser.text == html
+    assert settings.json() == {"configured": False}
+    assert secrets.reads == 1
+
+
 def test_the_built_app_evaluates_the_download_policy_as_it_starts(tmp_path: Path) -> None:
     app = build_app(Settings(data_dir=tmp_path, allowed_hosts=("testserver",)))
 

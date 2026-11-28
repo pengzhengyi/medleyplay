@@ -84,7 +84,7 @@ describe("moving between views", () => {
 
     const insights = screen.getByRole("link", { name: "Insights, 1 to clean up" });
 
-    expect(insights).toHaveTextContent("Insights1");
+    expect(insights).toHaveTextContent("Insights 1");
   });
 
   it("says on Downloaded how many songs download", () => {
@@ -92,15 +92,24 @@ describe("moving between views", () => {
 
     const downloaded = screen.getByRole("link", { name: "Downloaded, 2 songs downloading" });
 
-    expect(downloaded).toHaveTextContent("Downloaded2");
+    expect(downloaded).toHaveTextContent("Downloaded 2");
   });
 
-  it("minimized, says in the views' menu how many songs download", async () => {
-    render(<Nav route={{ view: "library" }} downloading={1} minimized onMinimize={vi.fn()} />);
+  it("names the minimized menu items with their visible counts", async () => {
+    render(
+      <Nav route={{ view: "library" }} downloading={1} toDo={2} minimized onMinimize={vi.fn()} />,
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Library: choose a view" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Library: choose a view, 2 to clean up" }),
+    );
 
-    expect(screen.getByRole("menuitem", { name: /^Downloaded/u })).toHaveTextContent("Downloaded1");
+    expect(
+      screen.getByRole("menuitem", { name: "Downloaded, 1 song downloading" }),
+    ).toHaveTextContent("Downloaded 1");
+    expect(screen.getByRole("menuitem", { name: "Clean up, 2 to clean up" })).toHaveTextContent(
+      "Clean up 2",
+    );
   });
 
   it("shows no count while nothing waits", () => {

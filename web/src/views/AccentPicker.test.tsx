@@ -42,7 +42,7 @@ describe("the accent picker", () => {
   it("shows jade until a color is chosen, with nothing to reset", () => {
     render(<AccentPicker />);
 
-    expect(screen.getByRole("textbox", { name: "Accent color" })).toHaveValue("#0b8a70");
+    expect(screen.getByRole("textbox", { name: "Accent color" })).toHaveValue("#00705a");
     expect(screen.queryByRole("button", { name: "Back to jade" })).not.toBeInTheDocument();
   });
 
@@ -82,7 +82,7 @@ describe("the accent picker", () => {
     await userEvent.click(screen.getByRole("button", { name: "Back to jade" }));
 
     expect(savedAccent()).toBeUndefined();
-    expect(screen.getByRole("textbox", { name: "Accent color" })).toHaveValue("#0b8a70");
+    expect(screen.getByRole("textbox", { name: "Accent color" })).toHaveValue("#00705a");
   });
 });
 

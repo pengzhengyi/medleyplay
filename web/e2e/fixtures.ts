@@ -22,3 +22,7 @@ export const TUBE = path.resolve(import.meta.dirname, "../.cache/e2e-tube");
 export const SIGNED_IN_TUBE = path.join(TUBE, "alice.json");
 /** Where the server whose Bilibili is the test plugin `tube` listens. */
 export const TUBE_URL = "http://127.0.0.1:4175";
+
+export const COMPATIBILITY_AUDIO = { name: "compatibility.wav", seconds: 60 };
+export const COMPATIBILITY_CLIENT = ".cache/compatibility-client";
+export const COMPATIBILITY_ZIP_SECONDS = 42;

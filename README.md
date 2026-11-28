@@ -9,9 +9,13 @@ Play music on your local network, from your own files and from Bilibili.
 
 ## Running the server
 
+Run the server on macOS or Linux. Windows can connect to either host using
+current Chrome or Edge. See the [compatibility matrix](docs/contributing/design-notes/Compatibility.md)
+for what is checked in Chrome, Edge, and WebKit, and how to verify Safari.
+
 The server keeps its data (its database, covers, downloads, and its config file,
 `medleyplay.toml`) in one folder: by default `~/Music/medleyplay` on macOS, and
-`$XDG_DATA_HOME/medleyplay` elsewhere. Every command takes `--data-dir <folder>`
+`$XDG_DATA_HOME/medleyplay` on Linux. Every command takes `--data-dir <folder>`
 to use another, as does `MEDLEYPLAY_DATA_DIR`.
 
 ```bash

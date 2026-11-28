@@ -162,6 +162,22 @@ music from links; neither server contacts a site. When an end-to-end test
 fails in CI, download the `playwright-report` artifact from the run and open it with
 `npx playwright show-report <folder>` for the trace and screenshot.
 
+CI also runs short playback and layout tests for the
+[compatibility matrix](docs/contributing/design-notes/Compatibility.md).
+With the corresponding browser installed, run one lane from `web/`:
+
+```bash
+npm run e2e:compat -- --project=chrome
+npm run e2e:compat -- --project=webkit --project=webkit-phone
+npm run e2e:compat -- --project=edge    # Windows client
+```
+
+These headless tests use port 4174. On macOS and Linux, install the server
+dependencies with `uv sync --locked` first. The Windows tests use the same
+production build but do not start the Python server. On macOS or Linux, set
+`MEDLEYPLAY_COMPAT_CLIENT_ONLY=1` to exercise the client fixture locally.
+When a test fails, its CI lane uploads a separate `playwright-compat-*` report.
+
 ### Markdown
 
 Every Markdown file is linted by

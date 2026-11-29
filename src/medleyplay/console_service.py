@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Final, Literal
 
 from medleyplay.console_client import ConsoleClient, ConsoleUnavailableError
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.local_runtime import (
     LocalControlError,
     canonical_folder,
@@ -494,7 +495,7 @@ def _absolute_path(path: str) -> bool:
 
 def _manifest(path: Path) -> object:
     _check_directory(path.parent)
-    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    descriptor = os.open(path, os.O_RDONLY | OPEN_NONBLOCK | OPEN_NOFOLLOW)
     with os.fdopen(descriptor, "rb") as stream:
         info = os.fstat(descriptor)
         if (
@@ -509,6 +510,6 @@ def _manifest(path: Path) -> object:
 
 
 def _write_new(path: Path, content: bytes) -> None:
-    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | OPEN_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "wb") as stream:
         stream.write(content)

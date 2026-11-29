@@ -15,6 +15,7 @@ from medleyplay.domain.accounts import Account
 from medleyplay.domain.downloads import DOWNLOADS_FOLDER
 from medleyplay.domain.errors import ConflictError, ForbiddenError
 from medleyplay.domain.playback import CACHE_FOLDER
+from medleyplay.host_os.files import OPEN_FOLDER
 from medleyplay.persistence.database import database_path
 
 
@@ -96,7 +97,7 @@ class StorageInspection:
 @contextmanager
 def _directory(name: str | Path, parent: int | None = None) -> Iterator[int]:
     # Pin each directory while reading its children, even if a link replaces its name.
-    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    fd = os.open(name, OPEN_FOLDER, dir_fd=parent)
     try:
         yield fd
     finally:

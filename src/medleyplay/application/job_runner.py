@@ -5,7 +5,6 @@ server that stopped; `start` recovers it before anything new starts.
 """
 
 import contextlib
-import fcntl
 import os
 import shutil
 import threading
@@ -59,6 +58,9 @@ from medleyplay.download_receipts import (
     reason_for,
     reason_message,
 )
+from medleyplay.host_os.files import OPEN_NOFOLLOW
+from medleyplay.host_os.locks import is_locked
+from medleyplay.host_os.locks import lock as lock_file
 from medleyplay.persistence.schema import JobRow, ProviderDispatchRow
 from medleyplay.plugin_api import API_VERSION, AiEndpoint
 from medleyplay.plugin_api.image_search import TAVILY
@@ -95,7 +97,7 @@ RECEIPT_SWEEP_INTERVAL: Final = timedelta(hours=1)
 JOB_MEMORY_LIMIT: Final = 2 * 1024**3
 LOCK_FILE: Final = "lock"
 LOGIN_FILE: Final = "login.txt"
-_NEW_PRIVATE: Final = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+_NEW_PRIVATE: Final = os.O_CREAT | os.O_EXCL | os.O_WRONLY | OPEN_NOFOLLOW
 
 
 class Lent(Protocol):
@@ -323,7 +325,7 @@ class JobRunner:
         for job_id, pid, _ in stale:
             if job_id in dispatched:
                 continue
-            if pid is not None and lock_is_held(self._jobs_dir / str(job_id) / LOCK_FILE):
+            if pid is not None and is_locked(self._jobs_dir / str(job_id) / LOCK_FILE):
                 kill_group(pid)
         with self._units.begin() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -345,7 +347,7 @@ class JobRunner:
             if job_id is None:
                 continue
             lock = self._jobs_dir / str(job_id) / LOCK_FILE
-            if lock.is_file() and not lock_is_held(lock):
+            if lock.is_file() and not is_locked(lock):
                 stopped.add(job_id)
         return stopped
 
@@ -689,7 +691,7 @@ class JobRunner:
         # held from the first instant the process exists until its last copy closes.
         lock = os.open(work_dir / LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            lock_file(lock, wait=True)
             return ChildProcess(
                 self._processes.command,
                 FROM_JOB,
@@ -1081,21 +1083,6 @@ class JobRunner:
             )
             append_receipt(db, job_id, self._clock(), receipt)
         return True
-
-
-def lock_is_held(path: Path) -> bool:
-    """Return whether some process holds the lock on `path`; a missing file is not held."""
-    try:
-        lock = os.open(path, os.O_RDWR)
-    except FileNotFoundError:
-        return False
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    finally:
-        os.close(lock)
-    return False
 
 
 def _backend_signature(start: JobStart) -> str:

@@ -1,13 +1,10 @@
 """Join checked local audio in a Download Job."""
 
-# cspell:ignore EFBIG FSIZE getrlimit RLIM RLIMIT setrlimit SIGXFSZ faststart xerror
+# cspell:ignore faststart xerror
 
-import errno
 import json
 import math
-import resource
 import shutil
-import signal
 import subprocess  # nosec B404 -- fixed local audio programs, without a shell
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -15,6 +12,7 @@ from pathlib import Path
 from typing import IO, Final
 
 from medleyplay.download_limits import JOIN_OUTPUT_KBPS
+from medleyplay.host_os.limits import FileTooLargeError, file_size_limit
 from medleyplay.plugin_host.job import AnswerFailedError
 
 _CHANNELS: Final = 2
@@ -35,22 +33,12 @@ def file_limit(bytes_left: int) -> Iterator[None]:
     if bytes_left <= 0:
         message = "The selected album parts exceed the temporary download limit."
         raise AnswerFailedError(message, kind="invalid")
-    previous = resource.getrlimit(resource.RLIMIT_FSIZE)
-    soft, hard = previous
-    limit = bytes_left if soft == resource.RLIM_INFINITY else min(bytes_left, soft)
-    # Report a blocked write as an error rather than terminating the Job process.
-    handler = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
     try:
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, hard))
-        yield
-    except OSError as error:
-        if error.errno != errno.EFBIG:
-            raise
+        with file_size_limit(bytes_left):
+            yield
+    except FileTooLargeError as error:
         message = "The joined album exceeded its file-size limit."
         raise AnswerFailedError(message, kind="invalid") from error
-    finally:
-        resource.setrlimit(resource.RLIMIT_FSIZE, previous)
-        signal.signal(signal.SIGXFSZ, handler)
 
 
 def join_audio(

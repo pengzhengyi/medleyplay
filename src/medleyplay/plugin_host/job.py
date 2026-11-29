@@ -31,6 +31,7 @@ from medleyplay.download_receipts import (
     DownloadStage,
     reason_message,
 )
+from medleyplay.host_os.memory import peak_memory
 from medleyplay.plugin_api import (
     DOWNLOAD_PART,
     AiEndpoint,
@@ -40,7 +41,6 @@ from medleyplay.plugin_api import (
     ProviderStopError,
 )
 from medleyplay.plugin_api.progress import ProgressSink, reporting_to
-from medleyplay.plugin_host.host import peak_memory
 from medleyplay.plugin_host.job_wire import (
     RESULT_FILE,
     DownloadProgress,

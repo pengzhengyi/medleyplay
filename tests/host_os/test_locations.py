@@ -1,0 +1,38 @@
+"""The server finds its folders the same way on every system."""
+
+import sys
+from pathlib import Path
+
+from medleyplay.host_os.locations import canonical_folder, spelling_key, user_home
+
+
+def test_the_home_folder_exists() -> None:
+    assert user_home().is_dir()
+
+
+def test_a_folder_not_yet_created_keeps_its_name_under_the_resolved_parent(tmp_path: Path) -> None:
+    wanted = tmp_path / "Music" / "medleyplay"
+
+    found = canonical_folder(wanted)
+
+    assert found == tmp_path.resolve() / "Music" / "medleyplay"
+
+
+def test_an_existing_folder_resolves_to_itself(tmp_path: Path) -> None:
+    assert canonical_folder(tmp_path / ".") == tmp_path.resolve()
+
+
+def test_two_cases_share_a_key_on_macos_and_windows_but_not_on_linux(tmp_path: Path) -> None:
+    folds_case = sys.platform in {"darwin", "win32"}
+
+    same = spelling_key(tmp_path / "Music") == spelling_key(tmp_path / "MUSIC")
+
+    assert same is folds_case
+
+
+def test_two_unicode_forms_share_a_key_on_macos_alone(tmp_path: Path) -> None:
+    composed, decomposed = tmp_path / "Caf\u00e9", tmp_path / "Cafe\u0301"
+
+    same = spelling_key(composed) == spelling_key(decomposed)
+
+    assert same is (sys.platform == "darwin")

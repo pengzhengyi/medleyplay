@@ -2,14 +2,13 @@
 
 import os
 import queue
-import resource
-import sys
 import threading
 from collections.abc import Mapping
 from typing import IO, Final
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
+from medleyplay.host_os.memory import peak_memory
 from medleyplay.plugin_api import AuthError, NetworkError, ProviderStopError
 from medleyplay.plugin_host.loader import Address, Endpoint, load_plugins
 from medleyplay.plugin_host.streams import take_standard_streams
@@ -28,8 +27,6 @@ from medleyplay.plugin_host.wire import (
     encode,
 )
 
-# ru_maxrss is in bytes on macOS and in KiB on Linux.
-_MAXRSS_UNIT: Final = 1 if sys.platform == "darwin" else 1024
 _PROTOCOL_ERROR: Final = 2
 
 
@@ -98,8 +95,3 @@ def _reply_json(reply: BaseModel) -> JsonValue:
 
 def _failed(call: Call, kind: FailureKind, message: str) -> Reply:
     return Reply(id=call.id, failure=Failure(kind=kind, message=message), peak_memory=peak_memory())
-
-
-def peak_memory() -> int:
-    """Return this process's peak resident memory, in bytes."""
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * _MAXRSS_UNIT

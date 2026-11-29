@@ -13,6 +13,7 @@ import typer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from medleyplay.console_client import folder_for_server_id
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.local_runtime import LocalControlError, canonical_folder, runtime_lock
 
 InstanceName = Annotated[str | None, typer.Option(help="Select a named instance.")]
@@ -109,7 +110,7 @@ def _private_directory(folder: Path, *, create: bool = False) -> None:
 def _read(file: Path) -> _Names:
     try:
         _private_directory(file.parent)
-        descriptor = os.open(file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        descriptor = os.open(file, os.O_RDONLY | OPEN_NONBLOCK | OPEN_NOFOLLOW)
     except FileNotFoundError:
         return _Names(schema_version=1, names={})
     with os.fdopen(descriptor, "rb") as stream:

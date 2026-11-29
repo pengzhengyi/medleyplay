@@ -20,7 +20,7 @@ import {
 } from "@phosphor-icons/react";
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
-import { ApiError, type Lyrics, type LyricsOption, type LyricsOrigin } from "../api";
+import { ApiError, type Lyrics, type LyricsOption, type LyricsOrigin, api } from "../api";
 import { formatTime } from "../format";
 import { composing } from "../ime";
 import { type Words, useWords } from "../locale";
@@ -32,7 +32,7 @@ import { SongsControlsContext } from "./songsControls";
 /** How far a line, or every line, moves at a press, in milliseconds. */
 const NUDGE_MS = 100;
 const FIND_HELP =
-  "Opening Find may automatically search lyric sites and send song and candidate details to AI. Your provider may charge. Saved lyrics do not change until you save.";
+  "Finding lyrics may search lyric sites and send song and candidate details to AI. Your provider may charge. Saved lyrics do not change until you save.";
 
 function lyricWriteError(cause: unknown, t: Words): string {
   const detail = cause instanceof Error ? cause.message : String(cause);
@@ -98,7 +98,10 @@ export function LyricsEditor({
   const [shown, setShown] = useState<Lyrics | null>();
   const [draft, setDraft] = useState("");
   const [instrumental, setInstrumental] = useState(false);
-  const [mode, setMode] = useState<Mode>("text");
+  const [mode, setMode] = useState<Mode>(controls.matchOnOpen === true ? "find" : "text");
+  const [search, setSearch] = useState<"checking" | "confirm" | "ready">(
+    controls.matchOnOpen === true ? "checking" : "ready",
+  );
   const syncing = mode === "sync";
   // The song found whose lyrics fill the text, until saved or written over.
   const [taken, setTaken] = useState<LyricsOption>();
@@ -112,6 +115,21 @@ export function LyricsEditor({
   const syncList = useRef<HTMLDivElement>(null);
   // An edit can happen while a read is still pending, before its answer reaches the editor.
   const edited = useRef(false);
+
+  useEffect(() => {
+    if (search !== "checking") return undefined;
+    let open = true;
+    void api
+      .preferences()
+      .catch(() => undefined)
+      .then((preferences) => {
+        if (open)
+          setSearch(preferences?.lyrics_match_confirmation === "direct" ? "ready" : "confirm");
+      });
+    return () => {
+      open = false;
+    };
+  }, [search]);
 
   const setSyncLines = (text: string) => {
     const next = linesOf(text);
@@ -258,7 +276,29 @@ export function LyricsEditor({
           {t(FIND_HELP)}
         </p>
       )}
-      {mode === "find" && song !== undefined ? (
+      {mode === "find" && song !== undefined && search !== "ready" ? (
+        <section className="lyrics-finder" aria-label={t("Find lyrics")}>
+          {search === "checking" ? (
+            <p className="hint" role="status" aria-busy="true">
+              {t("Checking lyric search preference…")}
+            </p>
+          ) : (
+            <>
+              <p>{t("Find lyrics for “{{title}}”?", { title: song.title })}</p>
+              <button
+                type="button"
+                className="dialog-button"
+                aria-describedby={findHelpId}
+                onClick={() => {
+                  setSearch("ready");
+                }}
+              >
+                {t("Match lyrics")}
+              </button>
+            </>
+          )}
+        </section>
+      ) : mode === "find" && song !== undefined ? (
         <LyricsFinder
           song={song}
           busy={busy}

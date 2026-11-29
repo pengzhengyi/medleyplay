@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Match lyrics…** in a song's More actions menu opens the lyrics finder,
+  including from Now Playing and album song rows. It follows your search
+  confirmation preference and does not change saved lyrics until you save.
 - Operators can select a registered Source Downloader per site in
   `medleyplay.toml`. Unavailable backends do not fall back, and automatic
   retries cannot switch backends.

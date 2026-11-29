@@ -135,6 +135,9 @@ test(
   { tag: "@now-playing" },
   async ({ page }, info) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/api/me/preferences", (route) =>
+      route.fulfill({ json: { lyrics_match_confirmation: "ask", revision: 1 } }),
+    );
     await page.goto("/");
     await main(page).getByRole("button", { name: "Alpha", exact: true }).press("Enter");
     await expect(player(page).getByRole("button", { name: "Pause" })).toBeVisible();
@@ -144,6 +147,15 @@ test(
     await expect(dialog.getByRole("button", { name: "Close Now Playing" })).toBeVisible();
     await expect(dialog.locator(":focus")).toHaveCount(1);
     await scan(page, "Now Playing, reduced motion", info);
+    const more = dialog.getByRole("button", { name: "More actions for Alpha" });
+    await more.press("Enter");
+    await page.getByRole("menuitem", { name: "Match lyrics…" }).press("Enter");
+    const lyrics = page.getByRole("dialog", { name: "Lyrics" });
+    await expect(lyrics.getByRole("button", { name: "Match lyrics" })).toBeVisible();
+    await scan(page, "Now Playing song lyrics confirmation", info);
+    await page.keyboard.press("Escape");
+    await expect(lyrics).toBeHidden();
+    await expect(more).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();

@@ -181,6 +181,7 @@ export function NowPlaying({
           <span className="np-actions">
             <TrackMenu
               track={track}
+              lyricsTrack={song.song}
               actions={menuActions}
               queueing={false}
               container={inside}

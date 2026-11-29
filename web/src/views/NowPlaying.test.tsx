@@ -3,7 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
-import { type Routes, lyricsOf, serve, signedIn, trackOf } from "../testing/server";
+import {
+  type Routes,
+  detailsOf,
+  lyricsFoundOf,
+  lyricsOf,
+  serve,
+  signedIn,
+  trackOf,
+} from "../testing/server";
 import { LanguageSelect } from "./LanguageSelect";
 
 afterEach(() => {
@@ -127,6 +135,53 @@ describe("Now Playing", () => {
       "PUT /api/tracks/11/favorite",
       "PUT /api/tracks/11/favorite",
     ]);
+  });
+
+  it("asks before matching the current song of a split album in Now Playing", async () => {
+    const album = trackOf(10, "Whole album", { kind: "album", split: true });
+    const first = trackOf(11, "First song", {
+      segment_of: 10,
+      duration_ms: 60_000,
+      track_number: 1,
+    });
+    const sent: unknown[] = [];
+    const { calls } = serve({
+      ...signedIn([album, first]),
+      "POST /api/tracks/10/playback": {
+        body: {
+          state: "ready",
+          source_id: 10,
+          audio_url: "/api/sources/10/audio",
+          media_type: "audio/wav",
+        },
+      },
+      "GET /api/tracks/11/details": { body: detailsOf(11, { title: "First song" }) },
+      "GET /api/tracks/11/lyrics": { body: null },
+      "GET /api/tracks/11/lyrics/found": () => ({
+        body: sent.length === 0 ? lyricsFoundOf([], { found_at: null }) : lyricsFoundOf(),
+      }),
+      "POST /api/tracks/11/lyrics/find": (body) => {
+        sent.push(body);
+        return { status: 202, body: null };
+      },
+    });
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Whole album" }));
+    const playing = await openNowPlaying();
+    const more = within(playing).getByRole("button", { name: "More actions for Whole album" });
+    await user.click(more);
+
+    await user.click(await screen.findByRole("menuitem", { name: "Match lyrics…" }));
+
+    const lyrics = within(await screen.findByRole("dialog", { name: "Lyrics" }));
+    const match = await lyrics.findByRole("button", { name: "Match lyrics" });
+    expect(calls).not.toContain("GET /api/tracks/11/lyrics/found");
+    await user.click(match);
+    expect(await lyrics.findByRole("list", { name: "Lyrics found" })).toBeVisible();
+    expect(sent).toEqual([{ title: "First song", artist: first.artist }]);
+    expect(calls).not.toContain("POST /api/tracks/11/lyrics/choose");
+    expect(playing).toBeVisible();
   });
 
   it("changes Now Playing help and accessible controls without closing the player", async () => {

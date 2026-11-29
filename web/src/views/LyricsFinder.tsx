@@ -56,6 +56,7 @@ export function LyricsFinder({
   const t = useWords();
   const titleId = useId();
   const artistId = useId();
+  const finder = useRef<HTMLElement>(null);
   const [state, setState] = useState<LyricsFound>();
   // Counts the reads asked for, so each asks the server again.
   const [reads, setReads] = useState(0);
@@ -82,6 +83,7 @@ export function LyricsFinder({
       });
   };
   const onRead = useEffectEvent((known: LyricsFound) => {
+    if (finder.current?.closest("dialog")?.open === false) return;
     setState(known);
     if (known.found_at !== null && !asked.current && known.title !== "") {
       setAsking({ title: known.title, artist: known.artist });
@@ -130,7 +132,7 @@ export function LyricsFinder({
   const failure = error || state?.failure;
   const pick = state?.pick ?? null;
   return (
-    <section className="lyrics-finder" aria-label={t("Find lyrics")}>
+    <section ref={finder} className="lyrics-finder" aria-label={t("Find lyrics")}>
       <p className="hint">
         {t(
           "Search lyric sites by title and artist. When available, AI may suggest which result matches. Using a result fills the editor; it does not replace saved lyrics until you save.",

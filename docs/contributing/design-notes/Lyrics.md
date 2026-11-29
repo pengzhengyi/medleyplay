@@ -227,6 +227,12 @@ the household looks for the lyrics itself, by a title and artist of its own.
   the household uses one and saves.
 - **The song in the Library** shows its album and length, when known, above the
   results for comparison. Changing the search words does not change this reference.
+- **Match lyrics…** in a song's More actions menu opens the lyrics editor on
+  Find. If a split album is playing as one file, the player menu matches the
+  song playing now. **Search directly** uses the opening click to start a search
+  if none is already recorded; **Ask before searching** waits for confirmation.
+  The editor uses existing results and asks for an AI pick only when the server
+  says it can. Using a result fills the draft; **Save lyrics** records it.
 - **An AI model's pick.** With an AI set up and the `ai-details` plugin on, the
   editor asks once the songs are found: a Job in the AI's lane shows a model the
   song's title, artist, album, and length, and each song found as a letter with its
@@ -235,7 +241,8 @@ the household looks for the lyrics itself, by a title and artist of its own.
   while those are the songs found; finding again drops it.
 - **Auto-Match lyrics in Songs** submits the saved songs whose rows have not
   changed. In Settings → Lyrics, each Account can choose **Ask before searching**
-  (the default) or **Search directly**. Opening Songs never starts a search.
+  (the default) or **Search directly**, for both album Auto-Match and the song
+  menu. Opening Songs never starts a search.
   With **Search directly**, one click finds candidates, asks AI to choose, and
   keeps the progress and picks. Once submitted, Auto-Match runs even when Songs
   or the browser is closed; it does not save unsaved song-list edits.

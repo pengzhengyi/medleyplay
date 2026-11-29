@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LYRICS_ENRICHER } from "../api";
 import { artistIdOf, trackOf } from "../testing/server";
 import { TrackMenu, type TrackMenuActions } from "./TrackMenu";
 
@@ -16,6 +17,7 @@ function renderMenu(queueing = true, track = MELT, findable: readonly string[] =
     onAdd: vi.fn(),
     onAddToPlaylist: vi.fn(),
     onEditDetails: vi.fn(),
+    onMatchLyrics: vi.fn(),
     canFind: (lookup) => findable.includes(lookup.enricher),
     onFind: vi.fn(),
     onEditSongs: vi.fn(),
@@ -56,6 +58,27 @@ describe("a song's menu", () => {
     expect(actions.onSetKind).toHaveBeenCalledWith(album, "song");
   });
 
+  it("offers the matching window instead of a separate background lyrics lookup", async () => {
+    const actions = renderMenu(true, MELT, [LYRICS_ENRICHER]);
+    const opener = screen.getByRole("button", { name: "More actions for Melt" });
+    await open();
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Match lyrics…" }));
+
+    expect(actions.onMatchLyrics).toHaveBeenCalledExactlyOnceWith(MELT, opener);
+    expect(actions.onFind).not.toHaveBeenCalled();
+    await open();
+    expect(screen.queryByRole("menuitem", { name: "Find lyrics" })).toBeNull();
+  });
+
+  it("does not offer to match an album file without a current song", async () => {
+    renderMenu(true, { ...MELT, kind: "album", kind_reason: "named" });
+
+    await open();
+
+    expect(screen.queryByRole("menuitem", { name: "Match lyrics…" })).toBeNull();
+  });
+
   it("does not offer manual replacement for a joined Bilibili album", async () => {
     renderMenu(true, { ...MELT, site: "bilibili", kind: "album", joined: true });
 
@@ -92,6 +115,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Mark as album",
       "Split into songs…",
@@ -112,6 +136,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Find details online",
       "Mark as album",
@@ -153,6 +178,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Find on MusicBrainz",
       "Mark as album",
@@ -200,6 +226,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Suggest details with AI",
       "Mark as album",

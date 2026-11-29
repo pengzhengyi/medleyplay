@@ -117,8 +117,7 @@ const LYRICS_TITLE = "edit-lyrics-title";
  * changed, `null` dropping one, and `onReadVideo` a video's pasted text. `onFind`
  * asks one of the lookups `findable`, and `lookup` is how the last one asked goes;
  * `onAskAi` asks the AI with a note.
- * `songs` opens the songs of its file in place of the details, first when
- * `startOnSongs`.
+ * `songs` and `lyrics` can open in place of the details.
  */
 export function EditDetails({
   track,
@@ -139,6 +138,7 @@ export function EditDetails({
   songs,
   lyrics,
   startOnSongs = false,
+  startOnLyrics = false,
   onClose,
 }: {
   readonly track: Track;
@@ -172,6 +172,7 @@ export function EditDetails({
   /** The way to the song's lyrics: what it is called, and the editor, which the dialog controls. */
   readonly lyrics?: { readonly label: string; readonly editor: ReactNode } | undefined;
   readonly startOnSongs?: boolean;
+  readonly startOnLyrics?: boolean;
   readonly onClose: () => void;
 }) {
   const t = useWords();
@@ -263,13 +264,18 @@ export function EditDetails({
     };
   }, [saved]);
   const [panel, setPanel] = useState<"details" | "songs" | "lyrics">(
-    startOnSongs && songs !== undefined ? "songs" : "details",
+    startOnLyrics && lyrics !== undefined
+      ? "lyrics"
+      : startOnSongs && songs !== undefined
+        ? "songs"
+        : "details",
   );
+  const [matchOnOpen, setMatchOnOpen] = useState(startOnLyrics);
   const [songsLocked, setSongsLocked] = useState(false);
   const songsEntry = useRef<HTMLButtonElement>(null);
   const lyricsEntry = useRef<HTMLButtonElement>(null);
   // The panel left last, whose way back focus returns to.
-  const left = useRef<"songs" | "lyrics">("songs");
+  const left = useRef<"songs" | "lyrics">(startOnLyrics ? "lyrics" : "songs");
   // Focus follows the swap: to the panel's heading, and back to the way to it.
   const swapped = useRef(false);
   useEffect(() => {
@@ -306,17 +312,19 @@ export function EditDetails({
     [backFromSongs, songsSaved],
   );
   const leaveLyrics = useCallback(() => {
+    setMatchOnOpen(false);
     setSongsLocked(false);
     setPanel("details");
   }, [setPanel]);
   const lyricsControls = useMemo<SongsControls>(
     () => ({
       headingId: LYRICS_TITLE,
+      matchOnOpen,
       onBack: leaveLyrics,
       onLock: setSongsLocked,
       onDone: leaveLyrics,
     }),
-    [leaveLyrics],
+    [leaveLyrics, matchOnOpen],
   );
 
   useEffect(() => {

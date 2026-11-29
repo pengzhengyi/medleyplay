@@ -21,6 +21,9 @@ import {
   downloadUnderWayOf,
   favoritesPlaylistOf,
   knownArtistOf,
+  lyricsFoundOf,
+  lyricsOf,
+  lyricsOptionOf,
   lookupOf,
   playlistOf,
   serve,
@@ -91,6 +94,64 @@ function open(
   render(<App />);
   return served;
 }
+
+describe("matching lyrics from a song menu", () => {
+  it("searches and shows a permitted AI pick from an album row without saving automatically", async () => {
+    const option = lyricsOptionOf({ title: "Melt", text: "Here comes the morning" });
+    const searches: unknown[] = [];
+    const saves: unknown[] = [];
+    let picked = false;
+    const { calls } = open(hrefOf({ view: "album", artist: "ryo", name: "Supercell" }), {
+      ...signedIn(LIBRARY),
+      "GET /api/me/preferences": { body: { lyrics_match_confirmation: "direct", revision: 1 } },
+      "GET /api/tracks/1/details": { body: detailsOf(1, { title: "Melt" }) },
+      "GET /api/tracks/1/lyrics": { body: null },
+      "GET /api/tracks/1/lyrics/found": () => ({
+        body:
+          searches.length === 0
+            ? lyricsFoundOf([], { found_at: null })
+            : lyricsFoundOf([option], {
+                may_choose: !picked,
+                pick: picked
+                  ? {
+                      option: 0,
+                      why: "Exact title and artist",
+                      model: "test-model",
+                      host: "test.invalid",
+                      at: "2026-11-19T12:00:01Z",
+                    }
+                  : null,
+              }),
+      }),
+      "POST /api/tracks/1/lyrics/find": (body) => {
+        searches.push(body);
+        return { status: 202, body: null };
+      },
+      "POST /api/tracks/1/lyrics/choose": () => {
+        picked = true;
+        return { status: 202, body: null };
+      },
+      "PUT /api/tracks/1/lyrics": (body) => {
+        saves.push(body);
+        return { body: lyricsOf({ text: option.text, origin: "household" }) };
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More actions for Melt" }));
+
+    await user.click(await screen.findByRole("menuitem", { name: "Match lyrics…" }));
+
+    const lyrics = within(await screen.findByRole("dialog", { name: "Lyrics" }));
+    expect(await lyrics.findByText("AI pick")).toBeVisible();
+    expect(searches).toEqual([{ title: "Melt", artist: "ryo" }]);
+    expect(calls.filter((call) => call === "POST /api/tracks/1/lyrics/choose")).toHaveLength(1);
+    expect(saves).toEqual([]);
+    await user.click(lyrics.getByRole("button", { name: "Use" }));
+    expect(saves).toEqual([]);
+    await user.click(lyrics.getByRole("button", { name: "Save lyrics" }));
+    expect(saves).toEqual([{ text: option.text, instrumental: false }]);
+  });
+});
 
 const songs = () =>
   screen

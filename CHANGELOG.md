@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Install the player as an app with its own window and icon: from Chrome or Edge
+  on the server's own computer, with **Add to Dock** in Safari on a Mac, or with
+  **Add to Home Screen** on an iPhone or iPad. The page also has a favicon now.
+
+- The server runs on Windows, as on macOS and Linux. The management console,
+  the macOS background service, and the LAN sharing pilot aren't available on
+  Windows.
+
 - Convert Traditional Chinese lyric drafts to Simplified Chinese in **Lyrics → Text**.
   The toolbar puts **Instrumental** on the left and conversion on the right.
   Conversion keeps LRC timing and offers exact undo before saving.

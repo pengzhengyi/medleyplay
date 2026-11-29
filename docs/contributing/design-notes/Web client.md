@@ -861,15 +861,17 @@ ETag.
 | File | What it is |
 | --- | --- |
 | `manifest.webmanifest` | The app's name, start page, colors, and icons |
-| `icon.svg` | The icon, drawn once; the source of every PNG, and the page's favicon |
+| `icon.svg` | The icon as a rounded tile; the page's favicon and the source of the `any` icons |
+| `icon-maskable.svg` | The icon full-bleed; the source of the maskable, Apple, and 1024 px icons |
 | `favicon.ico` | One 32 px PNG in an ICO wrapper, for browsers and tools that ask for it without reading the page |
 | `icon-192.png`, `icon-512.png` | The icon for installed apps (`purpose: any`) |
 | `icon-maskable-192.png`, `icon-maskable-512.png` | The icon full-bleed, for systems that crop it to their own shape (`purpose: maskable`) |
 | `apple-touch-icon.png` | 180 px, full-bleed and opaque, at the root where iOS looks for it |
-| `icon-1024.png` | The full-size tile, for the desktop host app's own icon formats |
-| `icons.json` | The SHA-256 of `icon.svg` the PNGs were drawn from |
+| `icon-1024.png` | The full-bleed icon at full size, for the desktop host app's own icon formats |
+| `icons.json` | The SHA-256 of each SVG the icons were drawn from |
 
-`index.html` links the manifest, the SVG favicon, and the Apple icon.
+`index.html` links the manifest, the SVG favicon, and the Apple icon, and holds
+the two `theme-color` metas.
 
 **A missing file is a 404, not the page.** The server answers the page for any
 path outside `/api` and `/assets/`, which is how a view's address works. Every
@@ -904,9 +906,11 @@ table, which Windows reads from the registry.
 - **The manifest's colors are the light page color, `--page`.** A manifest holds
   one color, so a dark system shows a light launch screen for a moment; per
   scheme colors in the manifest aren't shipped by any browser yet.
-- **The window's frame follows the page's theme.** One `theme-color` meta is set
-  by the pre-paint script in `index.html` and updated by `applyTheme`, so it
-  follows the theme chosen in this browser, not only the system's.
+- **The window's frame follows the page's theme.** `index.html` has one
+  `theme-color` meta per system scheme, each with that scheme's `--page` color.
+  A theme chosen in this browser gives both its own color, first in the
+  pre-paint script and then in `applyTheme`; choosing the system's theme again
+  gives each meta back its scheme's color.
 - **`focus-existing`:** opening the installed app again brings its window
   forward rather than opening a second app window, which would be a second
   player. Chromium on the desktop honours it; it doesn't stop a player in a
@@ -929,19 +933,21 @@ The icon is the header's mark: Phosphor's *Waveform* in its bold weight
 a jade tile, `#00705a`, the light accent. The same mark in the same color in the
 header and in the Dock says it is the same thing.
 
-- **`icon.svg` is a rounded square** with the waveform's inked shape about 56%
-  of the tile wide, so it reads at 16 px as a favicon and at 512 px in an app
+- **Both SVGs draw the glyph's own path,** scaled about its center, which is
+  the center of Phosphor's 256-unit box.
+- **`icon.svg` is a rounded square** with the waveform's inked shape about 59%
+  of the tile high, so it reads at 16 px as a favicon and at 512 px in an app
   grid.
-- **The maskable and Apple icons are full-bleed, opaque** jade squares with the
-  waveform's inked shape about 48% of the width. Its corners then sit within
-  34% of the center, inside the 40% safe circle, so a circle, a squircle, or a
-  rounded square crops only jade. iOS fills transparent pixels with black, so
-  these have none.
-- **The PNGs are generated and committed.** `node web/scripts/app-icons.mjs`
-  draws each from `icon.svg` with Playwright's Chromium, which the project
-  already installs for its end-to-end tests, writes the ICO wrapper, and
-  records the SVG's hash in `icons.json`. It runs by hand when the icon
-  changes, not in every build, so a build needs no browser.
+- **`icon-maskable.svg` is a full-bleed, opaque** jade square with the
+  waveform's inked shape about 51% of the tile high. Its corners then sit
+  within 34% of the center, inside the 40% safe circle, so a circle, a
+  squircle, or a rounded square crops only jade. iOS fills transparent pixels
+  with black, so the icons drawn from it have none.
+- **The PNGs are generated and committed.** `node web/scripts/app-icons.js`
+  draws each from its SVG with Playwright's Chromium, which the project already
+  installs for its end-to-end tests, writes the ICO wrapper, and records the
+  SVGs' hashes in `icons.json`. It runs by hand when an icon changes, not in
+  every build, so a build needs no browser.
 - **Settle the icon before release.** An installed app's icon updates late:
   Chrome asks before it changes one, and iOS never does.
 - **The license travels with it:** `web/public/licenses/phosphor-waveform.txt`
@@ -966,11 +972,13 @@ only from the host.
 - **A Vitest test reads the manifest and `index.html`** and checks that every
   icon they name exists in `web/public`; that each PNG's size, read from its
   header, matches its `sizes`; that `any` and `maskable` icons exist at 192 and
-  512; that the maskable and Apple icons have no transparent pixel; that
-  `start_url` and `scope` are `/`; and that `icons.json` holds the hash of
-  today's `icon.svg`, so an icon changed without redrawing its PNGs fails.
-- **A Vitest test of `applyTheme`** checks that the `theme-color` meta follows
-  the chosen theme.
+  512; that the maskable, Apple, and 1024 px icons have no transparent pixel,
+  read from the PNG's color type; that `start_url` and `scope` are `/`; that
+  `favicon.ico` holds one 32 px PNG; and that `icons.json` holds the hashes of
+  today's SVGs, so an icon changed without redrawing its PNGs fails.
+- **Vitest tests of `applyTheme` and of the pre-paint script** check that the
+  `theme-color` metas take the chosen theme's color, and each its scheme's
+  color when the system's theme is chosen.
 - **Python tests** check that the built client's `manifest.webmanifest` is
   served as `application/manifest+json`, `no-cache`; that a missing
   `/apple-touch-icon-precomposed.png` is a 404; and that a path without an

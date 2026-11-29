@@ -966,13 +966,25 @@ def test_a_server_whose_port_another_program_holds_exits_saying_so(
 
     with socket.create_server(("127.0.0.1", 0)) as other_program:
         port = int(other_program.getsockname()[1])
-        server = subprocess.run(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
-            scratch_runtime.command(data, port),
-            capture_output=True,
-            timeout=90,
-            check=False,
+        # Started as the app starts it: its input stays open while it runs.
+        server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
+            scratch_runtime.command(data, port, "--stop-on-stdin-close"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             creationflags=CREATION_FLAGS,
         )
+        try:
+            code = server.wait(90)
+        finally:
+            assert server.stdin is not None
+            server.stdin.close()
+            if server.poll() is None:
+                server.kill()
+                server.wait()
+        assert server.stderr is not None
+        errors = server.stderr.read().decode(errors="replace")
+        server.stderr.close()
 
-    assert server.returncode == PORT_BUSY, server.stderr.decode(errors="replace")
-    assert f"Port {port} is in use" in server.stderr.decode(errors="replace")
+    assert code == PORT_BUSY, errors
+    assert f"Port {port} is in use" in errors

@@ -456,6 +456,10 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
             _run_without_console(settings, host, port, stack)
             return
         listener, path = stack.enter_context(bind_console(settings.data_dir))
+        # Bound before anything starts, so a port another program holds is refused cleanly.
+        live = (
+            stack.enter_context(bind_listener(host, port)) if settings.share_app is None else None
+        )
         server_id = allocate_server_id()
         if settings.capture_log:
             stack.enter_context(capture_logs(settings.data_dir))
@@ -484,8 +488,7 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
             from medleyplay.lan_sharing import run_managed  # noqa: PLC0415 -- macOS sharing only
 
             run_managed(server, local, control, port, console=listener)
-        else:
-            live = stack.enter_context(bind_listener(host, port))
+        elif live is not None:
             server.run(sockets=[live, listener])
 
 
@@ -544,7 +547,10 @@ def _stoppable_server(
         server.should_exit = True
 
     if settings.stop_on_stdin_close and sys.stdin is not None:
-        stop_when_input_closes(sys.stdin.buffer, stop)
+        # Read unbuffered: a thread blocked in a buffered read holds its lock, and an
+        # interpreter exiting under it aborts instead of returning its exit code.
+        raw = os.fdopen(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
+        stop_when_input_closes(raw, stop)
     return server, stop
 
 

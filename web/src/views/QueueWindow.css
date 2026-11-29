@@ -1,0 +1,33 @@
+.queue-window-toggle {
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.queue ol.queue-window {
+  position: relative;
+}
+
+.queue ol.queue-window > li {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.queue ol.queue-window > li.dragging {
+  position: absolute;
+  opacity: 0.35;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.queue-drag-preview {
+  padding: 0.75rem;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: var(--float);
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}

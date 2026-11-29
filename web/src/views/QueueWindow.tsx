@@ -1,0 +1,381 @@
+/** @file An opt-in queue window retaining rows needed by focus, menus, and dragging. */
+
+import { DragOverlay, useDndContext } from "@dnd-kit/core";
+import { restrictToFirstScrollableAncestor } from "@dnd-kit/modifiers";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+
+import "./QueueWindow.css";
+import { useWords } from "../locale";
+import {
+  indexQueueRows,
+  queueDragRows,
+  retainedQueueRows,
+  type QueueWindowRow,
+} from "./queueWindowRows";
+
+export interface QueueWindowItemProps {
+  readonly windowTop?: number | undefined;
+  readonly windowIndex?: number | undefined;
+  readonly windowSetSize?: number | undefined;
+  readonly windowKey?: string | undefined;
+  readonly measureRef?: ((node: HTMLLIElement | null) => void) | undefined;
+  readonly droppableDisabled?: boolean | undefined;
+  readonly sortingDisabled?: boolean | undefined;
+  readonly onMenuOpenChange?: ((key: string, open: boolean) => void) | undefined;
+}
+
+interface FocusRequest {
+  readonly key: string;
+  readonly last: boolean;
+}
+
+interface Anchor {
+  readonly key: string;
+  readonly offset: number;
+  readonly rows: readonly QueueWindowRow[];
+}
+
+const OVERLAY_MODIFIERS = [restrictToFirstScrollableAncestor];
+const controlsOf = (row: Element) => [
+  ...row.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+];
+
+/** Render selected queue rows inside their existing scroll panel, with a complete-list fallback. */
+export function QueueWindow({
+  rows,
+  renderRow,
+  listRef,
+  focusRequest,
+  overlayTitle,
+  invalidated,
+  container,
+}: {
+  readonly rows: readonly QueueWindowRow[];
+  readonly renderRow: (index: number, props: QueueWindowItemProps) => ReactNode;
+  readonly listRef: RefObject<HTMLOListElement | null>;
+  readonly focusRequest: { readonly key: string } | undefined;
+  readonly overlayTitle: string | undefined;
+  readonly invalidated: boolean;
+  readonly container: HTMLElement | null | undefined;
+}) {
+  const words = useWords();
+  const { active, over } = useDndContext();
+  const [all, setAll] = useState(false);
+  const [pane, setPane] = useState<HTMLElement | null>(null);
+  const [margin, setMargin] = useState(0);
+  const [focused, setFocused] = useState<string>();
+  const [menus, setMenus] = useState<readonly string[]>([]);
+  const [pending, setPending] = useState<FocusRequest>();
+  const [restoreKey, setRestoreKey] = useState<string>();
+  const [geometryRevision, setGeometryRevision] = useState(0);
+  const anchor = useRef<Anchor | undefined>(undefined);
+  const previousRows = useRef(rows);
+  const anchorPending = useRef(false);
+  const geometry = useRef({ width: 0, font: "" });
+  const restorationFrame = useRef<number | undefined>(undefined);
+  const probe = useRef<HTMLSpanElement>(null);
+  const consumedFocus = useRef(focusRequest);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const activeKey = typeof active?.id === "string" ? active.id : undefined;
+  const overKey = typeof over?.id === "string" ? over.id : activeKey;
+  const dragKeys = invalidated
+    ? []
+    : [activeKey, overKey].filter((key): key is string => key !== undefined);
+  const indexed = useMemo(() => indexQueueRows(rows), [rows]);
+  const dragRows = queueDragRows(rows, dragKeys, indexed);
+  const pins = [...menus, focused, pending?.key, restoreKey].filter(
+    (key): key is string => key !== undefined,
+  );
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => pane,
+    getItemKey: (index) => rows[index]?.key ?? index,
+    estimateSize: () => 64,
+    overscan: 4,
+    scrollMargin: margin,
+    enabled: !all,
+    rangeExtractor: (range) =>
+      retainedQueueRows(rows, defaultRangeExtractor(range), pins, dragKeys, indexed),
+    measureElement: (element) => {
+      const style = getComputedStyle(element);
+      return (
+        element.getBoundingClientRect().height +
+        parseFloat(style.marginTop) +
+        parseFloat(style.marginBottom)
+      );
+    },
+  });
+  const onMenuOpenChange = useCallback((key: string, open: boolean) => {
+    setMenus((was) =>
+      open ? (was.includes(key) ? was : [...was, key]) : was.filter((each) => each !== key),
+    );
+  }, []);
+
+  const recordAnchor = useCallback(() => {
+    if (
+      !pane ||
+      !listRef.current ||
+      anchorPending.current ||
+      geometry.current.width !== pane.clientWidth ||
+      geometry.current.font !== getComputedStyle(document.documentElement).fontSize
+    )
+      return;
+    if (pane.scrollTop === 0) {
+      anchor.current = undefined;
+      return;
+    }
+    const top = pane.getBoundingClientRect().top;
+    const row = [...listRef.current.querySelectorAll<HTMLElement>("[data-queue-row]")].find(
+      (element) => element.getBoundingClientRect().bottom > top + 1,
+    );
+    const key = row?.dataset.queueRow;
+    if (row && key) anchor.current = { key, offset: row.getBoundingClientRect().top - top, rows };
+  }, [pane, listRef, rows]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const panel = list?.closest<HTMLElement>(".queue");
+    if (!list || !panel) return;
+    setPane(panel);
+    geometry.current = {
+      width: panel.clientWidth,
+      font: getComputedStyle(document.documentElement).fontSize,
+    };
+    const update = () => {
+      setMargin(
+        list.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop,
+      );
+      const nextFont = getComputedStyle(document.documentElement).fontSize;
+      if (geometry.current.width !== panel.clientWidth || geometry.current.font !== nextFont) {
+        geometry.current = { width: panel.clientWidth, font: nextFont };
+        anchorPending.current = true;
+        setRestoreKey(anchor.current?.key);
+        setGeometryRevision((revision) => revision + 1);
+        virtualizer.measure();
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(panel);
+    observer.observe(document.documentElement);
+    if (probe.current) observer.observe(probe.current);
+    for (const child of panel.children) if (child !== list) observer.observe(child);
+    return () => {
+      observer.disconnect();
+    };
+  }, [listRef, virtualizer, all]);
+
+  useLayoutEffect(() => {
+    if (previousRows.current !== rows) {
+      anchorPending.current = true;
+      previousRows.current = rows;
+    }
+    if (!anchorPending.current || !pane) return;
+    const saved = anchor.current;
+    if (!saved) {
+      anchorPending.current = false;
+      return;
+    }
+    let index = rows.findIndex((row) => row.key === saved.key);
+    if (index < 0) {
+      const former = saved.rows.findIndex((row) => row.key === saved.key);
+      const group = saved.rows[former]?.groupKey;
+      index = rows.findIndex((row) => row.key === group);
+      if (index < 0) {
+        const surviving = saved.rows
+          .slice(former)
+          .find((row) => rows.some((current) => current.key === row.key));
+        index = surviving ? rows.findIndex((row) => row.key === surviving.key) : rows.length - 1;
+      }
+    }
+    if (index >= 0) {
+      const key = rows[index]?.key;
+      setRestoreKey(key);
+      const restore = () => {
+        const element = [
+          ...(listRef.current?.querySelectorAll<HTMLElement>("[data-queue-row]") ?? []),
+        ].find((element) => element.dataset.queueRow === key);
+        if (element) {
+          pane.scrollTop +=
+            element.getBoundingClientRect().top - pane.getBoundingClientRect().top - saved.offset;
+        } else if (!all) virtualizer.scrollToIndex(index, { align: "start", behavior: "auto" });
+      };
+      restore();
+      if (restorationFrame.current !== undefined) cancelAnimationFrame(restorationFrame.current);
+      restorationFrame.current = requestAnimationFrame(() => {
+        restore();
+        restorationFrame.current = requestAnimationFrame(() => {
+          restore();
+          anchorPending.current = false;
+          restorationFrame.current = undefined;
+          setRestoreKey(undefined);
+        });
+      });
+      return;
+    }
+    anchorPending.current = false;
+  }, [rows, pane, listRef, all, virtualizer, geometryRevision]);
+  useEffect(
+    () => () => {
+      if (restorationFrame.current !== undefined) cancelAnimationFrame(restorationFrame.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!pane) return;
+    pane.addEventListener("scroll", recordAnchor);
+    return () => {
+      pane.removeEventListener("scroll", recordAnchor);
+    };
+  }, [pane, recordAnchor]);
+
+  useEffect(() => {
+    const focus = (event: FocusEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const row = event.target.closest<HTMLElement>("[data-queue-row]");
+      if (row && listRef.current?.contains(row)) setFocused(row.dataset.queueRow);
+      else if (!event.target.closest("[data-queue-menu]")) {
+        setFocused(undefined);
+        setPending(undefined);
+      }
+    };
+    document.addEventListener("focusin", focus);
+    return () => {
+      document.removeEventListener("focusin", focus);
+    };
+  }, [listRef]);
+
+  useLayoutEffect(() => {
+    const request = pending;
+    if (!request) return;
+    const index = rows.findIndex((row) => row.key === request.key);
+    const element = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-queue-row]") ?? []),
+    ].find((element) => element.dataset.queueRow === request.key);
+    if (index < 0) {
+      setPending(undefined);
+      return;
+    }
+    if (element) {
+      if (!all) virtualizer.scrollToIndex(index, { align: "auto", behavior: "auto" });
+      else if (pane) {
+        const box = element.getBoundingClientRect();
+        const bounds = pane.getBoundingClientRect();
+        if (box.top < bounds.top) pane.scrollTop += box.top - bounds.top;
+        else if (box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
+      }
+      const buttons = controlsOf(element);
+      (request.last ? buttons.at(-1) : buttons[0])?.focus({ preventScroll: true });
+      setPending(undefined);
+    }
+  }, [pending, rows, listRef, virtualizer, all, pane]);
+
+  useLayoutEffect(() => {
+    if (!focusRequest || consumedFocus.current === focusRequest) return;
+    consumedFocus.current = focusRequest;
+    if (document.activeElement !== document.body) return;
+    const row = rows.find((row) => row.entryKey === focusRequest.key);
+    if (row) setPending({ key: row.key, last: true });
+  }, [focusRequest, rows]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLOListElement>) => {
+    if (event.key !== "Tab" || active || all || !(event.target instanceof Element)) return;
+    const element = event.target.closest<HTMLElement>("[data-queue-row]");
+    if (!element) return;
+    const index = rows.findIndex((row) => row.key === element.dataset.queueRow);
+    const buttons = controlsOf(element);
+    if (event.target !== (event.shiftKey ? buttons[0] : buttons.at(-1))) return;
+    const next = rows[index + (event.shiftKey ? -1 : 1)];
+    if (!next) return;
+    const mounted = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-queue-row]") ?? []),
+    ].some((row) => row.dataset.queueRow === next.key);
+    if (mounted) return;
+    event.preventDefault();
+    setPending({ key: next.key, last: event.shiftKey });
+  };
+  const visibleStart = virtualizer.range?.startIndex ?? 0;
+  const visibleEnd = virtualizer.range?.endIndex ?? 0;
+  const items = all
+    ? rows.map((row, index) => ({ key: row.key, index, start: 0 }))
+    : virtualizer.getVirtualItems();
+
+  return (
+    <>
+      <span
+        ref={probe}
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          width: "1rem",
+          height: "1rem",
+          visibility: "hidden",
+          pointerEvents: "none",
+        }}
+      />
+      <button
+        ref={toggleRef}
+        type="button"
+        className="queue-window-toggle"
+        aria-pressed={all}
+        disabled={active !== null}
+        onClick={() => {
+          recordAnchor();
+          anchorPending.current = true;
+          setPending(undefined);
+          setMenus([]);
+          setFocused(undefined);
+          setAll((was) => !was);
+        }}
+      >
+        {words(all ? "Show fewer" : "Show all")}
+      </button>
+      <ol
+        key={all ? "all" : "window"}
+        ref={listRef}
+        className={all ? undefined : "queue-window"}
+        style={all ? undefined : { height: virtualizer.getTotalSize() }}
+        onKeyDownCapture={onKeyDown}
+      >
+        {items.map((item) =>
+          renderRow(item.index, {
+            windowKey: rows[item.index]?.key,
+            windowTop: all ? undefined : item.start - margin,
+            windowIndex: all ? undefined : item.index,
+            windowSetSize: all ? undefined : rows.length,
+            measureRef: all ? undefined : virtualizer.measureElement,
+            droppableDisabled:
+              !all &&
+              !dragRows.includes(item.index) &&
+              (item.index < visibleStart - 4 || item.index > visibleEnd + 4),
+            sortingDisabled: invalidated,
+            onMenuOpenChange,
+          }),
+        )}
+      </ol>
+      {createPortal(
+        <DragOverlay dropAnimation={null} modifiers={OVERLAY_MODIFIERS}>
+          {active && !invalidated ? (
+            <div className="queue-drag-preview" aria-hidden="true">
+              {overlayTitle}
+            </div>
+          ) : null}
+        </DragOverlay>,
+        container ?? document.body,
+      )}
+    </>
+  );
+}

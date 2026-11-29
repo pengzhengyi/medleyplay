@@ -60,6 +60,8 @@ import { Cover } from "./Cover";
 import { ClearQuestion, HistoryClear, HistoryList } from "./HistoryPanel";
 import { Hint } from "./Hint";
 import { KindMarkWithWords } from "./KindMark";
+import { QueueWindow, type QueueWindowItemProps } from "./QueueWindow";
+import type { QueueWindowRow } from "./queueWindowRows";
 import { SleepTimerMenu } from "./SleepTimerMenu";
 import { useReorderSensors } from "./useReorderSensors";
 
@@ -97,6 +99,7 @@ export function QueuePanel({
   id = "queue",
   announceIn,
   showFoldAll = false,
+  windowed = false,
 }: {
   readonly player: Player;
   /** The sleep timer, set from the panel's header. */
@@ -107,6 +110,7 @@ export function QueuePanel({
   /** Where dragging is announced: inside a modal dialog, which leaves the page behind inert. */
   readonly announceIn?: HTMLElement | null;
   readonly showFoldAll?: boolean;
+  readonly windowed?: boolean;
 }) {
   const words = useWords();
   const locale = useFormattingLocale();
@@ -259,6 +263,7 @@ export function QueuePanel({
               move={player.move}
               remove={player.remove}
               announceIn={announceIn}
+              windowed={windowed}
             />
           )}
         </div>
@@ -277,6 +282,7 @@ const QueueContents = memo(function QueueContents({
   move,
   remove,
   announceIn,
+  windowed,
 }: {
   readonly entries: readonly Entry[];
   readonly rows: readonly Row[];
@@ -284,12 +290,20 @@ const QueueContents = memo(function QueueContents({
   readonly folded: ReadonlySet<number>;
   readonly onFold: (file: number) => void;
   readonly announceIn: HTMLElement | null | undefined;
+  readonly windowed: boolean;
 } & Pick<Player, "playAt" | "move" | "remove">) {
   const words = useWords();
   const labels = useMemo(() => rowLabels(words), [words]);
   const songsIn = useMemo(() => songsByFile([...tracks.values()]), [tracks]);
   const places = useMemo(() => new Map(entries.map(({ key }, index) => [key, index])), [entries]);
   const list = useRef<HTMLOListElement>(null);
+  const [drag, setDrag] = useState<{
+    readonly key: string;
+    readonly title: string;
+    readonly entries: readonly Entry[];
+    readonly folded: ReadonlySet<number>;
+  }>();
+  const invalidated = drag !== undefined && (drag.entries !== entries || drag.folded !== folded);
   const [requestedMove, setRequestedMove] = useState<{
     readonly key: string;
     readonly from: number;
@@ -346,15 +360,15 @@ const QueueContents = memo(function QueueContents({
     target?.focus({ preventScroll: true });
   });
   useEffect(() => {
-    if (finishedMove !== undefined) focusMoved(finishedMove.key);
-  }, [finishedMove]);
+    if (!windowed && finishedMove !== undefined) focusMoved(finishedMove.key);
+  }, [finishedMove, windowed]);
   const shown = useMemo(
     () =>
       rows.flatMap((row) => (row.kind === "album" && folded.has(row.fileId) ? [] : row.entries)),
     [rows, folded],
   );
   const sortableKeys = useMemo(() => shown.map((entry) => entry.key), [shown]);
-  const sensors = useReorderSensors();
+  const sensors = useReorderSensors(windowed);
   const titleOf = (entry: Entry | undefined) =>
     entry === undefined
       ? words("A Track")
@@ -366,7 +380,7 @@ const QueueContents = memo(function QueueContents({
       words("Picked up {{title}}.", { title: titleOf(entries[placeOf(active.id)]) }),
     // Over its own place, it hasn't moved yet: "Picked up" stays the last word.
     onDragOver: ({ active, over }) =>
-      over === null || over.id === active.id
+      invalidated || over === null || over.id === active.id
         ? undefined
         : words("{{title}} would play {{place}}.", {
             title: titleOf(entries[placeOf(active.id)]),
@@ -378,13 +392,82 @@ const QueueContents = memo(function QueueContents({
         place: ordinal(placeOf(over?.id ?? active.id), words),
       }),
     onDragCancel: ({ active }) =>
-      words("{{title}} stays where it was.", { title: titleOf(entries[placeOf(active.id)]) }),
+      words("{{title}} stays where it was.", {
+        title: drag?.title ?? titleOf(entries[placeOf(active.id)]),
+      }),
   };
   const drop = ({ active, over }: DragEndEvent) => {
     const to = placeOf(over?.id);
-    if (to >= 0 && active.id !== over?.id) {
+    if (!invalidated && to >= 0 && active.id !== over?.id) {
       move(String(active.id), to);
     }
+    setDrag(undefined);
+  };
+  const displayRows = useMemo<readonly DisplayRow[]>(
+    () =>
+      rows.flatMap((row) => {
+        const groupKey = row.kind === "album" ? `album:${row.entries[0]?.key ?? ""}` : undefined;
+        const children: DisplayRow[] =
+          row.kind === "album" && folded.has(row.fileId)
+            ? []
+            : row.entries.map((entry) => ({
+                key: entry.key,
+                entryKey: entry.key,
+                ...(groupKey === undefined ? {} : { groupKey }),
+                kind: "entry",
+                entry,
+                inAlbum: row.kind === "album",
+              }));
+        return row.kind === "album"
+          ? [{ key: groupKey ?? "", kind: "album", row }, ...children]
+          : children;
+      }),
+    [rows, folded],
+  );
+  const renderRow = (index: number, windowProps: QueueWindowItemProps = {}) => {
+    const display = displayRows[index];
+    if (!display) return null;
+    if (display.kind === "entry")
+      return (
+        <QueueItem
+          key={display.key}
+          entry={display.entry}
+          track={tracks.get(display.entry.trackId)}
+          inAlbum={display.inAlbum}
+          t={words}
+          labels={labels}
+          container={announceIn}
+          playAt={playEntry}
+          move={moveEntry}
+          remove={removeEntry}
+          {...windowProps}
+        />
+      );
+    const row = display.row;
+    const songs = songsIn.get(row.fileId) ?? [];
+    const first = songs.findIndex((song) => song.id === row.entries[0]?.trackId);
+    return (
+      <AlbumRow
+        key={display.key}
+        focusKey={display.key}
+        file={tracks.get(row.fileId)}
+        place={first + 1}
+        count={songs.length}
+        folded={folded.has(row.fileId)}
+        t={words}
+        onFold={() => {
+          onFold(row.fileId);
+        }}
+        onPlay={() => {
+          const start = row.entries[0];
+          if (start) playAt(start.key, 0);
+        }}
+        onRemove={() => {
+          for (const entry of row.entries) remove(entry.key);
+        }}
+        {...windowProps}
+      />
+    );
   };
 
   return (
@@ -402,61 +485,40 @@ const QueueContents = memo(function QueueContents({
         ...(announceIn ? { container: announceIn } : {}),
       }}
       onDragEnd={drop}
+      onDragStart={({ active }) => {
+        if (windowed) {
+          setDrag({
+            key: String(active.id),
+            title: titleOf(entries[placeOf(active.id)]),
+            entries,
+            folded,
+          });
+        }
+      }}
+      onDragCancel={() => {
+        setDrag(undefined);
+      }}
+      cancelDrop={() => invalidated}
     >
       <QueuePlacesContext value={places}>
-        <SortableContext items={sortableKeys} strategy={verticalListSortingStrategy}>
-          <ol ref={list}>
-            {rows.flatMap((row) => {
-              const items = (inAlbum: boolean) =>
-                row.entries.map((entry) => (
-                  <QueueItem
-                    key={entry.key}
-                    entry={entry}
-                    track={tracks.get(entry.trackId)}
-                    inAlbum={inAlbum}
-                    t={words}
-                    labels={labels}
-                    container={announceIn}
-                    playAt={playEntry}
-                    move={moveEntry}
-                    remove={removeEntry}
-                  />
-                ));
-              if (row.kind === "entry") {
-                return items(false);
-              }
-              const songs = songsIn.get(row.fileId) ?? [];
-              const first = songs.findIndex((song) => song.id === row.entries[0]?.trackId);
-              const isFolded = folded.has(row.fileId);
-              const albumKey = `album:${row.entries[0]?.key ?? ""}`;
-              return [
-                <AlbumRow
-                  key={albumKey}
-                  focusKey={albumKey}
-                  file={tracks.get(row.fileId)}
-                  place={first + 1}
-                  count={songs.length}
-                  folded={isFolded}
-                  t={words}
-                  onFold={() => {
-                    onFold(row.fileId);
-                  }}
-                  onPlay={() => {
-                    const [start] = row.entries;
-                    if (start !== undefined) {
-                      playAt(start.key, 0);
-                    }
-                  }}
-                  onRemove={() => {
-                    for (const entry of row.entries) {
-                      remove(entry.key);
-                    }
-                  }}
-                />,
-                ...(isFolded ? [] : items(true)),
-              ];
-            })}
-          </ol>
+        <SortableContext
+          items={sortableKeys}
+          strategy={verticalListSortingStrategy}
+          disabled={invalidated}
+        >
+          {windowed ? (
+            <QueueWindow
+              rows={displayRows}
+              renderRow={renderRow}
+              listRef={list}
+              focusRequest={finishedMove}
+              overlayTitle={drag?.title}
+              invalidated={invalidated}
+              container={announceIn}
+            />
+          ) : (
+            <ol ref={list}>{displayRows.map((_, index) => renderRow(index))}</ol>
+          )}
           <span className="visually-hidden" role="status">
             {finishedMove?.arrived !== undefined &&
               words("{{title}} plays {{place}}.", {
@@ -474,6 +536,12 @@ const QueueContents = memo(function QueueContents({
 type Row =
   | { readonly kind: "entry"; readonly entries: readonly [Entry] }
   | { readonly kind: "album"; readonly fileId: number; readonly entries: readonly Entry[] };
+
+type DisplayRow = QueueWindowRow &
+  (
+    | { readonly kind: "entry"; readonly entry: Entry; readonly inAlbum: boolean }
+    | { readonly kind: "album"; readonly row: Extract<Row, { readonly kind: "album" }> }
+  );
 
 /** Return `entries` as rows: two or more songs of one file in a row are one album's. */
 function rowsOf(entries: readonly Entry[], tracks: ReadonlyMap<number, Track>): Row[] {
@@ -511,6 +579,11 @@ function AlbumRow({
   onPlay,
   onRemove,
   t,
+  windowTop,
+  windowIndex,
+  windowSetSize,
+  windowKey,
+  measureRef,
 }: {
   readonly focusKey: string;
   readonly file: Track | undefined;
@@ -523,11 +596,20 @@ function AlbumRow({
   readonly onPlay: () => void;
   readonly onRemove: () => void;
   readonly t: Words;
-}) {
+} & QueueWindowItemProps) {
   const title = file?.title ?? t("An album no longer here");
   const where = t("{{place}} of {{total}}", { place, total: count });
   return (
-    <li className="queue-album" aria-label={t("{{title}}, {{where}}", { title, where })}>
+    <li
+      className="queue-album"
+      aria-label={t("{{title}}, {{where}}", { title, where })}
+      ref={measureRef}
+      data-index={windowIndex}
+      data-queue-row={windowKey}
+      aria-posinset={windowIndex === undefined ? undefined : windowIndex + 1}
+      aria-setsize={windowSetSize}
+      style={windowTop === undefined ? undefined : { top: windowTop }}
+    >
       <button
         type="button"
         className="icon fold"
@@ -581,6 +663,14 @@ const QueueItem = memo(function QueueItem({
   playAt,
   move,
   remove,
+  windowTop,
+  windowIndex,
+  windowSetSize,
+  windowKey,
+  measureRef,
+  droppableDisabled,
+  sortingDisabled,
+  onMenuOpenChange,
 }: {
   readonly entry: Entry;
   readonly track: Track | undefined;
@@ -589,7 +679,8 @@ const QueueItem = memo(function QueueItem({
   readonly t: Words;
   readonly labels: RowLabels;
   readonly container: HTMLElement | null | undefined;
-} & Pick<Player, "playAt" | "move" | "remove">) {
+} & Pick<Player, "playAt" | "move" | "remove"> &
+  QueueWindowItemProps) {
   const {
     attributes,
     listeners,
@@ -598,16 +689,37 @@ const QueueItem = memo(function QueueItem({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: entry.key });
+  } = useSortable({
+    id: entry.key,
+    disabled: {
+      draggable: sortingDisabled ?? false,
+      droppable: (sortingDisabled ?? false) || (droppableDisabled ?? false),
+    },
+  });
+  const rowRef = useCallback(
+    (node: HTMLLIElement | null) => {
+      setNodeRef(node);
+      measureRef?.(node);
+    },
+    [setNodeRef, measureRef],
+  );
   const title = track?.title ?? labels.missingTrack;
   const reorderLabel = useMemo(() => t("Reorder {{view}}", { view: title }), [t, title]);
   return (
     <li
-      ref={setNodeRef}
+      ref={rowRef}
+      data-index={windowIndex}
+      data-queue-row={windowKey}
+      aria-posinset={windowIndex === undefined ? undefined : windowIndex + 1}
+      aria-setsize={windowSetSize}
       className={
         [inAlbum ? "in-album" : "", isDragging ? "dragging" : ""].join(" ").trim() || undefined
       }
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{
+        top: windowTop,
+        transform: sortingDisabled ? undefined : CSS.Translate.toString(transform),
+        transition,
+      }}
       onClick={(event) => {
         if (
           event.target instanceof Element &&
@@ -641,6 +753,7 @@ const QueueItem = memo(function QueueItem({
         playAt={playAt}
         move={move}
         remove={remove}
+        onMenuOpenChange={onMenuOpenChange}
       />
     </li>
   );
@@ -656,6 +769,7 @@ const QueueItemBody = memo(function QueueItemBody({
   playAt,
   move,
   remove,
+  onMenuOpenChange,
 }: {
   readonly entryKey: string;
   readonly title: string;
@@ -663,7 +777,8 @@ const QueueItemBody = memo(function QueueItemBody({
   readonly t: Words;
   readonly labels: RowLabels;
   readonly container: HTMLElement | null | undefined;
-} & Pick<Player, "playAt" | "move" | "remove">) {
+} & Pick<Player, "playAt" | "move" | "remove"> &
+  Pick<QueueWindowItemProps, "onMenuOpenChange">) {
   const playLabel = useMemo(() => t("Play {{title}} now", { title }), [t, title]);
   return (
     <>
@@ -691,6 +806,7 @@ const QueueItemBody = memo(function QueueItemBody({
         container={container}
         move={move}
         remove={remove}
+        onMenuOpenChange={onMenuOpenChange}
       />
     </>
   );
@@ -704,14 +820,21 @@ function QueueItemMenu({
   container,
   move,
   remove,
+  onMenuOpenChange,
 }: {
   readonly entryKey: string;
   readonly title: string;
   readonly t: Words;
   readonly labels: RowLabels;
   readonly container: HTMLElement | null | undefined;
-} & Pick<Player, "move" | "remove">) {
+} & Pick<Player, "move" | "remove"> &
+  Pick<QueueWindowItemProps, "onMenuOpenChange">) {
   const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    onMenuOpenChange?.(entryKey, true);
+    return () => onMenuOpenChange?.(entryKey, false);
+  }, [open, entryKey, onMenuOpenChange]);
   const actionLabel = useMemo(() => t("Up next actions for {{title}}", { title }), [t, title]);
   return (
     <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
@@ -759,6 +882,7 @@ function QueueItemMenuContent({
   ];
   return (
     <Menu.Content
+      data-queue-menu={entryKey}
       className="track-menu"
       align="end"
       sideOffset={4}

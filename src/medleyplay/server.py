@@ -77,6 +77,7 @@ from medleyplay.application.thumbnails import (
 )
 from medleyplay.application.video_lookups import LOOKUP_KIND, VideoLookups
 from medleyplay.config import CONFIG_FILE, Config, load_config
+from medleyplay.local_runtime import data_access
 from medleyplay.persistence.database import database_url, make_engine, make_sessionmaker, migrate
 from medleyplay.persistence.revision import DatabaseRevision
 from medleyplay.plugin_host.client import HostCommand, PluginHost
@@ -109,6 +110,8 @@ class Settings:
     data_dir_chosen: bool = True
     """Whether someone chose the data folder, rather than it being the platform's default."""
     share_app: Path | None = None
+    console: bool = False
+    capture_log: bool = False
 
     @classmethod
     def from_environment(
@@ -444,57 +447,68 @@ def build_app(
     using the same data folder raises `AlreadyRunningError` as the app starts.
     """
     config = load_config(settings.data_dir / CONFIG_FILE)
-    engine = open_database(settings.data_dir)
-    services = build_services(
-        engine,
-        settings.data_dir,
-        config=config,
-        safe_mode=settings.safe_mode,
-        source=source,
-        secrets=secrets,
-    )
 
     @asynccontextmanager
-    async def run_in_background(_: FastAPI) -> AsyncIterator[None]:
-        try:
+    async def run_in_background(app: FastAPI) -> AsyncIterator[None]:
+        with data_access(settings.data_dir):
+            settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             with hold_instance_lock(settings.data_dir):
-                services.mode.start()
+                engine = open_database(settings.data_dir)
                 try:
-                    services.plugins.start()
-                    services.playback.sweep_cache()
-                    services.playback.sweep_downloads()
-                    services.covers.sweep()
-                    services.thumbnails.tidy()
-                    services.jobs.start()
-                    services.policy.start()
-                    services.sweeper.start()
-                    services.thumbnail_sweeper.start()
-                    services.cover_sweeper.start()
-                    try:
-                        async with (
-                            sharing.serve(services.accounts.is_set_up)
-                            if sharing is not None
-                            else contextlib.nullcontext()
-                        ):
-                            yield
-                    finally:
-                        services.cover_sweeper.stop()
-                        services.thumbnail_sweeper.stop()
-                        services.sweeper.stop()
-                        services.policy.stop()
-                        services.jobs.stop()
-                        services.plugins.close()
+                    services = build_services(
+                        engine,
+                        settings.data_dir,
+                        config=config,
+                        safe_mode=settings.safe_mode,
+                        source=source,
+                        secrets=secrets,
+                    )
+                    app.state.services = services
+                    async with _running_services(services, sharing):
+                        yield
                 finally:
-                    services.mode.stop()
-        finally:
-            engine.dispose()
+                    engine.dispose()
 
     app = create_app(
-        services, settings.allowed_hosts, lifespan=run_in_background, client_dir=client_dir
+        None, settings.allowed_hosts, lifespan=run_in_background, client_dir=client_dir
     )
     if sharing is not None:
         app.state.share_address = sharing.address
     return app
+
+
+@asynccontextmanager
+async def _running_services(
+    services: Services, sharing: "ShareControl | None"
+) -> AsyncIterator[None]:
+    services.mode.start()
+    try:
+        services.plugins.start()
+        services.playback.sweep_cache()
+        services.playback.sweep_downloads()
+        services.covers.sweep()
+        services.thumbnails.tidy()
+        services.jobs.start()
+        services.policy.start()
+        services.sweeper.start()
+        services.thumbnail_sweeper.start()
+        services.cover_sweeper.start()
+        try:
+            async with (
+                sharing.serve(services.accounts.is_set_up)
+                if sharing is not None
+                else contextlib.nullcontext()
+            ):
+                yield
+        finally:
+            services.cover_sweeper.stop()
+            services.thumbnail_sweeper.stop()
+            services.sweeper.stop()
+            services.policy.stop()
+            services.jobs.stop()
+            services.plugins.close()
+    finally:
+        services.mode.stop()
 
 
 class AlreadyRunningError(Exception):

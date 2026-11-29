@@ -15,24 +15,21 @@ for what is checked in Chrome, Edge, and WebKit, and how to verify Safari.
 
 The server keeps its data (its database, covers, downloads, and its config file,
 `medleyplay.toml`) in one folder: by default `~/Music/medleyplay` on macOS, and
-`$XDG_DATA_HOME/medleyplay` on Linux. Every command takes `--data-dir <folder>`
-to use another, as does `MEDLEYPLAY_DATA_DIR`.
+`$XDG_DATA_HOME/medleyplay` on Linux. Select another with `--data-dir <folder>`
+or `MEDLEYPLAY_DATA_DIR`. An existing Library in the former macOS location is
+used without moving it.
 
 ```bash
-uv run medleyplay serve                    # every interface, port 8000
-uv run medleyplay serve --safe-mode        # with every plugin off, for this run
-uv run medleyplay reset-password <name>    # a lost password; signs the Account out
-uv run medleyplay devices                  # with the server stopped: the allowed devices
-uv run medleyplay devices choose allow-all # … or what happens to new ones
-uv run medleyplay move-data [<folder>]     # with the server stopped: move the data folder
+uv run medleyplay                         # interactive command shell
+uv run medleyplay server run --console    # foreground server with local console access
+uv run medleyplay status --json           # readable by scripts
+uv run medleyplay migrate plan            # find the Library without moving it
+uv run medleyplay service restart --dry-run
 ```
 
-`move-data` copies the data folder to `<folder>`, by default the default one,
-checks the copy (every file's size and the database's integrity), and only
-then deletes the old folder. On a Mac whose data is still in
-`~/Library/Application Support/medleyplay`, where it was kept before, `serve`
-asks whether to move it; a server started where it can't ask, such as by a
-service manager, keeps using it there and says how to move it.
+See the [management console guide](docs/management-console.md) for installing
+`medleyplay` on PATH, managing services and servers, inspecting settings,
+managing downloads, and copying the Library safely.
 
 The server serves the web player, which you build once, and again after
 changing it; it needs Node 24+:

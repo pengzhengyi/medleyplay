@@ -3,24 +3,30 @@
 # cspell:ignore delenv
 
 import asyncio
+import json
 import re
 import runpy
-import shlex
 import socket
 import sys
 import threading
 import time
 from collections.abc import Iterator
 from importlib.metadata import version
+from io import StringIO
 from pathlib import Path
+from typing import Never
 
 import pytest
 import uvicorn
+from pydantic import JsonValue
 from starlette.types import Receive, Scope, Send
 
 from medleyplay.__main__ import SHUTDOWN_GRACE_SECONDS, main, server_config
 from medleyplay.application.devices import Visit
+from medleyplay.console_client import ConsoleClient, Readiness
+from medleyplay.console_service import MacService
 from medleyplay.domain.devices import Admission
+from medleyplay.local_runtime import data_migration
 from medleyplay.server import (
     Settings,
     build_app,
@@ -34,10 +40,7 @@ from tests.support.factories import PASSWORD, NewAccountFactory
 def test_version_flag_prints_the_installed_package_version(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(SystemExit) as exit_info:
-        main(["--version"])
-
-    assert exit_info.value.code == 0
+    assert main(["--version"]) == 0
     output = capsys.readouterr().out
     assert output == f"medleyplay {version('medleyplay')}\n"
     assert re.fullmatch(r"medleyplay \d+\.\d+\.\d+\S*\n", output)
@@ -61,6 +64,136 @@ def test_running_the_module_with_version_exits_successfully(
 @pytest.mark.usefixtures("data_dir")
 def test_no_arguments_exits_successfully() -> None:
     assert main([]) == 0
+
+
+def test_status_json_does_not_create_a_data_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "not-started"
+
+    assert main(["status", "--data-dir", str(missing), "--json"]) == 0
+
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["data_dir"] == str(missing)
+    assert reply["state"] == "unavailable"
+    assert not missing.exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("serve", "--console", "--dry-run"),
+        ("--dry-run", "service", "start"),
+        ("server", "stop", "--yes", "--dry-run"),
+        ("service", "restart", "--yes", "--dry-run"),
+        ("server", "start", "--safe-mode", "--port", "8123", "--dry-run"),
+        ("server", "log", "--dry-run"),
+        ("service", "install", "--dry-run", "--yes"),
+        ("reset-password", "alice", "--dry-run"),
+        ("devices", "--dry-run", "choose", "allow-all"),
+        ("share", "start", "192.168.1.40", "--dry-run"),
+        ("share", "stop", "--dry-run"),
+        ("download", "lookup", "BV1Xx41117Tz", "--dry-run"),
+        ("download", "--dry-run", "confirm", "14", "--part", "2", "--yes"),
+        ("download", "import", "6", "missing.m4a", "--yes", "--dry-run"),
+        ("download", "retry", "12", "--yes", "--dry-run"),
+        ("download", "cancel", "12", "--yes", "--dry-run"),
+        ("migrate", "data", "--to", "not-created", "--apply", "--yes", "--dry-run"),
+        ("migrate", "service", "--python", "/not-an-executable", "--apply", "--yes", "--dry-run"),
+        ("move-data", "not-created", "--dry-run"),
+    ],
+)
+def test_dry_runs_do_not_authenticate_take_locks_start_services_or_create_data(
+    command: tuple[str, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = tmp_path / "nonexistent"
+
+    def unexpected(*_: object, **_kwargs: object) -> Never:
+        pytest.fail("A preview must stop before connecting, starting a service, or taking a lock")
+
+    for boundary in (
+        "medleyplay.__main__.data_access",
+        "medleyplay.console_commands.data_migration",
+        "medleyplay.__main__._share",
+        "medleyplay.console_service.runtime_lock",
+        "medleyplay.console_service._launch",
+        "medleyplay.console_lifecycle.start_background",
+        "medleyplay.console_lifecycle.read_server_log",
+    ):
+        monkeypatch.setattr(boundary, unexpected)
+    monkeypatch.setattr(MacService, "handoff_plan", unexpected)
+    monkeypatch.setattr(ConsoleClient, "ready", unexpected)
+    monkeypatch.setattr(ConsoleClient, "sign_in", unexpected)
+    monkeypatch.setattr(ConsoleClient, "call", unexpected)
+
+    code = main(
+        ["--data-dir", str(directory), *command], serve=unexpected, read_password=unexpected
+    )
+
+    assert code == 0
+    result = capsys.readouterr()
+    assert f"Dry run for {directory}:" in result.out
+    assert not directory.exists()
+
+
+def test_download_dry_run_json_does_not_print_the_supplied_link(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert (
+        main(
+            [
+                "--data-dir",
+                str(tmp_path),
+                "download",
+                "--json",
+                "lookup",
+                "https://example.test/a?token=private",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+
+    output = capsys.readouterr().out
+    assert "token=private" not in output
+    assert json.loads(output) == {
+        "schema": 1,
+        "dry_run": True,
+        "action": "download.lookup",
+        "data_dir": str(tmp_path),
+        "detail": "Queue a lookup for the supplied link or code.",
+    }
+
+
+def test_storage_json_keeps_the_account_prompt_off_stdout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class TerminalInput(StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def call(_: ConsoleClient, method: str, path: str, body: JsonValue = None) -> JsonValue:
+        assert (method, path) == ("GET", "/api/storage")
+        assert body is None
+        return {"free": 1024}
+
+    monkeypatch.setattr(sys, "stdin", TerminalInput("alice\n"))
+    monkeypatch.setattr("getpass.getpass", lambda _: PASSWORD)
+    monkeypatch.setattr(ConsoleClient, "ready", lambda _: Readiness(1, "0.0.0"))
+    monkeypatch.setattr(ConsoleClient, "sign_in", lambda *_: None)
+    monkeypatch.setattr(ConsoleClient, "call", call)
+
+    assert main(["storage", "--json", "--data-dir", str(tmp_path)]) == 0
+
+    output = capsys.readouterr()
+    assert json.loads(output.out) == {"free": 1024}
+    assert "Account:" in output.err
 
 
 @pytest.fixture
@@ -334,16 +467,12 @@ def _former_folder_with_alice(home: Path) -> Path:
     return former
 
 
-def _serve_on_a_mac(
-    *answers: str, interactive: bool = True, arguments: tuple[str, ...] = ()
-) -> list[Path]:
-    """Run `serve` as on a Mac, answering its questions with `answers`; return where it served."""
+def _serve_on_a_mac(*, interactive: bool = True, arguments: tuple[str, ...] = ()) -> list[Path]:
+    """Run `serve` as on a Mac and return the selected data folder."""
     served: list[Path] = []
-    replies = _answers(*answers)
     main(
         ["serve", *arguments],
         serve=lambda settings, _, __: served.append(settings.data_dir),
-        ask=lambda _: next(replies),
         interactive=lambda: interactive,
         platform="darwin",
     )
@@ -354,30 +483,15 @@ def test_on_a_mac_serve_keeps_its_data_in_the_music_folder(home: Path) -> None:
     assert _serve_on_a_mac() == [home / "Music" / "medleyplay"]
 
 
-def test_serve_moves_the_data_from_where_it_was_kept_before_when_agreed(
-    home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_serve_does_not_prompt_or_move_data_from_the_former_default(home: Path) -> None:
     former = _former_folder_with_alice(home)
 
-    served = _serve_on_a_mac("")
+    served = _serve_on_a_mac()
 
     music = home / "Music" / "medleyplay"
-    assert served == [music]
-    assert not former.exists()
-    assert (music / "medleyplay.sqlite3").exists()
-    assert f"Moved medleyplay's data to {music}" in capsys.readouterr().out
-
-
-def test_serve_keeps_the_data_where_it_was_when_the_move_is_declined(
-    home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    former = _former_folder_with_alice(home)
-
-    served = _serve_on_a_mac("n")
-
     assert served == [former]
-    assert not (home / "Music" / "medleyplay").exists()
-    assert f"MEDLEYPLAY_DATA_DIR={shlex.quote(str(former))}" in capsys.readouterr().out
+    assert (former / "medleyplay.sqlite3").exists()
+    assert not music.exists()
 
 
 def test_serve_that_cannot_ask_keeps_the_data_where_it_was_and_says_how_to_move_it(
@@ -388,7 +502,7 @@ def test_serve_that_cannot_ask_keeps_the_data_where_it_was_and_says_how_to_move_
     served = _serve_on_a_mac(interactive=False)
 
     assert served == [former]
-    assert "medleyplay move-data" in capsys.readouterr().err
+    assert "medleyplay migrate plan" in capsys.readouterr().err
 
 
 def test_serve_never_asks_about_a_folder_chosen_with_data_dir(home: Path, tmp_path: Path) -> None:
@@ -412,34 +526,75 @@ def test_data_dir_chooses_the_folder_of_any_command(
     assert capsys.readouterr().out.startswith(f"Data folder: {chosen}\n")
 
 
-def test_move_data_moves_the_data_folder_and_says_to_point_the_variable_there(
+def test_data_migration_copies_the_folder_and_prints_the_new_invocation(
     data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = data_dir / "medleyplay"
     _household_with_alice(source)
     target = tmp_path / "elsewhere"
 
-    exit_code = main(["move-data", "--data-dir", str(source), str(target)])
+    exit_code = main(
+        [
+            "migrate",
+            "data",
+            "--data-dir",
+            str(source),
+            "--to",
+            str(target),
+            "--apply",
+            "--yes",
+        ]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 0
-    assert not source.exists()
+    assert (source / "medleyplay.sqlite3").exists()
     assert (target / "medleyplay.sqlite3").exists()
-    assert f"Moved medleyplay's data to {target}" in out
+    assert f"Copy from {source} to {target}" in out
     assert f"--data-dir {target}" in out
 
 
-def test_move_data_on_a_mac_moves_the_former_folder_to_the_music_folder(
+def test_migration_preview_leaves_the_former_folder_in_place(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     former = _former_folder_with_alice(home)
 
-    exit_code = main(["move-data"], platform="darwin")
+    target = home / "Music" / "medleyplay"
+    exit_code = main(["migrate", "data", "--to", str(target)], platform="darwin")
 
     assert exit_code == 0
-    assert not former.exists()
-    assert (home / "Music" / "medleyplay" / "medleyplay.sqlite3").exists()
-    assert "--data-dir" not in capsys.readouterr().out
+    assert (former / "medleyplay.sqlite3").exists()
+    assert not target.exists()
+    assert "Preview only" in capsys.readouterr().out
+
+
+def test_explicit_move_data_keeps_the_existing_positional_command(tmp_path: Path) -> None:
+    source, target = tmp_path / "old", tmp_path / "new"
+    _household_with_alice(source)
+
+    code = main(["move-data", "--data-dir", str(source), str(target)])
+
+    assert code == 0
+    assert not source.exists()
+    assert (target / "medleyplay.sqlite3").is_file()
+
+
+def test_reset_password_does_not_open_a_database_during_migration(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def no_prompt(_: str) -> str:
+        pytest.fail("A migrating data folder must be refused before prompting")
+
+    destination = tmp_path / "undeclared"
+    with data_migration(tmp_path / "original", destination):
+        code = main(
+            ["reset-password", "alice", "--data-dir", str(destination)], read_password=no_prompt
+        )
+
+    assert code == 1
+    assert "Another operation" in capsys.readouterr().err
+    assert not destination.exists()
 
 
 def test_move_data_refuses_while_a_server_uses_the_data_folder(
@@ -449,7 +604,18 @@ def test_move_data_refuses_while_a_server_uses_the_data_folder(
     _household_with_alice(source)
 
     with hold_instance_lock(source):
-        exit_code = main(["move-data", "--data-dir", str(source), str(tmp_path / "new")])
+        exit_code = main(
+            [
+                "migrate",
+                "data",
+                "--data-dir",
+                str(source),
+                "--to",
+                str(tmp_path / "new"),
+                "--apply",
+                "--yes",
+            ]
+        )
 
     assert exit_code == 1
     assert "Stop it first" in capsys.readouterr().err
@@ -466,7 +632,18 @@ def test_move_data_says_why_it_refuses_a_folder_that_holds_files(
     taken.mkdir()
     (taken / "mine.txt").write_text("not medleyplay's")
 
-    exit_code = main(["move-data", "--data-dir", str(source), str(taken)])
+    exit_code = main(
+        [
+            "migrate",
+            "data",
+            "--data-dir",
+            str(source),
+            "--to",
+            str(taken),
+            "--apply",
+            "--yes",
+        ]
+    )
 
     assert exit_code == 1
     assert "already holds files" in capsys.readouterr().err

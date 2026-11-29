@@ -43,6 +43,7 @@
     "cachedir",
     "caplog",
     "capsys",
+    "Chiefwei",
     "codesign",
     "cookiefile",
     "coverartarchive",
@@ -156,6 +157,7 @@
     "OKNOTOK",
     "ollama",
     "ondelete",
+    "opencc",
     "outerjoin",
     "outtmpl",
     "pageimages",
@@ -293,6 +295,7 @@
     "htmlcov/**",
     "playwright-report/**",
     "**/.cache/**",
+    "web/public/icons/chinese-conversion-han.svg",
     "src/medleyplay/web/client/**"
   ],
   "ignoreRegExpList": ["/\\\\t(?=[a-z])/g"]

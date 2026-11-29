@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Convert Traditional Chinese lyric drafts to Simplified Chinese in **Lyrics → Text**.
+  The toolbar puts **Instrumental** on the left and conversion on the right.
+  Conversion keeps LRC timing and offers exact undo before saving.
+
 - Select a running server by the numeric ID shown in `server list`, and sign
   in or out of a single server in the interactive shell. Console output uses
   tables and a storage usage panel, with JSON still available for scripts.

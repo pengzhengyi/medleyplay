@@ -62,18 +62,33 @@ commands also accept a saved `--name NAME` instead of `--data-dir`.
 If you don't select a folder, the command uses the configured or default one,
 not another server it discovers. Status and doctor do not create a database.
 Use `status --require-ready` when a script must fail unless the server is ready.
+Use `--id` to select a live server by the number in `server list`. Pick only
+one selector. IDs belong to a server launch, not its Library: after a restart,
+look up the new ID. Older servers show no ID until restarted with this version.
+Use a name or data folder in scripts that need to work across restarts or
+manage service registrations.
+
 Storage and Download operations require an Account. Passwords are
 hidden when prompted; scripts can supply an Account password with
 `--username NAME --password-stdin`. In the interactive shell, sign in once
-per instance; the session stays in memory until `logout` or exit. The
-console keeps no credentials or command history on disk.
+with `server login --id 2`, then select the same server for commands such as
+`storage --id 2`. `server logout --id 2` signs out of that server only.
+Use `logout` or exit to end all shell sessions. A restart or expired session
+requires signing in again. The console keeps no credentials or command
+history on disk.
+
+`storage` shows disk capacity as bars beside Downloads, cache, pending
+reservations, and free space. It reads the server's storage summary rather than
+scanning folders. Use `--json` on supported commands to keep the data in a
+format scripts can read.
 
 ## Preview changes
 
 Append `--dry-run` to a command such as `service restart`, `download confirm`,
 `service install`, or `migrate data` to see the action and selected data
 folder. It takes precedence over `--yes` and `--apply`. These previews do
-not sign in, send requests, open the database, or change files and services.
+not sign in, open the database, or change files and services. A numeric
+ID uses read-only discovery to find the running server.
 They describe the requested action, not whether the running server would
 accept it. Read-only status checks can still report readiness.
 

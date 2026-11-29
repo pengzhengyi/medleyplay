@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Select a running server by the numeric ID shown in `server list`, and sign
+  in or out of a single server in the interactive shell. Console output uses
+  tables and a storage usage panel, with JSON still available for scripts.
+
 - **Match lyrics…** in a song's More actions menu opens the lyrics finder,
   including from Now Playing and album song rows. It follows your search
   confirmation preference and does not change saved lyrics until you save.

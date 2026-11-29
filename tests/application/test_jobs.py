@@ -3,6 +3,7 @@
 import os
 import signal
 import subprocess  # nosec B404 -- stand-in Job processes
+import sys
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -458,6 +459,41 @@ def test_recovery_kills_a_job_process_still_alive_and_requeues_its_job(
         after = jobs.service.get_job(job.id)
 
     assert sleeper.wait(timeout=10) == -signal.SIGKILL
+    assert (after.job.state, after.job.attempts) == (JobState.QUEUED, 0)
+    assert list(jobs_dir.iterdir()) == []
+
+
+_HOLD_THEN_END = """
+import os, sys, time
+from medleyplay.host_os.locks import lock
+lock(os.open(sys.argv[1], os.O_RDWR), wait=True)
+print("locked", flush=True)
+time.sleep(1.5)
+"""
+"""A stand-in Job process: it takes the lock at `argv[1]`, says so, and ends on its own."""
+
+
+@pytest.mark.windows_only
+def test_on_windows_recovery_waits_for_a_job_process_to_end_rather_than_killing_it(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    jobs_dir = tmp_path / "jobs"
+    with running_jobs(units, clock, jobs_dir, start=False) as jobs:
+        job = jobs.submit(EchoJob(text="x"))
+        lock = jobs_dir / str(job.id) / "lock"
+        lock.parent.mkdir(parents=True)
+        lock.touch()
+        holder = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, a fixed script
+            [sys.executable, "-c", _HOLD_THEN_END, str(lock)], stdout=subprocess.PIPE
+        )
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == b"locked"
+        _left_running(units, job.id, holder.pid)
+
+        jobs.runner.recover()
+        after = jobs.service.get_job(job.id)
+
+    assert holder.wait(timeout=10) == 0
     assert (after.job.state, after.job.attempts) == (JobState.QUEUED, 0)
     assert list(jobs_dir.iterdir()) == []
 

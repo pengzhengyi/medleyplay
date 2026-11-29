@@ -175,16 +175,18 @@ def download(  # noqa: PLR0913 -- yt-dlp's options, every one by keyword
     """Download the first of `formats` the site offers into `folder`, as `audio.<ext>`.
 
     Every request goes through `proxy`, or direct when there is none. With
-    `max_bytes`, a transfer stops once its file passes that size, even when the
-    site sends no length, as yt-dlp's own limit checks only a length it is told.
+    `max_bytes`, a transfer stops at its first progress report when the site
+    states a larger length, and otherwise once its file passes that size.
+    yt-dlp's own `max_filesize` isn't used: it abandons the file without raising.
     """
 
     def hook(status: Mapping[str, Any]) -> None:
         if status.get("status") == "downloading":
             done = int(status.get("downloaded_bytes") or 0)
-            if max_bytes is not None and done > max_bytes:
+            stated = int(status.get("total_bytes") or 0)
+            if max_bytes is not None and max(done, stated) > max_bytes:
                 raise BoundedDownloadError(_OVER_LIMIT)
-            total = status.get("total_bytes") or status.get("total_bytes_estimate")
+            total = stated or status.get("total_bytes_estimate")
             on_progress(done, int(total) if total else None)
 
     options = {
@@ -199,8 +201,6 @@ def download(  # noqa: PLR0913 -- yt-dlp's options, every one by keyword
     }
     if bounded_http:
         options.update({"medleyplay_bounded_http": True, "fixup": "never"})
-    if max_bytes is not None:
-        options["max_filesize"] = max_bytes
     return _run(options, lambda ydl: _extract(ydl, url, download=True), cookie_file)
 
 

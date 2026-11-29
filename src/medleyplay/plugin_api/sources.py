@@ -138,8 +138,9 @@ class DownloadPart(_Model):
     max_bytes: int | None = Field(default=None, gt=0)
     """Stop the transfer once its file passes this many bytes, or `None` for no cap.
 
-    Where the system limits a process's files, the caller sets that limit too; on
-    Windows this is the only bound on a body of unknown length.
+    A downloader must honor it, stopping as soon as a stated length or the bytes
+    written pass it. Where the system limits a process's files, the caller sets
+    that limit too; on Windows the downloader's own check is the only bound.
     """
 
 

@@ -142,6 +142,7 @@ def _rename_in_jobs(folder: Path, old: Path, new: Path) -> None:
     """Make the Jobs in `folder`'s database that name `old` name `new` instead."""
     # As a path is written in a request's JSON: from its opening quote to its closing one,
     # or to the separator before a name inside it, so `/data` never matches `/database`.
+    # The match is exact, case included: each request spells the folder as `str(path)` did.
     before, after = json.dumps(str(old))[:-1], json.dumps(str(new))[:-1]
     separators = dict.fromkeys(("/", json.dumps(os.sep)[1:-1]))
     with _connection(database_path(folder)) as db:

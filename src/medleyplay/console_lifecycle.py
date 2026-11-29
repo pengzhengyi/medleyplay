@@ -23,10 +23,19 @@ from medleyplay.console_client import (
     discover,
     safe_text,
 )
-from medleyplay.console_commands import DataDir, JsonFlag, Locate, _print, require_confirmation
+from medleyplay.console_commands import (
+    DataDir,
+    JsonFlag,
+    Locate,
+    UserName,
+    _print,
+    _Target,
+    require_confirmation,
+)
 from medleyplay.console_logs import read_server_log
 from medleyplay.console_names import (
     InstanceName,
+    ServerId,
     names_by_folder,
     normalize_name,
     save_name,
@@ -199,11 +208,12 @@ def add_server_commands(group: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         machine: JsonFlag = False,
     ) -> None:
         """Identify the live server in the selected folder."""
-        folder = select_folder(context, locate, data_dir, name)
-        ready = _live(ConsoleClient(folder))
+        folder = select_folder(context, locate, data_dir, name, server_id)
+        ready = _live(ConsoleClient(folder, server_id=server_id))
         _print(
             {
                 "schema": 1,
@@ -245,22 +255,64 @@ def add_server_commands(group: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         yes: bool = False,
         dry_run: DryRun = False,
     ) -> None:
         """Gracefully shut down the verified server without removing its registration."""
-        folder = select_folder(context, locate, data_dir, name)
+        folder = select_folder(context, locate, data_dir, name, server_id)
         if preview(
             context, folder, "server.stop", "Stop the selected live server.", dry_run=dry_run
         ):
             return
-        client = ConsoleClient(folder)
+        client = ConsoleClient(folder, server_id=server_id)
         ready = _live(client, for_stop=True)
         require_confirmation(f"Stop {folder}? Playback and Jobs may be interrupted.", yes=yes)
         stop_instance(client, ready)
         typer.echo("Server stopped.")
 
     _add_server_name_and_log(group, locate)
+    _add_server_auth(group, locate)
+
+
+def _add_server_auth(group: typer.Typer, locate: Locate) -> None:
+    @group.command("login")
+    def login(
+        context: typer.Context,
+        *,
+        data_dir: DataDir = None,
+        name: InstanceName = None,
+        server_id: ServerId = None,
+        username: UserName = None,
+        dry_run: DryRun = False,
+    ) -> None:
+        """Sign in once for this server in the current MedleyPlay shell."""
+        folder = select_folder(context, locate, data_dir, name, server_id)
+        detail = "Sign in to this server for the current shell."
+        if preview(context, folder, "server.login", detail, dry_run=dry_run):
+            return
+        _Target(folder, username, password_stdin=False, machine=False, server_id=server_id).login()
+        typer.echo("Signed in for this shell.")
+
+    @group.command("logout")
+    def logout(
+        context: typer.Context,
+        *,
+        data_dir: DataDir = None,
+        name: InstanceName = None,
+        server_id: ServerId = None,
+        dry_run: DryRun = False,
+    ) -> None:
+        """Sign out of this server without affecting other servers in the shell."""
+        folder = select_folder(context, locate, data_dir, name, server_id)
+        detail = "End this server's sign-in for the current shell."
+        if preview(context, folder, "server.logout", detail, dry_run=dry_run):
+            return
+        target = _Target(folder, None, password_stdin=False, machine=False, server_id=server_id)
+        if target.logout():
+            typer.echo("Signed out of this server.")
+        else:
+            typer.echo("There is no sign-in for this server in the current shell.")
 
 
 def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
@@ -271,11 +323,12 @@ def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         yes: bool = False,
         dry_run: DryRun = False,
     ) -> None:
         """Assign a local name without changing the Library or how it runs."""
-        folder = select_folder(context, locate, data_dir, name)
+        folder = select_folder(context, locate, data_dir, name, server_id)
         label = normalize_name(new_name)
         if preview(
             context, folder, "server.rename", f"Assign the name {label!r}.", dry_run=dry_run
@@ -284,6 +337,8 @@ def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
         if folder not in names_by_folder() and not _has_service(folder):
             _live(ConsoleClient(folder))
         require_confirmation(f"Name the instance at {folder} {label!r}?", yes=yes)
+        if server_id is not None:
+            _live(ConsoleClient(folder, server_id=server_id))
         typer.echo(f"Instance named {save_name(folder, label)}.")
 
     @group.command("log")
@@ -292,12 +347,13 @@ def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         lines: Annotated[int, typer.Option(min=0, max=10000)] = 50,
         watch: bool = False,
         dry_run: DryRun = False,
     ) -> None:
         """Show captured logs. With --watch, Ctrl+C detaches without stopping the server."""
-        folder = select_folder(context, locate, data_dir, name)
+        folder = select_folder(context, locate, data_dir, name, server_id)
         detail = f"Read up to {lines} captured log lines." + (
             " Then watch for new lines." if watch else ""
         )
@@ -305,7 +361,11 @@ def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
             return
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         read_server_log(
-            folder, lines, watch=watch, write=lambda chunk: _write_log(decoder.decode(chunk))
+            folder,
+            lines,
+            watch=watch,
+            server_id=server_id,
+            write=lambda chunk: _write_log(decoder.decode(chunk)),
         )
         _write_log(decoder.decode(b"", final=True))
 
@@ -346,14 +406,19 @@ def _inventory(kind: str, rows: list[dict[str, JsonValue]], *, machine: bool) ->
     elif not rows:
         typer.echo(f"No MedleyPlay {kind} found.")
     else:
-        table = Table("Name", "Data folder", "State", "PID", "Launch")
+        columns: tuple[tuple[str, str], ...] = (
+            ("id", "ID"),
+            ("name", "Name"),
+            ("data_dir", "Data folder"),
+            ("state", "State"),
+            ("pid", "PID"),
+            ("launch", "Launch"),
+        )
+        if kind == "services":
+            columns = tuple(column for column in columns if column[0] not in {"id", "launch"})
+        table = Table(*(label for _, label in columns))
         for row in rows:
-            table.add_row(
-                *(
-                    Text(safe_text(str(row.get(key) or "-")))
-                    for key in ("name", "data_dir", "state", "pid", "launch")
-                )
-            )
+            table.add_row(*(Text(safe_text(str(row.get(key) or "-"))) for key, _ in columns))
         Console().print(table)
 
 

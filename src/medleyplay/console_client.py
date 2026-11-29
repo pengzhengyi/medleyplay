@@ -47,6 +47,10 @@ class ConsoleUnavailableError(LocalControlError):
     """The selected instance did not answer on its private socket."""
 
 
+class ConsoleSessionExpiredError(LocalControlError):
+    """The Account session is no longer valid for this live server."""
+
+
 class _Connection(http.client.HTTPConnection):
     def __init__(self, path: Path, *, timeout: float = 5) -> None:
         super().__init__("localhost", timeout=timeout)
@@ -77,10 +81,12 @@ class Readiness:
     account_api: bool = True
     stopping: bool = False
     captured: bool = False
+    server_id: int | None = None
 
     def summary(self) -> dict[str, JsonValue]:
         """Report process information without the stop credential."""
         return {
+            "id": self.server_id,
             "pid": self.pid,
             "version": self.version,
             "host": self.host,
@@ -95,10 +101,12 @@ class Readiness:
 class ConsoleClient:
     """Hold only an in-memory Account session for a single local instance."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, *, server_id: int | None = None) -> None:
         """Select the instance without probing or creating its data directory."""
         self.data_dir = canonical_folder(data_dir)
+        self._server_id = server_id
         self._cookie: str | None = None
+        self._session_generation: str | None = None
 
     def ready(self, *, timeout: float = 5) -> Readiness:
         """Check readiness without sending credentials."""
@@ -115,10 +123,19 @@ class ConsoleClient:
                 if connection.sock is None:
                     message = "The selected server closed its console connection."
                     raise ConsoleUnavailableError(message)
+                self._verify_target(ready)
                 yield connection, ready
         except (OSError, http.client.HTTPException) as error:
             message = "No local console answered for this folder."
             raise ConsoleUnavailableError(message) from error
+
+    def _verify_target(self, ready: Readiness) -> None:
+        if self._server_id is not None and ready.server_id != self._server_id:
+            message = "The selected server ID has changed. Run medleyplay server list."
+            raise LocalControlError(message)
+        if self._cookie is not None and self._session_generation != ready.generation:
+            message = "The server restarted. Sign in again with server login."
+            raise ConsoleSessionExpiredError(message)
 
     def request_stop(self, generation: str) -> None:
         """Ask the selected generation to shut down, with no account session or signal."""
@@ -143,6 +160,7 @@ class ConsoleClient:
                 {"Content-Type": "application/json"},
             )
         self._cookie = cookie
+        self._session_generation = ready.generation
         if not cookie:
             message = "The server did not start an Account session."
             raise LocalControlError(message)
@@ -154,6 +172,7 @@ class ConsoleClient:
             with contextlib.suppress(LocalControlError):
                 self.call("DELETE", "/api/session")
             self._cookie = None
+            self._session_generation = None
 
     def call(self, method: str, path: str, body: JsonValue = None) -> JsonValue:
         """Make one API call; do not retry an uncertain write."""
@@ -221,6 +240,22 @@ def discover() -> list[tuple[Path, Readiness]]:
     return sorted(servers, key=lambda row: row[0])
 
 
+def folder_for_server_id(server_id: int) -> Path:
+    """Resolve a live ID without selecting a stale or ambiguous target."""
+    matches = [
+        path
+        for path, ready in discover()
+        if ready.generation is not None and ready.server_id == server_id
+    ]
+    if not matches:
+        message = f"No live server has ID {server_id}. Run medleyplay server list."
+        raise LocalControlError(message)
+    if len(matches) != 1:
+        message = f"Server ID {server_id} is ambiguous. Select the data folder instead."
+        raise LocalControlError(message)
+    return matches[0]
+
+
 def _discover_at(candidate: Path) -> tuple[Path, Readiness] | None:
     with contextlib.closing(_Connection(console_socket(candidate), timeout=0.25)) as connection:
         reply, _ = _request(connection, "GET", READY_PATH)
@@ -237,6 +272,7 @@ def _readiness(reply: JsonValue, data_dir: Path) -> Readiness:
         pid, version = reply.get("pid"), reply.get("version")
         if reply.get("schema") == 1 and type(pid) is int and isinstance(version, str):
             host, port, generation = reply.get("host"), reply.get("port"), reply.get("generation")
+            server_id = reply.get("id")
             return Readiness(
                 pid,
                 version,
@@ -247,6 +283,7 @@ def _readiness(reply: JsonValue, data_dir: Path) -> Readiness:
                 account_api=reply.get("account_api", True) is True,
                 stopping=reply.get("stopping") is True,
                 captured=reply.get("captured") is True,
+                server_id=server_id if type(server_id) is int and server_id > 0 else None,
             )
     message = "The console did not identify itself as the selected MedleyPlay instance."
     raise ConsoleUnavailableError(message)
@@ -288,4 +325,6 @@ def _failed(status: int, payload: bytes, *, private: bool) -> None:
             reply = _JSON.validate_json(payload)
             if isinstance(reply, dict) and isinstance(detail := reply.get("detail"), str):
                 message = safe_text(detail)[:512] or message
+    if not private and status == HTTPStatus.UNAUTHORIZED:
+        raise ConsoleSessionExpiredError(message)
     raise LocalControlError(message)

@@ -104,12 +104,13 @@ def stop_instance(client: ConsoleClient, ready: Readiness) -> None:
         message = "This server does not support local shutdown. Stop it through its launcher."
         raise LocalControlError(message)
     client.request_stop(generation)
+    observer = ConsoleClient(client.data_dir)
     deadline = time.monotonic() + _WAIT
     while time.monotonic() < deadline:
         if not console_running(client.data_dir):
             return
         with suppress(ConsoleUnavailableError):
-            if client.ready(timeout=0.25).generation != generation:
+            if observer.ready(timeout=0.25).generation != generation:
                 return
         time.sleep(_INTERVAL)
     message = "This server did not finish shutting down in time. No forced stop was sent."

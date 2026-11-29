@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from medleyplay.__main__ import main
 from medleyplay.config import Config
 from medleyplay.console_client import ConsoleClient, ConsoleUnavailableError
+from medleyplay.console_commands import repl_sessions
 from medleyplay.console_settings import CONFIG_PATH
 from medleyplay.domain.settings import ALBUM_MINUTES
 from medleyplay.local_runtime import LocalControlError
@@ -42,7 +43,12 @@ def test_console_lifecycle_is_private_and_account_endpoints_remain_opt_in(
     with bind_console(tmp_path) as (private, path), socket.create_server(("127.0.0.1", 0)) as tcp:
         port = tcp.getsockname()[1]
         listener = ServerListener(
-            "127.0.0.1", port, background=False, account_api=account_api, shutdown=stopped.set
+            "127.0.0.1",
+            port,
+            background=False,
+            account_api=account_api,
+            shutdown=stopped.set,
+            server_id=17,
         )
         server = uvicorn.Server(
             uvicorn.Config(
@@ -65,15 +71,14 @@ def test_console_lifecycle_is_private_and_account_endpoints_remain_opt_in(
             ready = client.ready()
             assert ready.pid > 0
             assert ready.generation is not None
+            _assert_wrong_id_refused(tmp_path)
             with pytest.raises(LocalControlError, match="changed before shutdown"):
                 client.request_stop("older-generation")
             assert not stopped.is_set()
             _assert_only_private(port, ready.generation)
             assert not stopped.is_set()
             if account_api:
-                _assert_account_endpoints(client)
-                _assert_config_access(client)
-                _assert_config_edit_and_reset(client, monkeypatch)
+                _assert_account_controls(client, monkeypatch)
             else:
                 with pytest.raises(LocalControlError, match="--console"):
                     client.sign_in("alice", PASSWORD)
@@ -134,6 +139,11 @@ def _assert_only_private(port: int, generation: str) -> None:
         assert tcp_stop.status_code != 202
 
 
+def _assert_wrong_id_refused(folder: Path) -> None:
+    with pytest.raises(LocalControlError, match="The selected server ID has changed"):
+        ConsoleClient(folder, server_id=18).ready()
+
+
 def _assert_account_endpoints(client: ConsoleClient) -> None:
     with pytest.raises(LocalControlError, match="Sign in first"):
         client.call("GET", "/api/storage")
@@ -146,6 +156,13 @@ def _assert_account_endpoints(client: ConsoleClient) -> None:
     client.close()
     with pytest.raises(LocalControlError, match="Sign in first"):
         client.call("GET", "/api/storage")
+
+
+def _assert_account_controls(client: ConsoleClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _assert_account_endpoints(client)
+    _assert_config_access(client)
+    _assert_shell_login(client, monkeypatch)
+    _assert_config_edit_and_reset(client, monkeypatch)
 
 
 def _assert_config_access(client: ConsoleClient) -> None:
@@ -163,6 +180,32 @@ def _assert_config_access(client: ConsoleClient) -> None:
     ]
     with pytest.raises(LocalControlError, match="Only an admin"):
         client.call("PUT", f"{CONFIG_PATH}/live.mode", {"value": "offline", "revision": 0})
+
+
+def _assert_shell_login(client: ConsoleClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    sign_ins: list[str] = []
+
+    def password(prompt: str) -> str:
+        sign_ins.append(prompt)
+        return PASSWORD
+
+    by_id = ["--id", "17"]
+    by_path = ["--data-dir", str(client.data_dir)]
+    with monkeypatch.context() as terminal, repl_sessions():
+        terminal.setattr("sys.stdin.isatty", lambda: True)
+        terminal.setattr("getpass.getpass", password)
+
+        assert main(["server", "login", *by_id, "--username", "alice"]) == 0
+        assert main(["storage", *by_path, "--json"]) == 0
+        assert main(["config", "info", "live.mode", *by_id, "--json"]) == 0
+        assert sign_ins == ["Password: "]
+        assert main(["server", "logout", *by_id, "--dry-run"]) == 0
+        assert main(["storage", *by_id, "--json"]) == 0
+        assert sign_ins == ["Password: "]
+        assert main(["server", "logout", *by_path]) == 0
+        terminal.setattr("sys.stdin.isatty", lambda: False)
+        assert main(["storage", *by_id, "--json"]) == 1
+        assert sign_ins == ["Password: "]
 
 
 def _assert_config_edit_and_reset(client: ConsoleClient, monkeypatch: pytest.MonkeyPatch) -> None:

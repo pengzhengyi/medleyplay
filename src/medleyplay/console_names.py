@@ -12,9 +12,11 @@ from typing import Annotated, Final, Literal
 import typer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from medleyplay.console_client import folder_for_server_id
 from medleyplay.local_runtime import LocalControlError, canonical_folder, runtime_lock
 
 InstanceName = Annotated[str | None, typer.Option(help="Select a named instance.")]
+ServerId = Annotated[int | None, typer.Option("--id", min=1, help="Select a live server by ID.")]
 _NAME: Final = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _MAX_BYTES: Final = 64 * 1024
 _MAX_NAMES: Final = 256
@@ -54,11 +56,18 @@ def select_folder(
     locate: Callable[[Path | None], Path],
     data_dir: Path | None,
     name: str | None,
+    server_id: int | None = None,
 ) -> Path:
     """Accept an explicit name or folder without guessing another running instance."""
+    explicit_folder = data_dir is not None or context.find_root().params.get("data_dir") is not None
+    if server_id is not None:
+        if name is not None or explicit_folder:
+            message = "Choose only one of --id, --name, or --data-dir."
+            raise LocalControlError(message)
+        return folder_for_server_id(server_id)
     if name is None:
         return canonical_folder(locate(data_dir))
-    if data_dir is not None or context.find_root().params.get("data_dir") is not None:
+    if explicit_folder:
         message = "Choose either --name or --data-dir, not both."
         raise LocalControlError(message)
     key = normalize_name(name)

@@ -26,6 +26,32 @@ def test_grouped_commands_show_the_shared_cli_tree(capsys: pytest.CaptureFixture
     assert "--follow" not in text
 
 
+def test_server_info_refuses_an_id_that_no_longer_exists(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("medleyplay.console_client.discover", list)
+
+    assert main(["server", "info", "--id", "7"]) == 1
+
+    assert "No live server has ID 7" in capsys.readouterr().err
+
+
+def test_root_folder_and_server_id_cannot_be_combined(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--data-dir", str(tmp_path), "server", "stop", "--id", "7", "--dry-run"]) == 1
+
+    assert "Choose only one of --id, --name, or --data-dir" in capsys.readouterr().err
+
+
+def test_server_login_outside_the_repl_does_not_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["server", "login", "--data-dir", str(tmp_path), "--username", "alice"]) == 1
+
+    assert "Start medleyplay without arguments" in capsys.readouterr().err
+
+
 def test_grouped_config_can_inspect_startup_without_starting_a_server(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

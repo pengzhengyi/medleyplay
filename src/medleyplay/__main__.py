@@ -26,7 +26,7 @@ from medleyplay.console_names import InstanceName, select_folder
 from medleyplay.console_preview import DryRun, preview
 from medleyplay.domain.devices import Admission
 from medleyplay.domain.errors import MedleyplayError
-from medleyplay.local_runtime import LocalControlError, data_access
+from medleyplay.local_runtime import LocalControlError, allocate_server_id, data_access
 from medleyplay.persistence.database import database_path
 from medleyplay.server import (
     DEFAULT_PORT,
@@ -364,6 +364,7 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
 
     with ExitStack() as stack:
         listener, path = stack.enter_context(bind_console(settings.data_dir))
+        server_id = allocate_server_id()
         if settings.capture_log:
             stack.enter_context(capture_logs(settings.data_dir))
         bundle = settings.share_app
@@ -394,6 +395,7 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
                 account_api=settings.console,
                 shutdown=stop,
                 captured=settings.capture_log,
+                server_id=server_id,
             ),
         )
         config.app = local

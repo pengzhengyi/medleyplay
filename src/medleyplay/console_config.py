@@ -19,7 +19,8 @@ from medleyplay.console_commands import (
     _Target,
     require_confirmation,
 )
-from medleyplay.console_names import InstanceName, select_folder
+from medleyplay.console_names import InstanceName, ServerId, select_folder
+from medleyplay.console_presentation import print_rows
 from medleyplay.console_preview import DryRun, dry_run_requested
 from medleyplay.console_settings import CONFIG_PATH, LiveKey, LiveSetting, LiveValue
 from medleyplay.domain.errors import InvalidInputError
@@ -47,13 +48,18 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         context: typer.Context,
         data_dir: Path | None,
         name: str | None,
+        server_id: int | None,
         username: str | None,
         *,
         password_stdin: bool,
         machine: bool = False,
     ) -> _Target:
         return _Target(
-            select_folder(context, locate, data_dir, name), username, password_stdin, machine
+            select_folder(context, locate, data_dir, name, server_id),
+            username,
+            password_stdin,
+            machine,
+            server_id,
         )
 
     @group.command("list")
@@ -63,6 +69,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         scope: _Scope | None = None,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         machine: JsonFlag = False,
         username: UserName = None,
         password_stdin: ReadPassword = False,
@@ -70,9 +77,15 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
     ) -> None:
         """List supported values. Filter with --scope startup or --scope live."""
         selected = target(
-            context, data_dir, name, username, password_stdin=password_stdin, machine=machine
+            context,
+            data_dir,
+            name,
+            server_id,
+            username,
+            password_stdin=password_stdin,
+            machine=machine,
         )
-        entries: list[JsonValue] = []
+        entries: list[dict[str, JsonValue]] = []
         if scope is not _Scope.LIVE:
             config = _startup(selected.directory)
             entries.extend(_startup_view(key, config) for key in _STARTUP)
@@ -87,7 +100,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
                     ),
                 )
             )
-        _print({"schema": 1, "settings": entries}, machine=machine)
+        _print_list(entries, machine=machine)
 
     @group.command("info")
     def info(  # noqa: PLR0913 -- options form the public command
@@ -96,6 +109,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         machine: JsonFlag = False,
         username: UserName = None,
         password_stdin: ReadPassword = False,
@@ -103,7 +117,13 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
     ) -> None:
         """Show the current value, default, source, allowed values, and effect."""
         selected = target(
-            context, data_dir, name, username, password_stdin=password_stdin, machine=machine
+            context,
+            data_dir,
+            name,
+            server_id,
+            username,
+            password_stdin=password_stdin,
+            machine=machine,
         )
         if key in _STARTUP:
             entry = _startup_view(key, _startup(selected.directory))
@@ -126,6 +146,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         username: UserName = None,
         password_stdin: ReadPassword = False,
         yes: bool = False,
@@ -138,7 +159,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         except InvalidInputError as error:
             raise LocalControlError(str(error)) from None
         _edit(
-            target(context, data_dir, name, username, password_stdin=password_stdin),
+            target(context, data_dir, name, server_id, username, password_stdin=password_stdin),
             context,
             setting,
             parsed,
@@ -153,6 +174,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         username: UserName = None,
         password_stdin: ReadPassword = False,
         yes: bool = False,
@@ -160,13 +182,30 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
     ) -> None:
         """Restore one live setting to the running server's built-in default."""
         _edit(
-            target(context, data_dir, name, username, password_stdin=password_stdin),
+            target(context, data_dir, name, server_id, username, password_stdin=password_stdin),
             context,
             _writable_key(key),
             None,
             reset=True,
             dry_run=dry_run,
             yes=yes,
+        )
+
+
+def _print_list(entries: list[dict[str, JsonValue]], *, machine: bool) -> None:
+    if machine:
+        rows: list[JsonValue] = list(entries)
+        _print({"schema": 1, "settings": rows}, machine=True)
+    else:
+        print_rows(
+            entries,
+            (
+                ("key", "Setting"),
+                ("value", "Value"),
+                ("default", "Default"),
+                ("effect", "Takes effect"),
+                ("detail", "Note"),
+            ),
         )
 
 
@@ -217,7 +256,7 @@ def _live_views(
     *,
     preview_only: bool,
 ) -> list[dict[str, JsonValue]]:
-    reason = _unavailable(target.directory, preview_only=preview_only)
+    reason = _unavailable(target.client(), preview_only=preview_only)
     if reason is not None:
         return [{**_live_info(key), "state": "unavailable", "detail": reason} for key in keys]
     with target.connect() as client:
@@ -228,11 +267,11 @@ def _live_views(
     ]
 
 
-def _unavailable(folder: Path, *, preview_only: bool) -> str | None:
+def _unavailable(client: ConsoleClient, *, preview_only: bool) -> str | None:
     if preview_only:
         return "Dry run does not read live settings."
     try:
-        ready = ConsoleClient(folder).ready(timeout=0.25)
+        ready = client.ready(timeout=0.25)
     except ConsoleUnavailableError:
         return "No running server answered for this folder. Run medleyplay server list."
     return None if ready.account_api else "Restart the server with --console to read live settings."
@@ -280,7 +319,7 @@ def _edit(
     )
     if target.preview(context, f"config.{action}", f"{detail}{_warning(key)}", dry_run=dry_run):
         return
-    if reason := _unavailable(target.directory, preview_only=False):
+    if reason := _unavailable(target.client(), preview_only=False):
         raise LocalControlError(reason)
     with target.connect() as client:
         current = _read_live(client)[key]

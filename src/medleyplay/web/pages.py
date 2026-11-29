@@ -6,6 +6,7 @@ accepts gzip; a browser keeps each asset for a year, so each is compressed about
 once per browser per build.
 """
 
+import os
 from pathlib import Path
 from typing import Final, override
 
@@ -42,18 +43,20 @@ class ClientFiles(StaticFiles):
 
     @override
     async def get_response(self, path: str, scope: Scope) -> Response:
-        if _is_api(path):
+        # Starlette joins the path with the system's separator; compare its URL form.
+        url = path.replace(os.sep, "/")
+        if _is_api(url):
             return _no_route()
         try:
             response = await super().get_response(path, scope)
         except HTTPException as error:
             # A missing asset stays missing; any other path is a view of the page.
-            if error.status_code != status.HTTP_404_NOT_FOUND or path.startswith(_ASSETS):
+            if error.status_code != status.HTTP_404_NOT_FOUND or url.startswith(_ASSETS):
                 raise
             response = await super().get_response(_PAGE, scope)
         # A 304 sets the headers the browser keeps, so it says "for good" too.
         kept = (status.HTTP_200_OK, status.HTTP_206_PARTIAL_CONTENT, status.HTTP_304_NOT_MODIFIED)
-        if path.startswith(_ASSETS) and response.status_code in kept:
+        if url.startswith(_ASSETS) and response.status_code in kept:
             response.headers["cache-control"] = "public, max-age=31536000, immutable"
         else:
             response.headers["cache-control"] = "no-cache"

@@ -6,6 +6,7 @@ import inspect
 import os
 import socket
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Sequence
@@ -19,6 +20,7 @@ from medleyplay import server
 from medleyplay.application import network
 from medleyplay.config import Config, ConfigError
 from medleyplay.domain.ai import key_secret
+from medleyplay.host_os.privacy import owned_privately
 from medleyplay.plugin_host.loader import plugin_names
 from medleyplay.server import (
     AlreadyRunningError,
@@ -151,7 +153,9 @@ def test_the_built_app_creates_its_database_and_answers(tmp_path: Path) -> None:
 
     assert response.json() == {"set_up": False, "multiple_accounts": False}
     assert (data_dir / "medleyplay.sqlite3").is_file()
-    assert data_dir.stat().st_mode & 0o777 == 0o700
+    assert owned_privately(data_dir.stat())
+    if sys.platform != "win32":
+        assert data_dir.stat().st_mode & 0o777 == 0o700
 
 
 def test_an_isolated_browser_server_uses_its_own_client_and_secret_store(

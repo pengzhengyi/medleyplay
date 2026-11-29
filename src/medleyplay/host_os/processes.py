@@ -14,6 +14,7 @@ if sys.platform == "win32":
         HANDS_DOWN_DESCRIPTORS,
         NEW_SESSION,
         ChildTree,
+        command_line,
         end_own_tree,
         end_stale,
     )
@@ -23,6 +24,7 @@ else:
         HANDS_DOWN_DESCRIPTORS,
         NEW_SESSION,
         ChildTree,
+        command_line,
         end_own_tree,
         end_stale,
     )
@@ -32,6 +34,7 @@ __all__ = [
     "HANDS_DOWN_DESCRIPTORS",
     "NEW_SESSION",
     "ChildTree",
+    "command_line",
     "end_own_tree",
     "end_stale",
 ]

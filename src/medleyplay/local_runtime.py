@@ -127,15 +127,7 @@ def allocate_server_id() -> int:
     path = directory / "next-server-id"
     with _file_lock(directory / "server-id.lock", wait=True):
         identifier = _next_id(path)
-        with NamedTemporaryFile(dir=directory, prefix=".next-id-", delete=False) as stream:
-            temporary = Path(stream.name)
-            try:
-                stream.write(f"{identifier + 1}\n".encode())
-                stream.flush()
-                os.fsync(stream.fileno())
-                replace(temporary, path)
-            finally:
-                remove(temporary, missing_ok=True)
+        _write_replacing(path, f"{identifier + 1}\n".encode(), prefix=".next-id-")
         sync_folder(directory)
         sync_folder(directory.parent)
         return identifier
@@ -197,3 +189,22 @@ def data_migration(source: Path, destination: Path) -> Iterator[None]:
         for key in sorted(selected):
             locks.enter_context(runtime_lock(selected[key], "data.lock"))
         yield
+
+
+def _write_replacing(path: Path, contents: bytes, *, prefix: str) -> None:
+    """Give `path` the new `contents` at once, through a synced file beside it.
+
+    The file is closed before it takes the name: Windows can't rename a file
+    Python still has open.
+    """
+    temporary: Path | None = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=prefix, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+        replace(temporary, path)
+    finally:
+        if temporary is not None:
+            remove(temporary, missing_ok=True)

@@ -41,6 +41,7 @@ from tests.support.audio import Song, wav_bytes
 from tests.support.factories import AccountFactory
 from tests.support.fakes import FakeClock
 from tests.support.plugins.tube import JOIN_RETRY, LONG_PARTS, LONG_VIDEO
+from tests.support.processes import is_running
 from tests.support.sites import Site
 
 LOOKUPS = "/api/links/lookups"
@@ -505,14 +506,6 @@ os.execv({ffmpeg!r}, [{ffmpeg!r}, *sys.argv[1:]])
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
 
 
-def _running_process(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def test_cancelling_a_join_during_encoding_stops_both_audio_processes(
     site_client: TestClient,
     site_services: tuple[Site, Services],
@@ -541,9 +534,7 @@ def test_cancelling_a_join_during_encoding_stops_both_audio_processes(
     cancelled = site_client.post(f"/api/jobs/{job}/cancel")
 
     assert cancelled.status_code == 200, cancelled.text
-    site.wait_for(
-        job, JobState.CANCELLED, until=lambda _: not any(map(_running_process, process_ids))
-    )
+    site.wait_for(job, JobState.CANCELLED, until=lambda _: not any(map(is_running, process_ids)))
     assert not list(site.downloads.folder.glob("*.m4a"))
 
 

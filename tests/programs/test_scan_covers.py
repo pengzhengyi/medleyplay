@@ -244,6 +244,7 @@ def test_an_image_in_a_zip_archive_is_read_stored_or_compressed(tmp_path: Path) 
     }
 
 
+@pytest.mark.posix_only
 def test_an_image_that_cant_be_opened_is_read_again_next_scan(tmp_path: Path) -> None:
     music = folder_of(tmp_path / "Music", {"a.wav": Song("A")})
     cover = image_beside(music / "a.wav", "jpg", jpeg_image())

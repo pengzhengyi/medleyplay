@@ -433,7 +433,14 @@ def test_a_media_server_unavailable_response_remains_retryable(
     assert not (tmp_path / "audio.m4a").exists()
 
 
-@pytest.mark.parametrize("size", [32 * 1024, 256 * 1024])
+@pytest.mark.parametrize(
+    "size",
+    [
+        32 * 1024,
+        # Only POSIX's file-size limit stops a body of unknown length at the cap.
+        pytest.param(256 * 1024, marks=pytest.mark.posix_only),
+    ],
+)
 def test_native_http_enforces_the_write_limit_without_a_content_length(
     no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, size: int
 ) -> None:

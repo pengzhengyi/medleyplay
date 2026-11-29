@@ -2,11 +2,14 @@
 
 from pathlib import Path
 
+import pytest
+
 from medleyplay.application.storage_inspection import StorageInspection
 from medleyplay.config import CONFIG_FILE
 from tests.support.factories import AccountFactory
 
 
+@pytest.mark.posix_only
 def test_an_intermediate_directory_link_never_counts_data_outside_the_root(tmp_path: Path) -> None:
     root = tmp_path / "data"
     root.mkdir()

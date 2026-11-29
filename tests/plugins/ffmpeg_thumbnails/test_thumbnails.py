@@ -96,8 +96,8 @@ def test_each_thumbnail_is_named_by_the_image_and_its_size_in_the_folder() -> No
 
     thumbnailer_over(programs).make_thumbnails(asked())
 
-    assert f"/data/jobs/41/{NAME}-small" in programs.ffmpeg
-    assert f"/data/jobs/41/{NAME}-medium" in programs.ffmpeg
+    assert str(Path("/data/jobs/41") / f"{NAME}-small") in programs.ffmpeg
+    assert str(Path("/data/jobs/41") / f"{NAME}-medium") in programs.ffmpeg
 
 
 def test_the_input_is_read_as_the_kind_its_bytes_say() -> None:

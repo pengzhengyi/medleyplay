@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import BinaryIO, Final, override
 
 from medleyplay.console_client import ConsoleClient, ConsoleUnavailableError, Readiness
-from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
+from medleyplay.host_os.files import OPEN_BINARY, OPEN_NOFOLLOW, OPEN_NONBLOCK, open_read
 from medleyplay.host_os.privacy import owned_privately
 from medleyplay.local_runtime import LocalControlError, console_running, private_runtime
 
@@ -29,8 +29,10 @@ class _RotatingLog(RotatingFileHandler):
 
     @override
     def _open(self) -> TextIOWrapper:
-        descriptor = _open_owned(Path(self.baseFilename), os.O_WRONLY | os.O_CREAT | os.O_APPEND)
-        return os.fdopen(descriptor, "a", encoding="utf-8", errors="backslashreplace")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | OPEN_BINARY | OPEN_NOFOLLOW | OPEN_NONBLOCK
+        descriptor = _owned(os.open(self.baseFilename, flags, 0o600))
+        # Lines end in `\n` on every system, as the reader splits them.
+        return os.fdopen(descriptor, "a", encoding="utf-8", errors="backslashreplace", newline="")
 
     @override
     def shouldRollover(self, record: logging.LogRecord) -> bool:
@@ -163,12 +165,12 @@ def _next_log(
 
 @contextmanager
 def _read(path: Path) -> Iterator[BinaryIO]:
-    with os.fdopen(_open_owned(path, os.O_RDONLY), "rb") as stream:
+    # Shared, so the server can still rotate the log a reader is following.
+    with os.fdopen(_owned(open_read(path)), "rb") as stream:
         yield stream
 
 
-def _open_owned(path: Path, flags: int) -> int:
-    descriptor = os.open(path, flags | OPEN_NOFOLLOW | OPEN_NONBLOCK, 0o600)
+def _owned(descriptor: int) -> int:
     info = os.fstat(descriptor)
     if not stat.S_ISREG(info.st_mode) or not owned_privately(info) or info.st_nlink != 1:
         os.close(descriptor)

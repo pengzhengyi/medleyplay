@@ -30,6 +30,7 @@ from tests.support.echo import Say
 from tests.support.factories import NewAccountFactory
 from tests.support.fakes import FakeClock, OnlineSwitch
 from tests.support.jobs import running_jobs
+from tests.support.processes import is_running
 from tests.support.programs import EchoJob, echo_kind
 
 
@@ -387,9 +388,7 @@ def test_stopping_the_runner_puts_a_running_job_back_without_counting_an_attempt
 def _wait_until_gone(pid: int) -> None:
     ends = time.monotonic() + 10
     while time.monotonic() < ends:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not is_running(pid):
             return
         time.sleep(0.05)
     message = f"Process {pid} is still alive."
@@ -445,6 +444,7 @@ def _sleeper(work_dir: Path | None) -> subprocess.Popen[bytes]:
         os.close(lock)
 
 
+@pytest.mark.posix_only
 def test_recovery_kills_a_job_process_still_alive_and_requeues_its_job(
     units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
 ) -> None:

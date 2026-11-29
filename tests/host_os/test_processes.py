@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 
 from medleyplay.host_os.locks import is_locked
-from medleyplay.host_os.processes import CREATION_FLAGS, NEW_SESSION, ChildTree, end_stale
+from medleyplay.host_os.processes import (
+    CREATION_FLAGS,
+    NEW_SESSION,
+    ChildTree,
+    command_line,
+    end_stale,
+)
 
 # A child that, once told to go, starts a grandchild holding a lock on argv[1], then
 # waits for its input to close; the lock shows whether the grandchild still lives, the
@@ -108,3 +114,17 @@ def test_a_stale_child_is_waited_for_on_windows_not_killed_by_its_id() -> None:
     end_stale(os.getpid(), still_running)
 
     assert len(asked) == 3
+
+
+@pytest.mark.posix_only
+def test_a_command_is_shown_as_a_posix_shell_reads_it() -> None:
+    assert command_line(["medleyplay", "--data-dir", "/Users/al/My Music"]) == (
+        "medleyplay --data-dir '/Users/al/My Music'"
+    )
+
+
+@pytest.mark.windows_only
+def test_a_command_is_shown_as_a_windows_prompt_reads_it() -> None:
+    assert command_line(["medleyplay", "--data-dir", "C:\\Users\\al\\My Music"]) == (
+        'medleyplay --data-dir "C:\\Users\\al\\My Music"'
+    )

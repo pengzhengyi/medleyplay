@@ -358,6 +358,7 @@ def test_an_upload_that_wins_commit_cannot_be_overwritten_by_a_late_job_result(
     assert list(site.downloads.folder.glob("*.m4a")) == []
 
 
+@pytest.mark.posix_only
 def test_a_download_gets_a_copy_of_the_valid_login_only_its_owner_reads(
     site: Site, alice: Account
 ) -> None:

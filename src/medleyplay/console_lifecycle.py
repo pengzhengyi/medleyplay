@@ -1,7 +1,6 @@
 """List and control live servers and macOS service registrations."""
 
 import codecs
-import shlex
 import sys
 import unicodedata
 from contextlib import suppress
@@ -43,6 +42,7 @@ from medleyplay.console_names import (
 )
 from medleyplay.console_preview import DryRun, preview
 from medleyplay.console_service import MacService, installed_services
+from medleyplay.host_os.processes import command_line
 from medleyplay.local_runtime import LocalControlError, console_running
 
 _PORT = Annotated[int, typer.Option(min=1, max=65535)]
@@ -100,7 +100,7 @@ def add_service_commands(app: typer.Typer, locate: Locate) -> None:
             "service.install",
             "Register a demand-start macOS service.",
             dry_run=dry_run,
-            options={"manifest": str(service.path), "command": shlex.join(plan.args)},
+            options={"manifest": str(service.path), "command": command_line(plan.args)},
         ):
             return
         require_confirmation(f"Install the managed service at {service.path}?", yes=yes)
@@ -243,7 +243,7 @@ def add_server_commands(group: typer.Typer, locate: Locate) -> None:
             "server.start",
             f"Start a detached server at 127.0.0.1:{port}.",
             dry_run=dry_run,
-            options={"command": shlex.join(background_args(folder, port, safe_mode=safe_mode))},
+            options={"command": command_line(background_args(folder, port, safe_mode=safe_mode))},
         ):
             return
         ready = start_background(folder, port, safe_mode=safe_mode)

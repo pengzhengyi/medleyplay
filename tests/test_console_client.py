@@ -30,6 +30,7 @@ from medleyplay.web.console_ingress import (
 from tests.support.factories import PASSWORD, NewAccountFactory
 
 
+@pytest.mark.posix_only
 @pytest.mark.parametrize("account_api", [False, True])
 def test_console_lifecycle_is_private_and_account_endpoints_remain_opt_in(
     tmp_path: Path,

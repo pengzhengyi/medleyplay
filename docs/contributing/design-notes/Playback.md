@@ -648,9 +648,9 @@ before changing the mounted list.
 
 > [!NOTE]
 > **Branch-default candidate; not approved for deployment.**
-> Prove bounded row rendering with the existing virtualizer and drag controls.
-> Logical keyboard movement counts rapid inputs. Default rollout still
-> requires the remaining interaction and manual screen-reader checks below.
+> Automated interaction and production performance checks pass.
+> Default rollout still requires human screen-reader verification and
+> the final review below.
 
 #### Scope and activation
 
@@ -754,11 +754,11 @@ or actual cancellation. An invalid gesture remains inert until that happens.
   every unfolded row without changing playback or queue order.
 - [x] Native Tab and Shift+Tab reach each control across virtual boundaries
   and leave the list at its true ends.
-- [ ] Mouse, touch, and keyboard dragging cross the initial mounted range;
+- [x] Mouse, touch, and keyboard dragging cross the initial mounted range;
   Escape cancels, focus returns, and move announcements name the true position.
-- [ ] Open menus remain attached to their trigger; live menu moves, duplicate
+- [x] Open menus remain attached to their trigger; live menu moves, duplicate
   Tracks, folded groups, and removed rows keep their semantics.
-- [ ] Scrolling and row measurements remain stable at desktop and phone
+- [x] Scrolling and row measurements remain stable at desktop and phone
   widths, in both themes, with larger text and reduced motion.
 - [x] Clicking a visible entry invokes the exact key immediately; queue
   rendering remains bounded after Next and a far selection.
@@ -773,9 +773,9 @@ The harness uses the real queue reducer and shared row components, not a
 second implementation of playback ordering. It must never contact the
 household server or an outside provider.
 
-This prototype establishes interaction feasibility, not a latency percentage
-or accessibility conformance claim. A production retention run and rollout
-decision follow only after its interaction gates are met.
+The interaction harness establishes feasibility, not a latency percentage or
+accessibility conformance claim. Production performance measurements and
+human screen-reader review are separate rollout gates.
 
 #### Reproducing the interaction proof
 
@@ -879,9 +879,9 @@ Neon reviews this design before implementation and the evidence afterward.
 #### Rollout gates
 
 > [!IMPORTANT]
-> **Default rollout is not approved.** Automatic interaction proof precedes
-> a branch-default candidate. Merge and household deployment require the
-> remaining performance, CI, reviewer, and human accessibility gates.
+> **Default rollout is not approved.** Automatic interaction and performance
+> gates pass for the candidate. Merge and household deployment still require
+> current-revision CI, final review, and human accessibility verification.
 
 The candidate enables windowing explicitly in Library and Now Playing on its
 development branch. There is no private build-only switch: browser tests,
@@ -918,6 +918,12 @@ open a menu at a far position, and capture the time to start an arbitrary
 album segment. The segment capture establishes a baseline for a separate
 audio-start optimization; it does not authorize playback changes here.
 No provider-network or hardware-speaker latency claim follows from these tests.
+For segment selection, measure a source switch separately from a seek within
+the loaded source. The latter can finish without calling `play()` again.
+Use the first post-click media event whose source and segment offset match,
+whose ready state permits playback, and which is neither paused nor seeking.
+Keep the playback request timing alongside this readiness marker; do not
+require a new `playing` event for a same-source seek.
 
 Before merge, a human records the date, candidate revision, OS, browser,
 screen reader, pass/fail results, and defects for both VoiceOver with Safari

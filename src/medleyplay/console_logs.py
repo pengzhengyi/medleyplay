@@ -13,6 +13,7 @@ from typing import BinaryIO, Final, override
 
 from medleyplay.console_client import ConsoleClient, ConsoleUnavailableError, Readiness
 from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
+from medleyplay.host_os.privacy import owned_privately
 from medleyplay.local_runtime import LocalControlError, console_running, private_runtime
 
 _LOG_BYTES: Final = 1024 * 1024
@@ -169,12 +170,7 @@ def _read(path: Path) -> Iterator[BinaryIO]:
 def _open_owned(path: Path, flags: int) -> int:
     descriptor = os.open(path, flags | OPEN_NOFOLLOW | OPEN_NONBLOCK, 0o600)
     info = os.fstat(descriptor)
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-        or info.st_nlink != 1
-    ):
+    if not stat.S_ISREG(info.st_mode) or not owned_privately(info) or info.st_nlink != 1:
         os.close(descriptor)
         message = "Will not use an unexpected server log."
         raise LocalControlError(message)

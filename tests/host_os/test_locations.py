@@ -7,6 +7,7 @@ import pytest
 
 from medleyplay.host_os.locations import (
     canonical_folder,
+    names_a_stream,
     runtime_prefix,
     runtime_root,
     spelling_key,
@@ -63,3 +64,16 @@ def test_runtime_folders_are_named_for_this_account_under_the_runtime_root() -> 
 
     assert root.is_absolute()
     assert prefix.startswith("medleyplay-")
+
+
+@pytest.mark.posix_only
+def test_a_colon_on_posix_is_part_of_a_name() -> None:
+    assert not names_a_stream(Path("/Music/Live: 1999"))
+
+
+@pytest.mark.windows_only
+def test_a_colon_after_the_drive_on_windows_names_a_stream() -> None:
+    assert (names_a_stream(Path(r"C:\Music\Live: 1999")), names_a_stream(Path(r"C:\Music"))) == (
+        True,
+        False,
+    )

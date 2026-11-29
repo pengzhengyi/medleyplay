@@ -32,3 +32,8 @@ def canonical_folder(folder: Path) -> Path:
 def spelling_key(folder: Path) -> str:
     """Return one name for every spelling of the folder; NTFS ignores case."""
     return str(canonical_folder(folder)).casefold()
+
+
+def names_a_stream(path: Path) -> bool:
+    """Return whether `path` names an alternate data stream, as a `:` after its drive does."""
+    return ":" in str(path)[len(path.drive) :]

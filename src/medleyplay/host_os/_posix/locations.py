@@ -61,3 +61,9 @@ def _mac_path(resolved: Path) -> Path:
     except OSError:
         return resolved
     return Path(os.fsdecode(found.split(b"\0", 1)[0])) / resolved.relative_to(existing)
+
+
+def names_a_stream(path: Path) -> bool:
+    """Return false: a `:` in a POSIX path is part of a name."""
+    del path
+    return False

@@ -26,7 +26,12 @@ from medleyplay.console_names import InstanceName, select_folder
 from medleyplay.console_preview import DryRun, preview
 from medleyplay.domain.devices import Admission
 from medleyplay.domain.errors import MedleyplayError
-from medleyplay.local_runtime import LocalControlError, allocate_server_id, data_access
+from medleyplay.local_runtime import (
+    LocalControlError,
+    allocate_server_id,
+    data_access,
+    private_runtime,
+)
 from medleyplay.persistence.database import database_path
 from medleyplay.server import (
     DEFAULT_PORT,
@@ -427,6 +432,8 @@ def _run_without_console(
     settings: Settings, host: str, port: int, stack: ExitStack
 ) -> None:  # pragma: no cover -- runs where the console is off, which CI starts as a process
     if settings.capture_log:
+        # Without the console nothing else makes the runtime folder the log goes in.
+        private_runtime(settings.data_dir, create=True)
         stack.enter_context(capture_logs(settings.data_dir))
     app = _build_reported_app(settings, None)
     server, _ = _stoppable_server(

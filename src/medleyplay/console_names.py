@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from medleyplay.console_client import folder_for_server_id
 from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, remove, replace
+from medleyplay.host_os.privacy import owned_privately
 from medleyplay.local_runtime import LocalControlError, canonical_folder, runtime_lock
 
 InstanceName = Annotated[str | None, typer.Option(help="Select a named instance.")]
@@ -102,7 +103,7 @@ def _private_directory(folder: Path, *, create: bool = False) -> None:
     if create:
         folder.mkdir(parents=True, mode=0o700, exist_ok=True)
     info = folder.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not stat.S_ISDIR(info.st_mode) or not owned_privately(info):
         message = "The instance name registry must be inside a private directory you own."
         raise LocalControlError(message)
 
@@ -115,12 +116,7 @@ def _read(file: Path) -> _Names:
         return _Names(schema_version=1, names={})
     with os.fdopen(descriptor, "rb") as stream:
         info = os.fstat(descriptor)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-            or info.st_nlink != 1
-        ):
+        if not stat.S_ISREG(info.st_mode) or not owned_privately(info) or info.st_nlink != 1:
             message = "Will not read an unexpected instance name registry."
             raise LocalControlError(message)
         contents = stream.read(_MAX_BYTES + 1)

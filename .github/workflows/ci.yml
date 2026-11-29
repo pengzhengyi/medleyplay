@@ -123,8 +123,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Import every module, and test what differs between systems
-        run: uv run pytest tests/test_architecture.py tests/host_os
+      - name: Import every module, test what differs between systems, and run the server
+        run: >-
+          uv run pytest tests/test_architecture.py tests/host_os
+          tests/test_cli.py::test_the_server_runs_on_windows_and_stops_once_its_input_closes
 
       # A report, not a gate: a test that still hangs on Windows ends the step at its
       # time limit, and the next step writes what ran to the run's summary page.

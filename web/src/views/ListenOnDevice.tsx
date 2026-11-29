@@ -101,7 +101,7 @@ export function ListenOnDevice({
       )}
       {published?.share_url === null && error === "" && (
         <p className="empty" role="status">
-          {t("LAN sharing is off. Start it from Terminal.")}
+          {t("LAN sharing is off. An admin can start it in Network settings.")}
         </p>
       )}
       {published !== undefined && published.share_url === undefined && address === undefined && (

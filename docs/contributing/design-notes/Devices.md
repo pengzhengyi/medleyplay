@@ -122,14 +122,39 @@ in **System Settings → Network → Firewall → Options**. Then start the serv
 uv run medleyplay serve --share-app "$share_app"
 ```
 
-Open `http://127.0.0.1:8000/` on the Mac and finish account setup. Sharing starts
-off. In another terminal, pass the Mac's private IPv4 address on the trusted
-LAN to `start`. If it is not already in the server's allowed hosts, add it
-to `MEDLEYPLAY_ALLOWED_HOSTS` when starting the server.
+Open `http://127.0.0.1:8000/` on the Mac and finish account setup. In
+**Settings → Network → LAN sharing**, give the current network a nickname
+and remember it. An admin can rename a remembered network or save a different
+sharing mode from the same panel.
+
+| Sharing mode | Behavior |
+| --- | --- |
+| **Sharing Off** | Stops sharing on this network and prevents new starts. |
+| **Manual** | Starts only when an admin asks. Changing to Manual leaves a share already running. |
+| **Auto** | Starts when enabled on the current network and when the server starts on that network. **Stop sharing** stops this session without clearing Auto. |
+
+An unremembered network never starts automatically. The server matches a
+remembered network by its subnet and the router address read on the same
+physical interface, not by the Mac's current IP. It stops a running share
+when it detects a connection change and does not start on the new network.
+A validation or bind failure leaves the localhost player available. The
+saved choice and the actual listener's URL are shown separately.
+
+Only a signed-in admin on the direct localhost listener can use the
+`/api/lan-sharing` endpoints. Edits carry the profile revision and the
+connection shown when the panel read them. A stale connection or revision
+requires reading the settings again. Network identity selects a sharing
+policy; it does not grant device access or change [Internet Mode](Mode.md).
 
 On macOS, the server discovers its LAN addresses from physical network
 services, not the VPN's default route. If a VPN blocks local connections,
 allow LAN access on the devices using it. Device approval still applies.
+
+The owner can still start a one-time share from Terminal on an unremembered
+network or a remembered network that permits it. Use a private IPv4 address
+assigned to one physical interface and allowed when the server started.
+If the address is new, restart the server; for an address the Mac does not
+discover at startup, see `MEDLEYPLAY_ALLOWED_HOSTS`.
 
 ```bash
 uv run medleyplay share start 192.168.1.20  # replace with the Mac's address

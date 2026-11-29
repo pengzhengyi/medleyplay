@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from ipaddress import AddressValueError, IPv4Address, IPv4Network, NetmaskValueError
 from typing import Final
 
-from medleyplay.domain.mode import UNREAD, Network, NetworkKind, Unread
+from medleyplay.domain.mode import UNREAD, Network, NetworkKey, NetworkKind, Unread
 
 COMMAND_TIMEOUT: Final = 3.0
 """Seconds a command may take before it counts as failed."""
@@ -34,6 +34,9 @@ _SERVICE = re.compile(
 )
 _FIELD = re.compile(r"^(?P<name>IP address|Subnet mask|Router): (?P<value>\S+)$", re.MULTILINE)
 _ARP = re.compile(r"\) at (?P<address>[0-9A-Fa-f]{1,2}(?::[0-9A-Fa-f]{1,2}){5}) ")
+_PRIVATE_LAN = tuple(
+    IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,15 @@ class ServiceInfo:
 
     subnet: IPv4Network
     router: str
+
+
+@dataclass(frozen=True)
+class LanConnection:
+    """A network identity and the interface and address that produced it."""
+
+    key: NetworkKey
+    interface: str
+    address: str
 
 
 def parse_service_order(output: str) -> list[NetworkService]:
@@ -121,6 +133,79 @@ def _usable_ipv4(output: str) -> str | None:
     ):
         return None
     return str(address)
+
+
+def is_private_lan_address(address: str) -> bool:
+    """Return whether the address is in a private IPv4 LAN range."""
+    try:
+        ip = IPv4Address(address)
+    except AddressValueError:
+        return False
+    return any(ip in network for network in _PRIVATE_LAN)
+
+
+def read_share_connection(run: Commands, address: str | None = None) -> LanConnection | None:
+    """Read the first routed physical service, or the one with the explicit address.
+
+    Refuse to bind when two services report the same address.
+    """
+    services = parse_service_order(run(["networksetup", "-listnetworkserviceorder"]) or "")
+    found = []
+    for service in services:
+        if not service.enabled or not service.physical or service.device is None:
+            continue
+        output = run(["networksetup", "-getinfo", service.name])
+        if output is None:
+            return None
+        ip = _usable_ipv4(output)
+        if ip is not None:
+            found.append((service.device, ip, parse_service_info(output)))
+    chosen = next((row for row in found if row[2] is not None and address in {None, row[1]}), None)
+    if chosen is None:
+        return None
+    interface, ip, info = chosen
+    if info is None or not is_private_lan_address(ip) or sum(each[1] == ip for each in found) != 1:
+        return None
+    owners = _address_owners(run(["ifconfig", "-a", "inet"]) or "", ip)
+    if owners != {interface}:
+        return None
+    router = _share_router(run, interface, info)
+    if router is None:
+        return None
+    return LanConnection(NetworkKey(router, info.subnet), interface, ip)
+
+
+def _address_owners(output: str, address: str) -> set[str]:
+    owners: set[str] = set()
+    interface = ""
+    for line in output.splitlines():
+        if line and not line[0].isspace():
+            interface = line.partition(":")[0]
+        elif interface and line.split()[:2] == ["inet", address]:
+            owners.add(interface)
+    return owners
+
+
+def _share_router(run: Commands, interface: str, info: ServiceInfo) -> str | None:
+    try:
+        gateway = IPv4Address(info.router)
+    except AddressValueError:
+        return None
+    if gateway not in info.subnet:
+        return None
+    lookup = ["arp", "-n", "-i", interface, str(gateway)]
+
+    def scoped_entry() -> str | None:
+        for line in (run(lookup) or "").splitlines():
+            if f"({gateway})" in line and f"on {interface} " in f"{line} ":
+                return parse_arp(line)
+        return None
+
+    router = scoped_entry()
+    if router is None:
+        run(["ping", "-b", interface, "-c", "1", "-t", "1", str(gateway)])
+        router = scoped_entry()
+    return router
 
 
 def parse_arp(output: str) -> str | None:

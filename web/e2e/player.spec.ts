@@ -960,6 +960,8 @@ for (const [language, inDialog] of [
     if (!inDialog) await page.getByRole("button", { name: "Up next", exact: true }).click();
     await reorder("Bravo").dragTo(reorder("Delta"), { steps: 12 });
     await expect(titles).toHaveText(["Charlie 1", "Charlie 2", "Bravo", "Delta"]);
+    // The pointer sensor suppresses clicks for 50 ms after a drag ends.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     await queue
       .getByRole("button", {
         name: language === "en" ? "Up next actions for Delta" : "「Delta」的队列操作",

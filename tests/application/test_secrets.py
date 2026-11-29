@@ -218,7 +218,7 @@ def test_a_secret_that_reads_like_a_split_head_is_kept_as_written() -> None:
 
 def test_without_parts_a_secret_is_written_without_reading_the_store_first() -> None:
     backend = StalledKeyring()
-    secrets = KeychainSecrets(backend=backend, timeout=timedelta(seconds=1))
+    secrets = KeychainSecrets(backend=backend, timeout=timedelta(seconds=1), part_bytes=None)
 
     secrets.set("3:bilibili", "SESSDATA=1")
     backend.release.set()

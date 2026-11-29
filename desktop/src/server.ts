@@ -24,8 +24,8 @@ export interface Ready {
   version: string;
 }
 
-/** Why a server stopped before it was ready. */
-export type Refusal = "folder-in-use" | "port-busy" | "failed";
+/** Why a server stopped before it was ready, or never started. */
+export type Refusal = "folder-in-use" | "port-busy" | "failed" | "spawn-failed";
 
 /** A server that exited before it was ready, and why. */
 export class ServerRefused extends Error {
@@ -43,6 +43,7 @@ export interface Child extends EventEmitter {
   readonly stdout: Readable | null;
   readonly pid?: number | undefined;
   readonly exitCode: number | null;
+  readonly signalCode: NodeJS.Signals | null;
   kill(signal?: NodeJS.Signals): boolean;
 }
 
@@ -85,24 +86,35 @@ export class ServerProcess {
   start(): Promise<Ready> {
     const child = this.spawnServer();
     this.child = child;
+    // Writing to the input of a server that has just died fails; its exit says why.
+    child.stdin?.on("error", () => undefined);
+    let spawnFailed = false;
     this.exited = new Promise((resolve) => {
       child.once("exit", (code: number | null) => {
         resolve(code);
       });
+      // A program that can't be started emits an error and may never exit.
+      child.once("error", () => {
+        spawnFailed = true;
+        resolve(null);
+      });
     });
     return new Promise<Ready>((resolve, reject) => {
-      if (child.stdout !== null) {
-        const lines = createInterface({ input: child.stdout });
+      const output = child.stdout;
+      if (output !== null) {
+        const lines = createInterface({ input: output });
         lines.on("line", (line) => {
           const ready = readyLine(line);
           if (ready !== undefined) {
             lines.close();
+            // Keep draining what it prints later, so a full pipe never blocks it.
+            output.resume();
             resolve(ready);
           }
         });
       }
       void this.exited?.then((code) => {
-        reject(new ServerRefused(refusalOf(code), code));
+        reject(new ServerRefused(spawnFailed ? "spawn-failed" : refusalOf(code), code));
       });
     });
   }
@@ -116,7 +128,7 @@ export class ServerProcess {
   async stop(graceMs: number): Promise<number | null> {
     const child = this.child;
     if (child === undefined || this.exited === undefined) return null;
-    if (child.exitCode !== null) return child.exitCode;
+    if (child.exitCode !== null || child.signalCode !== null) return child.exitCode;
     child.stdin?.end();
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<"late">((resolve) => {

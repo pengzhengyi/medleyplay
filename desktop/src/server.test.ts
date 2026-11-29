@@ -11,6 +11,7 @@ class FakeChild extends EventEmitter implements Child {
   readonly stdout = new PassThrough();
   readonly pid = 4242;
   exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
   inputClosed = false;
   killed = false;
 
@@ -28,6 +29,17 @@ class FakeChild extends EventEmitter implements Child {
   exit(code: number): void {
     this.exitCode = code;
     this.emit("exit", code, null);
+  }
+
+  /** End as a signal ends it, with no exit code. */
+  die(signal: NodeJS.Signals): void {
+    this.signalCode = signal;
+    this.emit("exit", null, signal);
+  }
+
+  /** Fail to start, as a missing or unrunnable program does: an error, and no exit. */
+  failToSpawn(): void {
+    this.emit("error", Object.assign(new Error("spawn python3 ENOENT"), { code: "ENOENT" }));
   }
 
   kill(): boolean {
@@ -82,6 +94,44 @@ describe("a server the app starts", () => {
     child.exit(code);
 
     await expect(ready).rejects.toMatchObject({ reason, exitCode: code });
+  });
+
+  it("that can't be started refuses as spawn-failed instead of waiting forever", async () => {
+    const child = new FakeChild();
+    const server = new ServerProcess(() => child);
+
+    const ready = server.start();
+    child.failToSpawn();
+
+    await expect(ready).rejects.toMatchObject({ reason: "spawn-failed", exitCode: null });
+    await expect(server.whenExited()).resolves.toBeNull();
+  });
+
+  it("keeps reading what it prints after its ready line, so its output never fills up", async () => {
+    const child = new FakeChild();
+    const server = new ServerProcess(() => child);
+    const ready = server.start();
+    child.print(READY);
+    await ready;
+
+    child.stdout.write("x".repeat(256 * 1024));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(child.stdout.readableLength).toBe(0);
+  });
+
+  it("that a signal ended is stopped without writing to its closed input", async () => {
+    const child = new FakeChild();
+    const server = new ServerProcess(() => child);
+    const ready = server.start();
+    child.print(READY);
+    await ready;
+    child.die("SIGKILL");
+
+    const stopped = await server.stop(15_000);
+
+    expect(stopped).toBeNull();
+    expect(child.stdin.writableEnded).toBe(false);
   });
 
   it("stops by closing its input, then waits for it to exit", async () => {

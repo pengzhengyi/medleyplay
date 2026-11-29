@@ -987,4 +987,17 @@ def test_a_server_whose_port_another_program_holds_exits_saying_so(
         server.stderr.close()
 
     assert code == PORT_BUSY, errors
-    assert f"Port {port} is in use" in errors
+    assert f"Port {port} can't be used" in errors
+
+
+def test_a_server_on_a_data_folder_not_made_yet_starts_and_makes_it(
+    tmp_path: Path, scratch_runtime: _ScratchRuntime
+) -> None:
+    data = tmp_path / "first run" / "data"
+    port = _free_port()
+
+    with _announcing_server(scratch_runtime, data, port) as server:
+        ready = json.loads(_first_line(server, within=90) or b"{}")
+
+    assert ready.get("data_dir") == str(data)
+    assert data.is_dir()

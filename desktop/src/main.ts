@@ -131,6 +131,10 @@ function explain(error: unknown): string {
       return `Port ${String(PORT)} is in use by another program. Quit that program, then open the app again.`;
     case "failed":
       return `The medleyplay server stopped while starting.\n\n${stderrTail.trim()}`;
+    case "spawn-failed":
+      return app.isPackaged
+        ? "medleyplay's own Python couldn't be started. Install the app again."
+        : "The server couldn't be started: uv isn't on the PATH.";
   }
 }
 

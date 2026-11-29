@@ -29,9 +29,11 @@ mac:
   # app icons are inset.
   icon: build/icon.png
   # Ad-hoc signed: Apple silicon runs only signed code, and the app has no Developer ID.
-  # electron-builder signs the nested Python and FFmpeg binaries too.
+  # electron-builder signs the nested Python and FFmpeg binaries too. The hardened
+  # runtime protects nothing Gatekeeper trusts without a Developer ID, and would need
+  # entitlements for V8 and for Python's extension modules, so it waits for signing.
   identity: "-"
-  hardenedRuntime: true
+  hardenedRuntime: false
   minimumSystemVersion: "13.0"
   target:
     - target: dmg

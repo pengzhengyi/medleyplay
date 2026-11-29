@@ -418,23 +418,39 @@ def bind_listener(host: str, port: int) -> socket.socket:
     """Bind the server's TCP socket, saying plainly when another program holds the port.
 
     Uvicorn binds the same way, but exits with its startup-failure code for every reason.
-    Windows lets `SO_REUSEADDR` take a port another socket listens on, so it is set only
-    elsewhere, where it lets a restarted server reuse a port still in `TIME_WAIT`.
+    Windows lets `SO_REUSEADDR` take a port another socket listens on, so there the port
+    is held exclusively instead; elsewhere `SO_REUSEADDR` lets a restarted server reuse a
+    port still in `TIME_WAIT`.
     """
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     listener = socket.socket(family, socket.SOCK_STREAM)
     try:
-        if sys.platform != "win32":
+        if sys.platform == "win32":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((host, port))
     except OSError as error:
         listener.close()
-        if error.errno in {errno.EADDRINUSE, errno.EACCES}:
-            message = f"Port {port} is in use by another program. Choose another with --port."
+        if _is_unusable_port(error):
+            message = (
+                f"Port {port} can't be used: another program holds it, or the system "
+                "keeps it. Choose another with --port."
+            )
             raise PortBusyError(error.errno, message) from error
         raise
-    listener.set_inheritable(True)
     return listener
+
+
+# Windows reports socket errors by its own numbers: in use, and kept by the system (a
+# range Hyper-V or WSL reserved, say).
+_WINDOWS_UNUSABLE_PORT: Final = frozenset({10048, 10013})
+
+
+def _is_unusable_port(error: OSError) -> bool:
+    if getattr(error, "winerror", None) in _WINDOWS_UNUSABLE_PORT:
+        return True
+    return error.errno in {errno.EADDRINUSE, errno.EACCES}
 
 
 def announce_ready(out: TextIO, data_dir: Path, port: int) -> None:
@@ -500,9 +516,12 @@ def _run_without_console(
         private_runtime(settings.data_dir, create=True)
         stack.enter_context(capture_logs(settings.data_dir))
     # The console's lock tells a second server apart elsewhere; here the instance lock
-    # does, before the app is built, so its refusal is the one an app can recognize.
-    with hold_instance_lock(settings.data_dir):
-        pass
+    # does, before the app is built, so its refusal is the one an app can recognize. A
+    # folder not made yet holds no server. Two servers starting at once can both pass;
+    # the later one then fails as the app starts, with Uvicorn's startup-failure code.
+    if settings.data_dir.is_dir():
+        with hold_instance_lock(settings.data_dir):
+            pass
     live = stack.enter_context(bind_listener(host, port))
     app = _build_reported_app(settings, None)
     server, _ = _stoppable_server(
@@ -539,7 +558,8 @@ def _stoppable_server(
         async def startup(self, sockets: list[socket.socket] | None = None) -> None:
             await super().startup(sockets=sockets)
             if self.started and settings.announce_ready:
-                announce_ready(sys.stdout, settings.data_dir, config.port)
+                port = int(sockets[0].getsockname()[1]) if sockets else config.port
+                announce_ready(sys.stdout, settings.data_dir, port)
 
     server = AnnouncingServer(config)
 

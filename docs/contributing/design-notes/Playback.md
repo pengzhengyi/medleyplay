@@ -724,7 +724,7 @@ Use dnd-kit's existing vertical strategy and pointer and touch sensors.
 The prototype owns keyboard movement by logical entry position, as described
 below; other callers keep dnd-kit's keyboard sensor. Keep the complete shown entry
 order in `SortableContext`. Retain
-the active row and portal a noninteractive `DragOverlay` to the document body
+the active row and portal a decorative `DragOverlay` to the document body
 or the supplied modal container. Dedicated overlay styling must not create
 another scroll panel or sortable item. Keep the overlay component mounted,
 disable its drop animation, and constrain it to the first scroll ancestor.

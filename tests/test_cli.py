@@ -7,9 +7,11 @@ import json
 import re
 import runpy
 import socket
+import subprocess  # nosec B404 -- the test starts the server's own module
 import sys
 import threading
 import time
+import urllib.request
 from collections.abc import Iterator
 from importlib.metadata import version
 from io import StringIO
@@ -27,6 +29,7 @@ from medleyplay.application.devices import Visit
 from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService
 from medleyplay.domain.devices import Admission
+from medleyplay.host_os.processes import CREATION_FLAGS
 from medleyplay.lan_sharing import ShareControl
 from medleyplay.local_runtime import data_migration
 from medleyplay.server import (
@@ -236,6 +239,31 @@ def test_serve_listens_on_every_interface_at_port_8000_by_default() -> None:
     main(["serve"], serve=lambda _, host, port: started.append((host, port)))
 
     assert started == [("0.0.0.0", 8000)]  # noqa: S104 -- the default under test
+
+
+@pytest.mark.usefixtures("data_dir")
+def test_serve_passes_on_stopping_when_its_input_closes() -> None:
+    started: list[bool] = []
+
+    main(
+        ["serve", "--stop-on-stdin-close"],
+        serve=lambda settings, _, __: started.append(settings.stop_on_stdin_close),
+    )
+
+    assert started == [True]
+
+
+@pytest.mark.usefixtures("data_dir")
+def test_serve_refuses_the_console_where_the_system_has_no_unix_sockets(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("medleyplay.__main__.console_available", lambda: False)
+    started: list[Settings] = []
+
+    exit_code = main(["serve", "--console"], serve=lambda settings, _, __: started.append(settings))
+
+    assert (exit_code != 0, started) == (True, [])
+    assert "Unix sockets" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("data_dir")
@@ -683,3 +711,55 @@ def test_move_data_says_why_it_refuses_a_folder_that_holds_files(
     assert exit_code == 1
     assert "already holds files" in capsys.readouterr().err
     assert (source / "medleyplay.sqlite3").exists()
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _serves_the_player(port: int, within: float) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as reply:  # nosec B310 -- the test's own server
+                return bool(reply.status == 200)
+        except OSError:
+            time.sleep(0.5)
+    return False
+
+
+@pytest.mark.windows_only
+def test_the_server_runs_on_windows_and_stops_once_its_input_closes(tmp_path: Path) -> None:
+    port = _free_port()
+    server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
+        [
+            sys.executable,
+            "-m",
+            "medleyplay",
+            "server",
+            "run",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--stop-on-stdin-close",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=CREATION_FLAGS,
+    )
+    try:
+        answered = _serves_the_player(port, within=90)
+        assert server.stdin is not None
+        server.stdin.close()
+
+        assert (answered, server.wait(60)) == (True, 0)
+    finally:
+        if server.poll() is None:
+            server.kill()
+            server.wait()

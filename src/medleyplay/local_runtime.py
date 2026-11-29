@@ -12,11 +12,12 @@ from typing import Final
 
 from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, sync_folder
 from medleyplay.host_os.locations import canonical_folder as canonical_spelling
-from medleyplay.host_os.locations import spelling_key, user_home
+from medleyplay.host_os.locations import runtime_prefix, runtime_root, spelling_key, user_home
 from medleyplay.host_os.locks import LockBusyError, lock, unlock
+from medleyplay.host_os.privacy import owned_privately
 
 # The short path fits macOS Unix sockets, and every per-user directory is checked.
-_ROOT: Final = Path("/tmp")  # noqa: S108  # nosec B108
+_ROOT: Final = runtime_root()
 _INSTANCE_KEY: Final = re.compile(r"[0-9a-f]{24}")
 _SERVER_ID: Final = re.compile(rb"[1-9][0-9]{0,62}\n")
 
@@ -45,7 +46,7 @@ def _migration_key(data_dir: Path) -> str:
 
 
 def _directory_for(key: str) -> Path:
-    return _ROOT / f"medleyplay-{os.getuid()}-{key}"
+    return _ROOT / f"{runtime_prefix()}{key}"
 
 
 def runtime_dir(data_dir: Path) -> Path:
@@ -60,7 +61,7 @@ def private_runtime(data_dir: Path, *, create: bool = False) -> Path:
 
 def runtime_directories() -> Iterator[Path]:
     """Find this user's private runtime directories without changing any of them."""
-    prefix = f"medleyplay-{os.getuid()}-"
+    prefix = runtime_prefix()
     for path in _ROOT.glob(f"{prefix}*"):
         if not _INSTANCE_KEY.fullmatch(path.name.removeprefix(prefix)):
             continue
@@ -72,9 +73,10 @@ def runtime_directories() -> Iterator[Path]:
 
 def _private_directory(path: Path, *, create: bool) -> Path:
     if create:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not stat.S_ISDIR(info.st_mode) or not owned_privately(info):
         message = f"MedleyPlay needs a private runtime directory owned by this user: {path}."
         raise LocalControlError(message)
     return path
@@ -112,12 +114,7 @@ def _file_lock(
 
 def _check_private_file(descriptor: int, path: Path) -> None:
     info = os.fstat(descriptor)
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-        or info.st_nlink != 1
-    ):
+    if not stat.S_ISREG(info.st_mode) or not owned_privately(info) or info.st_nlink != 1:
         message = f"MedleyPlay needs a private regular file owned by this user: {path}."
         raise LocalControlError(message)
 
@@ -172,7 +169,7 @@ def console_running(data_dir: Path) -> bool:
         return False
     try:
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        if not stat.S_ISREG(info.st_mode) or not owned_privately(info):
             message = f"Will not use an unexpected console lock: {path}."
             raise LocalControlError(message)
         try:

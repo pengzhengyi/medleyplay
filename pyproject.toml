@@ -94,6 +94,8 @@ ignore = [
 "os.O_NOFOLLOW".msg = "Use medleyplay.host_os.files.OPEN_NOFOLLOW."
 "os.O_NONBLOCK".msg = "Use medleyplay.host_os.files.OPEN_NONBLOCK."
 "os.O_DIRECTORY".msg = "Use medleyplay.host_os.files.OPEN_FOLDER or sync_folder."
+"os.killpg".msg = "Use medleyplay.host_os.processes.ChildTree or end_own_tree."
+"os.getpgrp".msg = "Use medleyplay.host_os.processes.end_own_tree."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

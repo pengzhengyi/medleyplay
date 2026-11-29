@@ -39,12 +39,15 @@ from medleyplay.server import (
     former_data_dir,
     hold_instance_lock,
     open_database,
+    stop_when_input_closes,
 )
 from medleyplay.web.console_ingress import (
     BACKGROUND_ENV,
+    CONSOLE_UNAVAILABLE,
     ConsoleIngress,
     ServerListener,
     bind_console,
+    console_available,
 )
 
 if TYPE_CHECKING:
@@ -193,6 +196,9 @@ def _add_server_commands(
         safe_mode: bool = False,
         console: Annotated[bool, typer.Option(help="Enable the private local console.")] = False,
         capture_log: Annotated[bool, typer.Option("--capture-log", hidden=True)] = False,
+        stop_on_stdin_close: Annotated[
+            bool, typer.Option(help="Stop gracefully once standard input closes.")
+        ] = False,
         dry_run: DryRun = False,
     ) -> None:
         """Run the foreground server."""
@@ -203,8 +209,14 @@ def _add_server_commands(
         selected = settings(data_dir)
         if not selected.data_dir_chosen and selected.data_dir == former_data_dir(platform):
             typer.echo(f"Using {selected.data_dir}. See medleyplay migrate plan.", err=True)
+        if console and not console_available():
+            raise ConfigError(CONSOLE_UNAVAILABLE)
         selected = dataclasses.replace(
-            selected, safe_mode=safe_mode, console=console, capture_log=capture_log
+            selected,
+            safe_mode=safe_mode,
+            console=console,
+            capture_log=capture_log,
+            stop_on_stdin_close=stop_on_stdin_close,
         )
         selected, listen = _listen_settings(selected, host, share_app, platform)
         if preview(
@@ -363,6 +375,9 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
     import uvicorn  # noqa: PLC0415 -- only the server needs Uvicorn
 
     with ExitStack() as stack:
+        if not console_available():
+            _run_without_console(settings, host, port, stack)
+            return
         listener, path = stack.enter_context(bind_console(settings.data_dir))
         server_id = allocate_server_id()
         if settings.capture_log:
@@ -383,6 +398,9 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
 
         def stop() -> None:
             server.should_exit = True
+
+        if settings.stop_on_stdin_close:
+            stop_when_input_closes(sys.stdin.buffer, stop)
 
         local = ConsoleIngress(
             app,
@@ -407,6 +425,24 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
             live = stack.enter_context(config.bind_socket())
             config.http = "h11"
             server.run(sockets=[live, listener])
+
+
+def _run_without_console(
+    settings: Settings, host: str, port: int, stack: ExitStack
+) -> None:  # pragma: no cover -- runs where Unix sockets don't, which CI starts as a process
+    import uvicorn  # noqa: PLC0415 -- only the server needs Uvicorn
+
+    if settings.capture_log:
+        stack.enter_context(capture_logs(settings.data_dir))
+    config = server_config(build_app(settings), host, port, captured=settings.capture_log)
+    server = uvicorn.Server(config)
+    if settings.stop_on_stdin_close:
+
+        def stop() -> None:
+            server.should_exit = True
+
+        stop_when_input_closes(sys.stdin.buffer, stop)
+    server.run()
 
 
 def _listen_settings(

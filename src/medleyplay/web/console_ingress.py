@@ -65,6 +65,17 @@ def _check_socket(path: Path) -> None:
         raise LocalControlError(message)
 
 
+CONSOLE_UNAVAILABLE: Final = (
+    "The private console needs Unix sockets, which this system lacks. "
+    "Start and stop the server from the app that launched it."
+)
+
+
+def console_available() -> bool:
+    """Return whether this system has the Unix sockets the private console listens on."""
+    return hasattr(socket, "AF_UNIX")
+
+
 @contextmanager
 def bind_console(data_dir: Path) -> Iterator[tuple[socket.socket, Path]]:
     """Bind the owner-private socket without replacing an active listener."""

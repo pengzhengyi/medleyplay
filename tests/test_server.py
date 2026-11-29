@@ -3,8 +3,10 @@
 # cspell:ignore getinfo listnetworkserviceorder networksetup utun
 
 import inspect
+import os
 import socket
 import sqlite3
+import threading
 import time
 from collections.abc import Sequence
 from contextlib import closing
@@ -28,6 +30,7 @@ from medleyplay.server import (
     former_data_dir,
     local_host_names,
     open_database,
+    stop_when_input_closes,
 )
 from tests.support.ai import KEY
 from tests.support.api import HOST_PEER, set_up_as_alice, sign_in
@@ -58,6 +61,12 @@ def test_on_macos_the_former_data_folder_is_in_application_support() -> None:
 def test_a_data_folder_is_chosen_only_when_medleyplay_data_dir_names_one(tmp_path: Path) -> None:
     assert Settings.from_environment({"MEDLEYPLAY_DATA_DIR": str(tmp_path)}).data_dir_chosen
     assert not Settings.from_environment({}, platform="darwin").data_dir_chosen
+
+
+def test_on_windows_the_data_folder_defaults_to_local_application_data() -> None:
+    folder = default_data_dir({"LOCALAPPDATA": "C:/Users/alice/AppData/Local"}, platform="win32")
+
+    assert folder == Path("C:/Users/alice/AppData/Local/medleyplay")
 
 
 def test_elsewhere_the_data_folder_follows_xdg_data_home() -> None:
@@ -308,3 +317,17 @@ def test_a_second_server_on_the_same_data_folder_is_refused(tmp_path: Path) -> N
 
     with TestClient(first), pytest.raises(AlreadyRunningError), TestClient(second):
         pass
+
+
+def test_the_server_is_told_to_stop_once_its_input_closes() -> None:
+    read, write = os.pipe()
+    stopped = threading.Event()
+    with os.fdopen(read, "rb") as stream:
+        watcher = stop_when_input_closes(stream, stopped.set)
+        os.write(write, b"still here\n")
+        running = not stopped.wait(0.2)
+
+        os.close(write)
+        watcher.join(10)
+
+    assert (running, stopped.is_set()) == (True, True)

@@ -26,6 +26,10 @@ class LocalControlError(Exception):
     """Report a refused local operation without a traceback."""
 
 
+class DataFolderInUseError(LocalControlError):
+    """Another server or operation holds the data folder's lock."""
+
+
 def instance_key(data_dir: Path) -> str:
     """Return a short identifier for the canonical data directory."""
     return _key(canonical_folder(data_dir))
@@ -106,7 +110,7 @@ def _file_lock(
             message = (
                 f"Another operation is using {busy_target}. Stop it first or wait for it to finish."
             )
-            raise LocalControlError(message) from error
+            raise DataFolderInUseError(message) from error
         yield
     finally:
         os.close(descriptor)

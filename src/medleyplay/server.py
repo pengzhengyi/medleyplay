@@ -119,6 +119,8 @@ class Settings:
     capture_log: bool = False
     stop_on_stdin_close: bool = False
     """Whether the server stops gracefully once its standard input closes, as a parent app wants."""
+    announce_ready: bool = False
+    """Whether the server prints one JSON line once it listens, for the app that started it."""
 
     @classmethod
     def from_environment(

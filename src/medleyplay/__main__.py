@@ -1,14 +1,17 @@
 """Canonical entry point for the interactive and scriptable MedleyPlay console."""
 
 import dataclasses
+import errno
 import getpass
+import json
 import logging
 import os
+import socket
 import sys
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Final, Literal, TextIO, override
 
 import typer
 from typer.core import TyperGroup
@@ -26,7 +29,9 @@ from medleyplay.console_names import InstanceName, select_folder
 from medleyplay.console_preview import DryRun, preview
 from medleyplay.domain.devices import Admission
 from medleyplay.domain.errors import MedleyplayError
+from medleyplay.exit_codes import FOLDER_IN_USE, PORT_BUSY
 from medleyplay.local_runtime import (
+    DataFolderInUseError,
     LocalControlError,
     allocate_server_id,
     data_access,
@@ -166,7 +171,13 @@ def _invoke(app: typer.Typer, argv: Sequence[str] | None) -> int:
         app(args=None if argv is None else list(argv), prog_name="medleyplay")
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else 1
-    except (AlreadyRunningError, ConfigError, LocalControlError) as error:
+    except (AlreadyRunningError, DataFolderInUseError) as error:
+        typer.echo(safe_text(str(error)), err=True)
+        return FOLDER_IN_USE
+    except PortBusyError as error:
+        typer.echo(safe_text(str(error)), err=True)
+        return PORT_BUSY
+    except (ConfigError, LocalControlError) as error:
         typer.echo("\n".join(safe_text(line) for line in str(error).split("\n")), err=True)
         return 1
     except OSError as error:
@@ -214,6 +225,15 @@ def _add_server_commands(
                 )
             ),
         ] = False,
+        announce_ready: Annotated[
+            bool,
+            typer.Option(
+                help=(
+                    "Print one JSON line once the server listens, with its port, process "
+                    "ID, data folder, and version, for the app that started it."
+                )
+            ),
+        ] = False,
         dry_run: DryRun = False,
     ) -> None:
         """Run the foreground server."""
@@ -234,6 +254,7 @@ def _add_server_commands(
             console=console,
             capture_log=capture_log,
             stop_on_stdin_close=stop_on_stdin_close,
+            announce_ready=announce_ready,
         )
         selected, listen = _listen_settings(selected, host, share_app, platform)
         if preview(
@@ -389,12 +410,72 @@ def server_config(
     )
 
 
+class PortBusyError(OSError):
+    """Another program holds the port the server was asked to listen on."""
+
+
+def bind_listener(host: str, port: int) -> socket.socket:
+    """Bind the server's TCP socket, saying plainly when another program holds the port.
+
+    Uvicorn binds the same way, but exits with its startup-failure code for every reason.
+    Windows lets `SO_REUSEADDR` take a port another socket listens on, so there the port
+    is held exclusively instead; elsewhere `SO_REUSEADDR` lets a restarted server reuse a
+    port still in `TIME_WAIT`.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    listener = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        if sys.platform == "win32":
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((host, port))
+    except OSError as error:
+        listener.close()
+        if _is_unusable_port(error):
+            message = (
+                f"Port {port} can't be used: another program holds it, or the system "
+                "keeps it. Choose another with --port."
+            )
+            raise PortBusyError(error.errno, message) from error
+        raise
+    return listener
+
+
+# Windows reports socket errors by its own numbers: in use, and kept by the system (a
+# range Hyper-V or WSL reserved, say).
+_WINDOWS_UNUSABLE_PORT: Final = frozenset({10048, 10013})
+
+
+def _is_unusable_port(error: OSError) -> bool:
+    if getattr(error, "winerror", None) in _WINDOWS_UNUSABLE_PORT:
+        return True
+    return error.errno in {errno.EADDRINUSE, errno.EACCES}
+
+
+def announce_ready(out: TextIO, data_dir: Path, port: int) -> None:
+    """Write the one line an app that started the server waits for."""
+    line = {
+        "ready": True,
+        "port": port,
+        "pid": os.getpid(),
+        "data_dir": str(data_dir),
+        "version": __version__,
+    }
+    out.write(json.dumps(line) + "\n")
+    out.flush()
+
+
 def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no cover
     with ExitStack() as stack:
         if not console_available():
             _run_without_console(settings, host, port, stack)
             return
         listener, path = stack.enter_context(bind_console(settings.data_dir))
+        # Bound before anything starts, so a port another program holds is refused cleanly.
+        live = (
+            stack.enter_context(bind_listener(host, port)) if settings.share_app is None else None
+        )
         server_id = allocate_server_id()
         if settings.capture_log:
             stack.enter_context(capture_logs(settings.data_dir))
@@ -423,8 +504,7 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
             from medleyplay.lan_sharing import run_managed  # noqa: PLC0415 -- macOS sharing only
 
             run_managed(server, local, control, port, console=listener)
-        else:
-            live = stack.enter_context(config.bind_socket())
+        elif live is not None:
             server.run(sockets=[live, listener])
 
 
@@ -435,11 +515,19 @@ def _run_without_console(
         # Without the console nothing else makes the runtime folder the log goes in.
         private_runtime(settings.data_dir, create=True)
         stack.enter_context(capture_logs(settings.data_dir))
+    # The console's lock tells a second server apart elsewhere; here the instance lock
+    # does, before the app is built, so its refusal is the one an app can recognize. A
+    # folder not made yet holds no server. Two servers starting at once can both pass;
+    # the later one then fails as the app starts, with Uvicorn's startup-failure code.
+    if settings.data_dir.is_dir():
+        with hold_instance_lock(settings.data_dir):
+            pass
+    live = stack.enter_context(bind_listener(host, port))
     app = _build_reported_app(settings, None)
     server, _ = _stoppable_server(
         settings, server_config(app, host, port, captured=settings.capture_log)
     )
-    server.run()
+    server.run(sockets=[live])
 
 
 def _build_reported_app(
@@ -463,13 +551,26 @@ def _stoppable_server(
     """Make the server, and stop it once its standard input ends if asked to."""
     import uvicorn  # noqa: PLC0415 -- only the server needs Uvicorn
 
-    server = uvicorn.Server(config)
+    class AnnouncingServer(uvicorn.Server):
+        """Uvicorn's server, which says it is ready once it listens if asked to."""
+
+        @override
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets=sockets)
+            if self.started and settings.announce_ready:
+                port = int(sockets[0].getsockname()[1]) if sockets else config.port
+                announce_ready(sys.stdout, settings.data_dir, port)
+
+    server = AnnouncingServer(config)
 
     def stop() -> None:
         server.should_exit = True
 
     if settings.stop_on_stdin_close and sys.stdin is not None:
-        stop_when_input_closes(sys.stdin.buffer, stop)
+        # Read unbuffered: a thread blocked in a buffered read holds its lock, and an
+        # interpreter exiting under it aborts instead of returning its exit code.
+        raw = os.fdopen(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
+        stop_when_input_closes(raw, stop)
     return server, stop
 
 

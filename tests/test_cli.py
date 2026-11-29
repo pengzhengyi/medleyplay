@@ -3,6 +3,7 @@
 # cspell:ignore delenv
 
 import asyncio
+import contextlib
 import json
 import re
 import runpy
@@ -31,6 +32,7 @@ from medleyplay.application.devices import Visit
 from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService
 from medleyplay.domain.devices import Admission
+from medleyplay.exit_codes import FOLDER_IN_USE, PORT_BUSY
 from medleyplay.host_os.processes import CREATION_FLAGS
 from medleyplay.lan_sharing import ShareControl
 from medleyplay.local_runtime import data_migration
@@ -687,7 +689,7 @@ def test_reset_password_does_not_open_a_database_during_migration(
             ["reset-password", "alice", "--data-dir", str(destination)], read_password=no_prompt
         )
 
-    assert code == 1
+    assert code == FOLDER_IN_USE
     assert "Another operation" in capsys.readouterr().err
     assert not destination.exists()
 
@@ -829,3 +831,178 @@ def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None
             server.kill()
             server.wait()
         shutil.rmtree(runtime, ignore_errors=True)
+
+
+# On Windows a virtual environment's python.exe is a launcher that runs the real
+# interpreter as its child, so the server's own process ID differs from the one started.
+_BEHIND_A_LAUNCHER: Final = sys.platform == "win32" and sys.prefix != sys.base_prefix
+
+
+class _ScratchRuntime:
+    """Runtime folders for real servers a test starts, apart from the account's own."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="medleyplay-test-", dir=_SHORT_TEMP))
+        self.state = tmp_path / "state"
+
+    def command(self, data: Path, port: int, *options: str) -> list[str]:
+        """`python -c … server run` on `data` and loopback `port`, in safe mode."""
+        return [
+            sys.executable,
+            "-c",
+            _SCRATCH_SERVER,
+            str(self.folder),
+            str(self.state),
+            "server",
+            "run",
+            "--data-dir",
+            str(data),
+            "--safe-mode",
+            "--capture-log",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            *options,
+        ]
+
+
+@pytest.fixture
+def scratch_runtime(tmp_path: Path) -> Iterator[_ScratchRuntime]:
+    runtime = _ScratchRuntime(tmp_path)
+    yield runtime
+    shutil.rmtree(runtime.folder, ignore_errors=True)
+
+
+def _offline_data_folder(folder: Path) -> Path:
+    """A data folder whose Mode check asks a closed local port, so the server stays offline."""
+    folder.mkdir()
+    (folder / "medleyplay.toml").write_text(
+        """
+        [[mode.checks]]
+        url = "http://127.0.0.1:1/medleyplay-test"
+        status = 204
+        """,
+        encoding="utf-8",
+    )
+    return folder
+
+
+def _first_line(server: "subprocess.Popen[bytes]", within: float) -> bytes:
+    """Read the server's first line of output, or nothing if none comes in time."""
+    out = server.stdout
+    assert out is not None
+    lines: list[bytes] = []
+    reader = threading.Thread(target=lambda: lines.append(out.readline()), daemon=True)
+    reader.start()
+    reader.join(within)
+    return lines[0] if lines else b""
+
+
+@contextlib.contextmanager
+def _announcing_server(
+    runtime: _ScratchRuntime, data: Path, port: int
+) -> Iterator["subprocess.Popen[bytes]"]:
+    """A real server started as the desktop app starts it, stopped when the block ends."""
+    server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
+        runtime.command(data, port, "--stop-on-stdin-close", "--announce-ready"),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=CREATION_FLAGS,
+    )
+    try:
+        yield server
+    finally:
+        if server.stdin is not None:
+            server.stdin.close()
+        try:
+            server.wait(60)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+        if server.stdout is not None:
+            server.stdout.close()
+
+
+def test_a_server_started_by_an_app_says_once_it_is_ready(
+    tmp_path: Path, scratch_runtime: _ScratchRuntime
+) -> None:
+    data = _offline_data_folder(tmp_path / "data")
+    port = _free_port()
+
+    with _announcing_server(scratch_runtime, data, port) as server:
+        ready = json.loads(_first_line(server, within=90))
+        answers = _serves_the_player(port, within=5)
+
+    assert ready == {
+        "ready": True,
+        "port": port,
+        "pid": ready["pid"] if _BEHIND_A_LAUNCHER else server.pid,
+        "data_dir": str(data),
+        "version": version("medleyplay"),
+    }
+    assert answers
+
+
+def test_a_second_server_on_a_data_folder_in_use_exits_saying_so(
+    tmp_path: Path, scratch_runtime: _ScratchRuntime
+) -> None:
+    data = _offline_data_folder(tmp_path / "data")
+
+    with _announcing_server(scratch_runtime, data, _free_port()) as first:
+        assert json.loads(_first_line(first, within=90))["ready"]
+        second = subprocess.run(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
+            scratch_runtime.command(data, _free_port()),
+            capture_output=True,
+            timeout=90,
+            check=False,
+            creationflags=CREATION_FLAGS,
+        )
+
+    assert second.returncode == FOLDER_IN_USE, second.stderr.decode(errors="replace")
+    assert str(data) in second.stderr.decode(errors="replace")
+
+
+def test_a_server_whose_port_another_program_holds_exits_saying_so(
+    tmp_path: Path, scratch_runtime: _ScratchRuntime
+) -> None:
+    data = _offline_data_folder(tmp_path / "data")
+
+    with socket.create_server(("127.0.0.1", 0)) as other_program:
+        port = int(other_program.getsockname()[1])
+        # Started as the app starts it: its input stays open while it runs.
+        server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
+            scratch_runtime.command(data, port, "--stop-on-stdin-close"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            creationflags=CREATION_FLAGS,
+        )
+        try:
+            code = server.wait(90)
+        finally:
+            assert server.stdin is not None
+            server.stdin.close()
+            if server.poll() is None:
+                server.kill()
+                server.wait()
+        assert server.stderr is not None
+        errors = server.stderr.read().decode(errors="replace")
+        server.stderr.close()
+
+    assert code == PORT_BUSY, errors
+    assert f"Port {port} can't be used" in errors
+
+
+def test_a_server_on_a_data_folder_not_made_yet_starts_and_makes_it(
+    tmp_path: Path, scratch_runtime: _ScratchRuntime
+) -> None:
+    data = tmp_path / "first run" / "data"
+    port = _free_port()
+
+    with _announcing_server(scratch_runtime, data, port) as server:
+        ready = json.loads(_first_line(server, within=90) or b"{}")
+
+    assert ready.get("data_dir") == str(data)
+    assert data.is_dir()

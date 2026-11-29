@@ -1,0 +1,43 @@
+# How electron-builder 26 packs the desktop app. See docs/contributing/design-notes/Desktop host.md.
+appId: org.medleyplay.desktop
+productName: medleyplay
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*.js
+  - "!dist/**/*.test.js"
+  - package.json
+# Outside the ASAR archive, where the server and FFmpeg run from:
+# scripts/python.sh and scripts/ffmpeg.sh fill these folders.
+extraResources:
+  - from: resources/python
+    to: python
+  - from: resources/ffmpeg
+    to: ffmpeg
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableCookieEncryption: true
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+mac:
+  category: public.app-category.music
+  # build/icon.png: web/public/icon.svg drawn 824 px wide on a 1024 px canvas, as macOS
+  # app icons are inset.
+  icon: build/icon.png
+  # Ad-hoc signed: Apple silicon runs only signed code, and the app has no Developer ID.
+  # electron-builder signs the nested Python and FFmpeg binaries too. The hardened
+  # runtime protects nothing Gatekeeper trusts without a Developer ID, and would need
+  # entitlements for V8 and for Python's extension modules, so it waits for signing.
+  identity: "-"
+  hardenedRuntime: false
+  minimumSystemVersion: "13.0"
+  target:
+    - target: dmg
+    - target: zip
+dmg:
+  artifactName: medleyplay-${version}-${arch}.dmg
+publish: null

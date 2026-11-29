@@ -84,18 +84,18 @@ again brings the player window forward.
   (`--capture-log`), not through pipes the app must drain.
 - **The lock decides, not a check first.** The app always spawns; the data
   folder's instance lock refuses a second server, which then exits with its own
-  code, *already running*. The app then finds that server with
+  code, *folder in use* (10). The app then finds that server with
   `server list --json` and *attaches*: it shows and opens that server, says
   which version it is and warns when it differs from the app's, and never stops
   it.
 - **The port is fixed,** 8000 unless chosen in the menu. A port taken by another
-  program makes the server exit with its own code, *port busy*, and the menu
+  program makes the server exit with its own code, *port busy* (11), and the menu
   says so and offers *Choose another port*. The app never moves to another port
   by itself: the port is part of the address other devices and installed
   players keep.
 - **A crash restarts the server** after 2, 5, then 30 seconds; a fourth crash
   within ten minutes leaves it *failed* until *Restart*. Only an unexpected exit
-  is a crash: *already running*, *port busy*, and a refused configuration are
+  is a crash: *folder in use*, *port busy*, and a refused configuration are
   told, not retried.
 - **Quitting waits.** *Quit* and a restart close the server's input and wait up
   to 15 seconds for it to exit, so its Jobs end cleanly and its lock is free.
@@ -223,13 +223,14 @@ electron-builder's `extraResources`:
 
 - **Unit tests (Vitest)** for the supervisor's states, restarts, and exit codes,
   attaching, and the update check, with a fake child process and a fake clock.
-- **Server tests (pytest)** for `--announce-ready` and the *already running* and
-  *port busy* exit codes.
-- **A smoke test in CI** on the packed app: start it with `--smoke`, which runs
-  the bundled server on a scratch data folder, waits for the ready line, has the
-  server probe a fixture with the bundled `ffprobe` and draw a thumbnail with
-  `ffmpeg`, then quits; the server must be gone afterwards. A second run kills
-  the app outright and checks that the server stops too.
+- **Server tests (pytest)** for `--announce-ready` and the *folder in use* and
+  *port busy* exit codes, each on a real server started as the app starts it.
+- **A smoke test in CI** on the packed app: `--smoke` runs the bundled server
+  on a scratch data folder and a free port, waits for its ready line, checks
+  that the page answers and that the bundled `ffmpeg` and `ffprobe` run, and
+  quits; CI then checks that the app's signature still holds. Step 2 adds a
+  fixture the server probes and draws a thumbnail from, and a run that kills the
+  app outright and checks that the server stops too.
 - **By hand before each release:** a first launch from a quarantined DMG, start
   at login, *Share on network* with a phone, and the player window's media keys.
 

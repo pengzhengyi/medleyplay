@@ -2,3 +2,5 @@ node_modules/
 dist/
 release/
 resources/
+# electron-builder reads the app icon from build/, which the root .gitignore ignores.
+!build/

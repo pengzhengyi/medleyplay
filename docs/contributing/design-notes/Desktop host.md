@@ -1,0 +1,259 @@
+# Desktop host
+
+> [!IMPORTANT]
+> **Status: approved, in progress.** A desktop app for the computer that runs
+> the server: it starts and watches the server, opens the player in a window of
+> its own or in the browser, shares the server on the network when asked,
+> starts at login, and tells when an update is out. It ships for macOS on Apple
+> silicon first; Windows and Linux follow. Other devices keep playing in their
+> browser, or in the player installed from it (see
+> [Web client](<Web client.md#installing-the-player>)).
+
+## Contents
+
+- [Goal and scope](#goal-and-scope)
+- [Shape](#shape)
+- [Starting and watching the server](#starting-and-watching-the-server)
+- [Sharing on the network](#sharing-on-the-network)
+- [The tray menu and the player window](#the-tray-menu-and-the-player-window)
+- [What the app carries](#what-the-app-carries)
+- [Running unsigned on macOS](#running-unsigned-on-macos)
+- [Updates and releases](#updates-and-releases)
+- [Security](#security)
+- [Testing](#testing)
+- [Delivery](#delivery)
+- [Later: Windows and Linux](#later-windows-and-linux)
+
+## Goal and scope
+
+Today the server runs from a terminal or as a macOS service, which suits a
+developer. The desktop host is the same server behind an app anyone can
+install: a menu-bar icon that says whether medleyplay is running and where other
+devices find it, and the player one click away.
+
+| In scope | Out of scope |
+| --- | --- |
+| macOS on Apple silicon, unsigned | Windows and Linux packages, for now |
+| Starting, stopping, restarting, and watching the server | Signing, notarization, and installing updates by itself |
+| A menu-bar menu, the player window, start at login | A player app for other devices |
+| Python, the server, and an LGPL FFmpeg inside the app | Changes to the web client |
+| Saying when an update is out, and where to get it | An app store |
+
+## Shape
+
+The app lives in `desktop/`, a package of its own beside `web/`, written in
+TypeScript. Electron's main process does the work; the only page of its own is
+a small offline page.
+
+```mermaid
+flowchart LR
+  subgraph App["medleyplay app (Electron main)"]
+    Tray[Menu-bar menu]
+    Supervisor[Server supervisor]
+    Updates[Update check]
+  end
+  Supervisor -- "spawn; stdin pipe" --> Server["python -m medleyplay server run\n--stop-on-stdin-close --announce-ready"]
+  Server -- "one JSON ready line" --> Supervisor
+  Tray --> Player["Player window\nhttp://127.0.0.1:port/"]
+  Tray --> Browser[Default browser]
+  Updates -- "latest-mac.yml" --> Releases[(GitHub Releases)]
+```
+
+| Part | Responsibility |
+| --- | --- |
+| `Supervisor` | Starts the server as a child, knows its state (*starting*, *running*, *attached*, *stopped*, *failed*), restarts it after a crash, stops it on quit |
+| `Tray` | The menu-bar icon and menu |
+| `PlayerWindow` | One window showing the server's page, or the offline page while the server is down |
+| `UpdateCheck` | Finds a newer release and offers it |
+
+Electron's `requestSingleInstanceLock` keeps one copy of the app; opening it
+again brings the player window forward.
+
+## Starting and watching the server
+
+- **The app starts the server as its child** with
+  `python -m medleyplay server run --port <port> --stop-on-stdin-close
+  --announce-ready`, adding `--data-dir` only when the person chose a folder,
+  and keeps the child's standard input open. When the app quits or crashes, the
+  pipe closes and the server stops on its own.
+- **Ready is the server's own word.** With `--announce-ready`, once it listens,
+  the server prints one JSON line to standard output:
+  `{"ready": true, "port": 8000, "pid": 4242, "data_dir": "…", "version": "…"}`.
+  Only that line means ready, so a different program answering on the port is
+  never taken for medleyplay. The server's log goes to its captured log file
+  (`--capture-log`), not through pipes the app must drain.
+- **The lock decides, not a check first.** The app always spawns; the data
+  folder's instance lock refuses a second server, which then exits with its own
+  code, *already running*. The app then finds that server with
+  `server list --json` and *attaches*: it shows and opens that server, says
+  which version it is and warns when it differs from the app's, and never stops
+  it.
+- **The port is fixed,** 8000 unless chosen in the menu. A port taken by another
+  program makes the server exit with its own code, *port busy*, and the menu
+  says so and offers *Choose another port*. The app never moves to another port
+  by itself: the port is part of the address other devices and installed
+  players keep.
+- **A crash restarts the server** after 2, 5, then 30 seconds; a fourth crash
+  within ten minutes leaves it *failed* until *Restart*. Only an unexpected exit
+  is a crash: *already running*, *port busy*, and a refused configuration are
+  told, not retried.
+- **Quitting waits.** *Quit* and a restart close the server's input and wait up
+  to 15 seconds for it to exit, so its Jobs end cleanly and its lock is free.
+- **After sleep** (`powerMonitor`'s `resume`), the app reads the server's
+  addresses again; timers use a monotonic clock.
+- **The data folder** is the server's own default unless chosen, and the
+  effective folder comes from the ready line. `npm start` during development
+  passes a scratch folder, so a developer's run never touches real data.
+- **FFmpeg on the path:** the child's `PATH` starts with the app's FFmpeg
+  folder, where the server already looks for `ffmpeg` and `ffprobe`.
+
+## Sharing on the network
+
+The app's server listens on this computer only (`--host 127.0.0.1`) until
+**Share on network** is switched on in the menu. Switching it on restarts the
+server listening on every interface, and macOS then asks whether to let the
+app's Python accept connections. The menu shows the address other devices use,
+with *Copy*. Switching it off restarts the server on loopback.
+
+An unsigned app's signature changes with each update, so macOS asks again after
+an update. When devices can't connect while sharing is on, the menu's
+*Can't connect?* opens a page of the project's help that explains the firewall
+setting.
+
+## The tray menu and the player window
+
+The menu holds everything the app itself does; the player window holds the web
+client.
+
+| Menu item | What it does |
+| --- | --- |
+| *medleyplay is running* (or *starting*, *stopped*, *attached to v…*, *failed*) | State, not clickable |
+| *Open player* | Opens or brings forward the player window |
+| *Open in browser* | Opens `http://127.0.0.1:<port>/` in the default browser |
+| *Share on network* (switch) and the address with *Copy* | See [Sharing on the network](#sharing-on-the-network) |
+| *Show data folder*, *Open log* | Finder and Console |
+| *Restart server* | Restarts a server the app started |
+| *Start at login* (switch) | Electron's login item; shows when macOS needs approval |
+| *Check for updates* | See [Updates and releases](#updates-and-releases) |
+| *Quit medleyplay* | Stops the server and quits |
+
+- **Closing the player window leaves medleyplay running** in the menu bar; the
+  app has no Dock icon while no window is open.
+- **The player window** loads `http://127.0.0.1:<port>/` in a persistent session
+  of its own, so it stays signed in. Media keys and Now Playing work through the
+  page's Media Session, as in Chrome. While the server is down the window shows
+  the bundled offline page, which says why and offers *Restart server*.
+- **Open in browser** is there for people who prefer their browser; both can
+  play, as two devices do.
+- **Start at login** uses `app.setLoginItemSettings`. An unsigned app may need
+  the person's approval in System Settings, so the menu shows the login item's
+  `status` and opens that pane when it reads *requires approval*. A start at
+  login is recognized with `wasOpenedAtLogin` and opens no window.
+
+## What the app carries
+
+Everything the server needs ships inside the app, outside its ASAR archive, as
+electron-builder's `extraResources`:
+
+| Folder | What | From |
+| --- | --- | --- |
+| `python/` | CPython 3.13 with medleyplay's wheel and its locked dependencies installed into it, bytecode compiled | python-build-standalone, as `uv python install` fetches it |
+| `ffmpeg/` | `ffmpeg` and `ffprobe` | A minimal LGPL FFmpeg built in CI, at a pinned release checked against its SHA-256 |
+
+- **The wheel and its dependencies** are the ones the preview installs:
+  `uv build --wheel`, installed with the constraints `uv export --locked`
+  writes. The console scripts uv writes are removed; the app runs
+  `python -m medleyplay`.
+- **FFmpeg is built for what medleyplay does:** decoding and probing the audio
+  formats a Library holds, FFmpeg's own AAC encoder, and the image scaling the
+  cover thumbnails use, with `--disable-gpl --disable-nonfree`. Its license and
+  a link to the exact source it was built from ship in the app.
+- **Size,** measured in CI and recorded on each release: roughly 200 MB to
+  download and 450 MB installed, most of it Electron and Python.
+
+## Running unsigned on macOS
+
+- **Ad-hoc signed throughout.** Apple silicon runs only signed code, so the
+  build signs every Mach-O file in the app, `extraResources` included, with the
+  ad-hoc identity (`-`), and CI checks the result with
+  `codesign --verify --deep --strict`.
+- **Nothing writes into the app.** Bytecode is compiled at build time and the
+  server runs with `PYTHONDONTWRITEBYTECODE=1`, so the bundle's seal holds.
+  Anything a dependency downloads on first use must land in the data folder or
+  a cache folder, which the packaging spike checks.
+- **The first launch needs the person:** macOS refuses an app from an unknown
+  developer, and the person allows it under System Settings › Privacy &
+  Security › *Open Anyway*. The release notes show the steps.
+- **The Keychain asks again.** Secrets the server keeps in the Keychain belong
+  to the program that saved them; the app's Python asks for access the first
+  time, and again after an update, since its signature changes.
+
+## Updates and releases
+
+- **A release is a tag** `desktop-v<version>`: a workflow on a macOS runner
+  builds the web client, the wheel, Python and FFmpeg, packs a DMG and a ZIP
+  with electron-builder 26, and attaches them and `latest-mac.yml` to a draft
+  release, which a person publishes.
+- **The app checks** with electron-updater, at start and every six hours, with
+  `autoDownload` off: macOS installs updates only for signed apps. When a newer
+  release is out, the menu shows *Update to v…*, which opens its release page.
+- **Trust rests on HTTPS and GitHub Releases.** The feed names each package's
+  SHA-512; signed feeds wait for a stable electron-builder that has them.
+- **A server update is an app update.** The server and the app ship together.
+
+## Security
+
+- **The player window is the host.** The server treats loopback as the host,
+  with the host's powers, so the window must never show anything but the
+  server's own pages:
+  - `contextIsolation` and `sandbox` on, `nodeIntegration` off, no preload;
+  - `will-navigate` and `will-redirect` outside `http://127.0.0.1:<port>` are
+    stopped, and `setWindowOpenHandler` sends only `http:` and `https:` links to
+    the default browser;
+  - `setPermissionRequestHandler` refuses every permission playback doesn't
+    need.
+- **Electron's fuses** turn off `RunAsNode`, `NODE_OPTIONS`, and the inspect
+  arguments.
+- **The offline page** is a local file with a strict Content Security Policy;
+  its one button reaches the main process through a navigation the main process
+  intercepts, so it needs no preload.
+- **No secret reaches the app.** It holds no account or key.
+
+## Testing
+
+- **Unit tests (Vitest)** for the supervisor's states, restarts, and exit codes,
+  attaching, and the update check, with a fake child process and a fake clock.
+- **Server tests (pytest)** for `--announce-ready` and the *already running* and
+  *port busy* exit codes.
+- **A smoke test in CI** on the packed app: start it with `--smoke`, which runs
+  the bundled server on a scratch data folder, waits for the ready line, has the
+  server probe a fixture with the bundled `ffprobe` and draw a thumbnail with
+  `ffmpeg`, then quits; the server must be gone afterwards. A second run kills
+  the app outright and checks that the server stops too.
+- **By hand before each release:** a first launch from a quarantined DMG, start
+  at login, *Share on network* with a phone, and the player window's media keys.
+
+## Delivery
+
+Each step is one pull request:
+
+1. **Packaging spike:** the server hooks (`--announce-ready`, the two exit
+   codes), `desktop/` with a minimal main process that starts the bundled
+   server and opens the player window, Python and FFmpeg bundled, ad-hoc
+   signing, and the CI smoke test. This is where the unknowns are.
+2. **The app around the server:** the supervisor's restarts and attaching, the
+   menu, single instance, start at login, *Share on network*, and the offline
+   page.
+3. **Updates and releases:** the update check and the release workflow.
+
+## Later: Windows and Linux
+
+The same app, with what each system needs:
+
+- **Windows:** an NSIS installer whose updates electron-updater installs;
+  BtbN's LGPL FFmpeg pinned to a month-end build; a firewall rule or in-app help
+  when the network profile blocks devices; SmartScreen's *Run anyway* on first
+  install.
+- **Linux:** an AppImage, which needs `libfuse2` on recent Ubuntu and runs into
+  AppArmor's limits on user namespaces; the autostart entry is rewritten from
+  `APPIMAGE` on each start.

@@ -126,15 +126,22 @@ jobs:
       - name: Import every module, and test what differs between systems
         run: uv run pytest tests/test_architecture.py tests/host_os
 
-      # A report, not a gate: its counts go to the run's summary page.
+      # A report, not a gate: a test that still hangs on Windows ends the step at its
+      # time limit, and the next step writes what ran to the run's summary page.
       - name: Run the whole suite (not yet required on Windows)
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: bash
+        run: uv run pytest -p no:cacheprovider -q -o faulthandler_timeout=120 > whole-suite.log 2>&1
+
+      - name: Summarize the whole suite
+        if: always()
         shell: bash
         run: |
-          uv run pytest -p no:cacheprovider -q > whole-suite.log 2>&1 || true
           {
             echo "### The whole suite on Windows"
             echo '```'
-            tail -n 3 whole-suite.log
+            tail -n 5 whole-suite.log 2>/dev/null || echo "No output."
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

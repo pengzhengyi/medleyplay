@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from medleyplay import __version__
 from medleyplay.console_settings import CONFIG_PATH
+from medleyplay.host_os.privacy import PRIVATE_SOCKETS
 from medleyplay.local_runtime import (
     LocalControlError,
     canonical_folder,
@@ -66,14 +67,14 @@ def _check_socket(path: Path) -> None:
 
 
 CONSOLE_UNAVAILABLE: Final = (
-    "The private console needs Unix sockets, which this system lacks. "
+    "The private console is unavailable on this system. "
     "Start and stop the server from the app that launched it."
 )
 
 
 def console_available() -> bool:
-    """Return whether this system has the Unix sockets the private console listens on."""
-    return hasattr(socket, "AF_UNIX")
+    """Return whether the private console's socket can be kept to this account here."""
+    return PRIVATE_SOCKETS
 
 
 @contextmanager

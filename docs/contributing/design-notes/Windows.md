@@ -36,7 +36,8 @@ console command says the console is unavailable on this system.
 - [x] `medleyplay server run` starts, serves the player over HTTP, and refuses a
       second server on the same data folder.
 - [x] A parent process stops the server gracefully by closing its standard input.
-- [x] The data folder defaults to `%LOCALAPPDATA%\medleyplay`.
+- [x] The data folder defaults to `%LOCALAPPDATA%\medleyplay\data`, beside the
+      runtime folder `%LOCALAPPDATA%\medleyplay\run`.
 - [ ] A data folder created elsewhere is readable by its owner alone.
 - [ ] Secrets, including linked-account logins longer than one credential holds,
       are kept in the Windows Credential Manager.
@@ -69,7 +70,7 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
 | `limits` | `file_size_limit(max_bytes)` raising `FileTooLargeError`; `ENFORCES_FILE_SIZE` | `RLIMIT_FSIZE`, with `SIGXFSZ` ignored | no limit; the caller checks the size |
 | `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `runtime_root()`, `runtime_prefix()` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; `/tmp` and `medleyplay-<uid>-` | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay\run` and `medleyplay-` |
-| `privacy` | `owned_privately(stat)`; `make_private_folder(path)` | owner and mode checks; mode `0700` | true, as the profile is private; a protected owner-only access list set with `icacls` |
+| `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; a protected owner-only access list set with `icacls`; false |
 
 Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread` and the
 `os.O_NOFOLLOW` family outside `host_os`, so a caller can't bypass it. Each later
@@ -84,7 +85,8 @@ step bans what it moves, such as `os.killpg`.
 2. **A graceful stop through standard input.** `server run --stop-on-stdin-close`
    stops the server the way Ctrl+C does, finishing its Jobs without counting an
    interruption, once its standard input reaches end of file. A parent that quits
-   or crashes closes the pipe too. This is how the desktop app stops the server
+   or crashes closes the pipe too. A server with no standard input at all refuses
+   the option, and input already at its end stops the server at once. This is how the desktop app stops the server
    on every system; there is no extra endpoint to protect.
 3. **Children without a console.** A child shares no console with the server, so
    Ctrl+C reaches the server alone, which then stops its children in order. A
@@ -117,7 +119,9 @@ step bans what it moves, such as `os.killpg`.
    junction inside the data folder is followed. Only its owner can create one
    there, so this is accepted.
 10. **The data folder is local and private.** `%LOCALAPPDATA%` is never synced by
-    OneDrive, which may redirect `Music`, and SQLite needs a local disk. A data
+    OneDrive, which may redirect `Music`, and SQLite needs a local disk. The data
+    sits in `medleyplay\data` beside the runtime folder `medleyplay\run`, so copying
+    or moving the data never carries a server's open lock files. A data
     folder created anywhere gets a protected access list for its owner, the
     system and administrators, so a folder on another drive doesn't inherit
     "Authenticated Users".

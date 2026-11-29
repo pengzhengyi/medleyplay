@@ -3,8 +3,12 @@
 import os
 import stat
 import sys
+from typing import Final
 
 assert sys.platform != "win32"  # noqa: S101  # nosec B101 -- mypy checks this module as POSIX only
+
+# A Unix socket in a private folder, checked for its owner, reaches this account alone.
+PRIVATE_SOCKETS: Final = True
 
 
 def owned_privately(info: os.stat_result) -> bool:

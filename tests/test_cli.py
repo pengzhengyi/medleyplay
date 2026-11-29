@@ -254,7 +254,7 @@ def test_serve_passes_on_stopping_when_its_input_closes() -> None:
 
 
 @pytest.mark.usefixtures("data_dir")
-def test_serve_refuses_the_console_where_the_system_has_no_unix_sockets(
+def test_serve_refuses_the_console_where_the_system_keeps_none(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("medleyplay.__main__.console_available", lambda: False)
@@ -263,7 +263,22 @@ def test_serve_refuses_the_console_where_the_system_has_no_unix_sockets(
     exit_code = main(["serve", "--console"], serve=lambda settings, _, __: started.append(settings))
 
     assert (exit_code != 0, started) == (True, [])
-    assert "Unix sockets" in capsys.readouterr().err
+    assert "console is unavailable on this system" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("data_dir")
+def test_serve_refuses_to_stop_on_input_it_does_not_have(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", None)
+    started: list[Settings] = []
+
+    exit_code = main(
+        ["serve", "--stop-on-stdin-close"], serve=lambda settings, _, __: started.append(settings)
+    )
+
+    assert (exit_code != 0, started) == (True, [])
+    assert "no standard input" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("data_dir")
@@ -730,35 +745,49 @@ def _serves_the_player(port: int, within: float) -> bool:
     return False
 
 
-@pytest.mark.windows_only
-def test_the_server_runs_on_windows_and_stops_once_its_input_closes(tmp_path: Path) -> None:
-    port = _free_port()
-    server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
-        [
-            sys.executable,
-            "-m",
-            "medleyplay",
-            "server",
-            "run",
-            "--data-dir",
-            str(tmp_path / "data"),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--stop-on-stdin-close",
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=CREATION_FLAGS,
+def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "medleyplay.toml").write_text(
+        """
+        [[mode.checks]]
+        url = "http://127.0.0.1:1/medleyplay-test"
+        status = 204
+        """,
+        encoding="utf-8",
     )
+    port = _free_port()
+    log = tmp_path / "server.log"
+    with log.open("wb") as errors:
+        server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
+            [
+                sys.executable,
+                "-m",
+                "medleyplay",
+                "server",
+                "run",
+                "--data-dir",
+                str(data),
+                "--safe-mode",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--stop-on-stdin-close",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=errors,
+            stderr=errors,
+            creationflags=CREATION_FLAGS,
+        )
     try:
         answered = _serves_the_player(port, within=90)
         assert server.stdin is not None
         server.stdin.close()
 
-        assert (answered, server.wait(60)) == (True, 0)
+        stopped = server.wait(60)
+
+        assert (answered, stopped) == (True, 0), log.read_text(errors="replace")
     finally:
         if server.poll() is None:
             server.kill()

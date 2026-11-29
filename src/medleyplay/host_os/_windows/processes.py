@@ -9,6 +9,7 @@ import ctypes
 import os
 import subprocess  # nosec B404 -- only the core's own children
 import sys
+import threading
 import time
 from collections.abc import Callable
 from ctypes import wintypes
@@ -98,6 +99,10 @@ class ChildTree:
         The child must start nothing until the server first writes to it, so no
         process it starts escapes the Job Object.
         """
+        self._process = process
+        # The server may kill a child from a request thread while its supervisor
+        # also ends it; the lock keeps the handle from being used once closed.
+        self._lock = threading.Lock()
         self._job: int | None = _checked(_create_job(None, None))
         limits = _ExtendedLimits()
         limits.basic.limit_flags = _KILL_ON_JOB_CLOSE
@@ -120,15 +125,18 @@ class ChildTree:
             raise
 
     def kill(self) -> None:
-        """Kill every process in the Job Object."""
-        if self._job is not None:
-            _terminate(self._job, 1)
+        """Kill every process in the Job Object, or the child alone if that fails."""
+        with self._lock:
+            if self._job is not None and _terminate(self._job, 1):
+                return
+        self._process.kill()
 
     def close(self) -> None:
         """Release the Job Object, which ends anything still in it."""
-        if self._job is not None:
-            _close_handle(self._job)
-            self._job = None
+        with self._lock:
+            if self._job is not None:
+                _close_handle(self._job)
+                self._job = None
 
 
 def end_stale(pid: int, still_running: Callable[[], bool]) -> None:

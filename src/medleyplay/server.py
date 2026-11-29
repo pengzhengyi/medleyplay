@@ -153,14 +153,15 @@ def default_data_dir(environ: Mapping[str, str], platform: str = sys.platform) -
     """Return where medleyplay keeps its data unless told otherwise.
 
     On a Mac, a folder of its own in the Music folder, beside the music it plays; on
-    Windows, the account's local application data, which is never synced and so suits
-    the database; elsewhere, the platform's folder for an application's data.
+    Windows, a folder in the account's local application data, which is never synced and
+    so suits the database, beside the runtime folder rather than holding it; elsewhere,
+    the platform's folder for an application's data.
     """
     if platform == "darwin":
         return Path.home() / "Music" / "medleyplay"
     if platform == "win32":
         local = environ.get("LOCALAPPDATA")
-        return (Path(local) if local else Path.home() / "AppData" / "Local") / "medleyplay"
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / "medleyplay" / "data"
     xdg = environ.get("XDG_DATA_HOME")
     return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "medleyplay"
 
@@ -194,6 +195,11 @@ def _primary_address() -> set[str]:
         except OSError:
             return set()
         return {str(probe.getsockname()[0])}
+
+
+NO_STANDARD_INPUT: Final = (
+    "The server has no standard input to watch. Start it with a pipe as its input."
+)
 
 
 def stop_when_input_closes(stream: IO[bytes], stop: Callable[[], None]) -> threading.Thread:

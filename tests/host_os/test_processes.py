@@ -11,11 +11,13 @@ import pytest
 from medleyplay.host_os.locks import is_locked
 from medleyplay.host_os.processes import CREATION_FLAGS, NEW_SESSION, ChildTree, end_stale
 
-# A child that starts a grandchild holding a lock on argv[1], then waits for its input to
-# close; the lock shows whether the grandchild still lives, the same way on every system.
+# A child that, once told to go, starts a grandchild holding a lock on argv[1], then
+# waits for its input to close; the lock shows whether the grandchild still lives, the
+# same way on every system. Like a real child, it starts nothing before its first input.
 _PARENT = """
 import subprocess, sys, time
 from medleyplay.host_os.locks import is_locked
+sys.stdin.readline()
 grandchild = subprocess.Popen([sys.executable, "-c", sys.argv[2], sys.argv[1]])
 while not is_locked(__import__("pathlib").Path(sys.argv[1])):
     time.sleep(0.05)
@@ -37,31 +39,62 @@ def _released(path: Path) -> bool:
     return not is_locked(path)
 
 
-def test_killing_a_child_also_ends_the_process_it_started(tmp_path: Path) -> None:
-    path = tmp_path / "lock"
-    path.touch()
-    child = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, a fixed script
-        [sys.executable, "-c", _PARENT, str(path), _GRANDCHILD],
+def _start_parent(lock: Path) -> subprocess.Popen[str]:
+    lock.touch()
+    return subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, a fixed script
+        [sys.executable, "-c", _PARENT, str(lock), _GRANDCHILD],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
         start_new_session=NEW_SESSION,
         creationflags=CREATION_FLAGS,
     )
+
+
+def _wait_for_grandchild(child: subprocess.Popen[str]) -> None:
+    assert child.stdin is not None
+    assert child.stdout is not None
+    child.stdin.write("go\n")
+    child.stdin.flush()
+    assert child.stdout.readline() == "ready\n"
+
+
+def _close_pipes(child: subprocess.Popen[str]) -> None:
+    for pipe in (child.stdin, child.stdout):
+        if pipe is not None:
+            pipe.close()
+
+
+def test_killing_a_child_also_ends_the_process_it_started(tmp_path: Path) -> None:
+    lock = tmp_path / "lock"
+    child = _start_parent(lock)
     tree = ChildTree(child)
     try:
-        assert child.stdout is not None
-        assert child.stdout.readline() == "ready\n"
+        _wait_for_grandchild(child)
 
         tree.kill()
         child.wait(10)
 
-        assert _released(path)
+        assert _released(lock)
     finally:
         tree.close()
-        for pipe in (child.stdin, child.stdout):
-            if pipe is not None:
-                pipe.close()
+        _close_pipes(child)
+
+
+@pytest.mark.windows_only
+def test_closing_a_child_tree_on_windows_ends_everything_in_it(tmp_path: Path) -> None:
+    lock = tmp_path / "lock"
+    child = _start_parent(lock)
+    tree = ChildTree(child)
+    try:
+        _wait_for_grandchild(child)
+
+        tree.close()
+        child.wait(10)
+
+        assert _released(lock)
+    finally:
+        _close_pipes(child)
 
 
 @pytest.mark.windows_only

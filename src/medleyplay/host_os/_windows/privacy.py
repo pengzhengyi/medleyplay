@@ -2,8 +2,12 @@
 
 import os
 import sys
+from typing import Final
 
 assert sys.platform == "win32"  # noqa: S101  # nosec B101 -- mypy checks this module as Windows only
+
+# Windows has no owner or mode to check on a Unix socket, so nothing listens on one.
+PRIVATE_SOCKETS: Final = False
 
 
 def owned_privately(info: os.stat_result) -> bool:

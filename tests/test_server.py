@@ -66,7 +66,7 @@ def test_a_data_folder_is_chosen_only_when_medleyplay_data_dir_names_one(tmp_pat
 def test_on_windows_the_data_folder_defaults_to_local_application_data() -> None:
     folder = default_data_dir({"LOCALAPPDATA": "C:/Users/alice/AppData/Local"}, platform="win32")
 
-    assert folder == Path("C:/Users/alice/AppData/Local/medleyplay")
+    assert folder == Path("C:/Users/alice/AppData/Local/medleyplay/data")
 
 
 def test_elsewhere_the_data_folder_follows_xdg_data_home() -> None:

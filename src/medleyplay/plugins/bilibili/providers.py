@@ -101,6 +101,7 @@ class BilibiliDownloader:
                 on_progress=on_progress,
                 proxy=request.proxy,
                 **({"bounded_http": True} if request.bounded_http else {}),
+                **({"max_bytes": request.max_bytes} if request.max_bytes is not None else {}),
             )
         except _ytdlp.BoundedDownloadError as error:
             return Downloaded(file=None, message=str(error))

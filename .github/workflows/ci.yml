@@ -109,7 +109,7 @@ jobs:
   python_windows:
     name: Python on Windows
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
@@ -127,26 +127,13 @@ jobs:
       - name: Install FFmpeg
         run: choco install ffmpeg --no-progress -y
 
-      - name: Import every module, test what differs between systems, and run the server
-        run: >-
-          uv run pytest tests/test_architecture.py tests/host_os
-          tests/application/test_download_files.py
-          tests/application/test_secrets.py
-          tests/application/test_libraries.py::test_a_root_naming_a_stream_on_windows_is_refused
-          tests/programs/test_joined_audio.py
-          tests/application/test_downloads.py::test_the_sweep_on_windows_leaves_a_file_another_process_holds_for_next_time
-          tests/test_cli.py::test_the_server_runs_and_stops_once_its_input_closes
-          tests/test_server.py::test_a_second_server_on_the_same_data_folder_is_refused
-
-      # A report, not a gate: a test that still hangs on Windows ends the step at its
-      # time limit, and the next step writes what ran to the run's summary page.
-      - name: Run the whole suite (not yet required on Windows)
-        continue-on-error: true
-        timeout-minutes: 12
+      # Processes start slowly on Windows, so the suite takes longer than on Linux.
+      - name: Run the whole suite
+        timeout-minutes: 30
         shell: bash
-        # One line per test as it finishes, so a run cut off at the time limit still
-        # shows each result and, last, the test that was running.
-        run: uv run pytest -p no:cacheprovider -v -o faulthandler_timeout=120 > whole-suite.log 2>&1
+        # One line per test as it finishes, so a run cut short still shows each result
+        # and, last, the test that was running.
+        run: uv run pytest -p no:cacheprovider -v -o faulthandler_timeout=120 2>&1 | tee whole-suite.log
 
       - name: Summarize the whole suite
         if: always()

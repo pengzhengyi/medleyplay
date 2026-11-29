@@ -135,6 +135,12 @@ class DownloadPart(_Model):
     proxy: ProxyUrl | None = Field(default=None, repr=False)
     bounded_http: bool = False
     """Use a single direct HTTP transfer without auxiliary files."""
+    max_bytes: int | None = Field(default=None, gt=0)
+    """Stop the transfer once its file passes this many bytes, or `None` for no cap.
+
+    Where the system limits a process's files, the caller sets that limit too; on
+    Windows this is the only bound on a body of unknown length.
+    """
 
 
 class Downloaded(_Model):

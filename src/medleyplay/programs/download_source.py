@@ -96,6 +96,7 @@ def _download_part(
     part: int,
     *,
     part_progress: ProgressSink | None = None,
+    max_bytes: int | None = None,
 ) -> DownloadedSource:
     key = context.download_key
     if key is None:
@@ -115,6 +116,7 @@ def _download_part(
                 login=str(context.login) if context.login else None,
                 proxy=context.proxy,
                 bounded_http=request.lane == "join",
+                max_bytes=max_bytes,
             ),
             progress=report,
         )
@@ -152,7 +154,9 @@ def _join(
         part_dir = folder / str(index)
         part_dir.mkdir()
         with file_limit(left):
-            fetched = _download_part(request, context, part_dir, part, part_progress=report)
+            fetched = _download_part(
+                request, context, part_dir, part, part_progress=report, max_bytes=left
+            )
         if fetched.file is None:
             message = "A joined selection is missing a part."
             raise AnswerFailedError(message, kind="invalid", part=part)

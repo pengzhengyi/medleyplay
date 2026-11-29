@@ -37,7 +37,7 @@ class FakeChild extends EventEmitter implements Child {
     this.emit("exit", null, signal);
   }
 
-  /** Fail to start, as a missing or unrunnable program does: an error, and no exit. */
+  /** Fail to start, as a program missing or not executable does: an error, and no exit. */
   failToSpawn(): void {
     this.emit("error", Object.assign(new Error("spawn python3 ENOENT"), { code: "ENOENT" }));
   }

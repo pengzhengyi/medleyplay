@@ -28,6 +28,7 @@
     "ELOOP",
     "ENOTDIR",
     "ensurepip",
+    "EXCLUSIVEADDRUSE",
     "faulthandler",
     "fcntl",
     "ffbuild",

@@ -49,6 +49,18 @@ def test_bytes_read_are_the_bytes_written_even_where_text_would_differ(tmp_path:
         os.close(descriptor)
 
 
+def test_bytes_written_are_kept_as_written_even_where_text_would_differ(tmp_path: Path) -> None:
+    song = tmp_path / "song.mp3"
+    descriptor = os.open(song, os.O_WRONLY | os.O_CREAT | OPEN_BINARY | OPEN_NOFOLLOW, 0o600)
+
+    try:
+        os.write(descriptor, b"ID3\r\n\n\x1a")
+    finally:
+        os.close(descriptor)
+
+    assert song.read_bytes() == b"ID3\r\n\n\x1a"
+
+
 def test_reading_past_the_end_gives_nothing(tmp_path: Path) -> None:
     song = tmp_path / "song.mp3"
     song.write_bytes(b"0123")

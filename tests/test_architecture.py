@@ -2,11 +2,12 @@
 which depends on nothing else of the core; and every module, importable on the system the
 tests run on."""
 
+import ast
 import importlib
 import pkgutil
 import sys
+from pathlib import Path
 
-import grimp
 import pytest
 from importlinter.cli import lint_imports
 
@@ -35,17 +36,32 @@ def test_every_import_respects_the_layer_contracts() -> None:
     assert lint_imports(no_cache=True, no_logo=True) == 0
 
 
-def test_host_os_imports_nothing_else_of_the_core() -> None:
-    graph = grimp.build_graph("medleyplay")
-    host_os = {"medleyplay.host_os", *graph.find_descendants("medleyplay.host_os")}
-
-    imported = {
-        imported
-        for module in host_os
-        for imported in graph.find_modules_directly_imported_by(module)
+def _imported_by(source: Path) -> set[str]:
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    return {
+        name
+        for node in ast.walk(tree)
+        for name in (
+            [alias.name for alias in node.names]
+            if isinstance(node, ast.Import)
+            else [node.module or ""]
+            if isinstance(node, ast.ImportFrom)
+            else []
+        )
     }
 
-    assert sorted(imported - host_os) == []
+
+def test_host_os_imports_nothing_else_of_the_core() -> None:
+    sources = Path(medleyplay.__file__).parent.joinpath("host_os").rglob("*.py")
+
+    outside = {
+        name
+        for source in sources
+        for name in _imported_by(source)
+        if _within(name, "medleyplay") and not _within(name, "medleyplay.host_os")
+    }
+
+    assert sorted(outside) == []
 
 
 @pytest.mark.parametrize("name", _core_modules())

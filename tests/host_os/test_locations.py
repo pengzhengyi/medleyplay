@@ -22,9 +22,17 @@ def test_an_existing_folder_resolves_to_itself(tmp_path: Path) -> None:
     assert canonical_folder(tmp_path / ".") == tmp_path.resolve()
 
 
-def test_two_spellings_share_a_key_where_the_file_system_ignores_case(tmp_path: Path) -> None:
-    ignores_case = sys.platform in {"darwin", "win32"}
+def test_two_cases_share_a_key_on_macos_and_windows_but_not_on_linux(tmp_path: Path) -> None:
+    folds_case = sys.platform in {"darwin", "win32"}
 
     same = spelling_key(tmp_path / "Music") == spelling_key(tmp_path / "MUSIC")
 
-    assert same is ignores_case
+    assert same is folds_case
+
+
+def test_two_unicode_forms_share_a_key_on_macos_alone(tmp_path: Path) -> None:
+    composed, decomposed = tmp_path / "Caf\u00e9", tmp_path / "Cafe\u0301"
+
+    same = spelling_key(composed) == spelling_key(decomposed)
+
+    assert same is (sys.platform == "darwin")

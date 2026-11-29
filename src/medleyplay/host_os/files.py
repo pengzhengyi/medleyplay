@@ -2,8 +2,8 @@
 
 `OPEN_NOFOLLOW`, `OPEN_NONBLOCK` and `OPEN_BINARY` are `0` where the system has no
 such flag, so a caller can always combine them with `os.open`'s other flags. Every
-file read as bytes is opened with `OPEN_BINARY`. `OPEN_FOLDER` opens a folder on
-POSIX; Windows can't open a folder this way.
+`os.open` of a file's contents, read or written as bytes, passes `OPEN_BINARY`.
+`OPEN_FOLDER` opens a folder on POSIX; Windows can't open a folder this way.
 """
 
 import sys

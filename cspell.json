@@ -19,7 +19,6 @@
     "filelock",
     "FSIZE",
     "getrlimit",
-    "grimp",
     "lanczos",
     "LOCALAPPDATA",
     "lseek",

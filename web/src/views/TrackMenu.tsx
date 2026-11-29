@@ -22,6 +22,7 @@ import {
   PencilSimpleIcon,
   PlaylistIcon,
   QueueIcon,
+  QuotesIcon,
   ScissorsIcon,
   StarIcon,
   SwapIcon,
@@ -36,6 +37,7 @@ import { type ReactNode, useRef, useState } from "react";
 import {
   ApiError,
   type Kind,
+  LYRICS_ENRICHER,
   type MissingDetailReview,
   type Track,
   type TrackDownload,
@@ -68,6 +70,7 @@ export interface TrackMenuActions {
   readonly onAdd: (track: Track) => void;
   readonly onAddToPlaylist: (track: Track) => void;
   readonly onEditDetails: (track: Track, review?: MissingDetailReview) => void;
+  readonly onMatchLyrics: (song: Track, opener: HTMLButtonElement | null) => void;
   /** Whether `track` can be looked up with `lookup` now. */
   readonly canFind: (lookup: Lookup, track: Track) => boolean;
   /** Look `track` up online with `lookup`, for its details and cover. */
@@ -88,12 +91,15 @@ const STARS = [5, 4, 3, 2, 1] as const;
 /** The "…" button of `track`, and its menu; `queueing` offers Play next and Add to queue. */
 export function TrackMenu({
   track,
+  lyricsTrack = track,
   actions,
   queueing,
   container,
   onNavigate,
 }: {
   readonly track: Track;
+  /** The current song when a split album is playing as one file. */
+  readonly lyricsTrack?: Track | undefined;
   readonly actions: TrackMenuActions;
   readonly queueing: boolean;
   /** Where the menu is drawn: inside a modal dialog, which leaves the page behind inert. */
@@ -103,11 +109,13 @@ export function TrackMenu({
 }) {
   const t = useWords();
   const playable = track.availability === "ok";
+  const trigger = useRef<HTMLButtonElement>(null);
   const [details, setDetails] = useState<DownloadDetailsTarget>();
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger asChild>
         <button
+          ref={trigger}
           type="button"
           className="icon more"
           aria-label={t("More actions for {{title}}", { title: track.title })}
@@ -217,6 +225,16 @@ export function TrackMenu({
           >
             {t("Add to playlist…")}
           </Item>
+          {lyricsTrack.kind === "song" && (
+            <Item
+              icon={<QuotesIcon />}
+              onSelect={() => {
+                actions.onMatchLyrics(lyricsTrack, trigger.current);
+              }}
+            >
+              {t("Match lyrics…")}
+            </Item>
+          )}
           <Item
             icon={<PencilSimpleIcon />}
             onSelect={() => {
@@ -225,7 +243,9 @@ export function TrackMenu({
           >
             {t("Edit details…")}
           </Item>
-          {LOOKUPS.filter((lookup) => actions.canFind(lookup, track)).map((lookup) => (
+          {LOOKUPS.filter(
+            (lookup) => lookup.enricher !== LYRICS_ENRICHER && actions.canFind(lookup, track),
+          ).map((lookup) => (
             <Item
               key={lookup.enricher}
               icon={<lookup.icon />}

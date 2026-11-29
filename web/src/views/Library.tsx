@@ -298,10 +298,13 @@ export function Library({
   const nowPlaying = nowPlayingOver !== undefined && playing !== undefined;
   // The song being added to Playlists, while its dialog is open, and what was last done.
   const [adding, setAdding] = useState<Track | undefined>(undefined);
-  // The song whose details are being edited, while its dialog is open.
-  // The Track whose details are edited, and whether the dialog opens on its file's songs.
   const [editing, setEditing] = useState<
-    | { readonly track: Track; readonly songs: boolean; readonly review?: MissingDetailReview }
+    | {
+        readonly track: Track;
+        readonly panel: "details" | "songs" | "lyrics";
+        readonly review?: MissingDetailReview;
+        readonly opener?: HTMLButtonElement | null;
+      }
     | undefined
   >(undefined);
   // The songs of their own whose album is being edited, while its dialog is open.
@@ -586,7 +589,10 @@ export function Library({
     },
     onAddToPlaylist: setAdding,
     onEditDetails: (track, review) => {
-      setEditing({ track, songs: false, ...(review === undefined ? {} : { review }) });
+      setEditing({ track, panel: "details", ...(review === undefined ? {} : { review }) });
+    },
+    onMatchLyrics: (track, opener) => {
+      setEditing({ track, panel: "lyrics", opener });
     },
     onEditAlbum: setEditingAlbum,
     onUseAlbumCover: setAlbumCover,
@@ -627,7 +633,7 @@ export function Library({
     onEditSongs: (track: Track) => {
       const file = track.segment_of === null ? track : byId.get(track.segment_of);
       if (file !== undefined) {
-        setEditing({ track, songs: true });
+        setEditing({ track, panel: "songs" });
       }
     },
   };
@@ -1211,9 +1217,11 @@ export function Library({
           }}
           songs={songsOf(editing.track)}
           lyrics={lyricsOf(editing.track)}
-          startOnSongs={editing.songs}
+          startOnSongs={editing.panel === "songs"}
+          startOnLyrics={editing.panel === "lyrics"}
           onClose={() => {
             setEditing(undefined);
+            editing.opener?.focus({ preventScroll: true });
           }}
         />
       )}

@@ -155,7 +155,9 @@ export function PlayerBar({
             onFavoriteAlbum={onFavoriteAlbum}
           />
         )}
-        {track !== undefined && <TrackMenu track={track} actions={menuActions} queueing={false} />}
+        {track !== undefined && (
+          <TrackMenu track={track} lyricsTrack={named} actions={menuActions} queueing={false} />
+        )}
       </div>
       <Transport
         player={player}

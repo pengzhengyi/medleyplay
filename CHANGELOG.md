@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Match lyrics…** in a song's More actions menu opens the lyrics finder,
+  including from Now Playing and album song rows. It follows your search
+  confirmation preference and does not change saved lyrics until you save.
 - `medleyplay` opens an interactive command shell for status, storage,
   downloads, and macOS service control. Scripts use the same commands,
   including help and dry runs for changes.

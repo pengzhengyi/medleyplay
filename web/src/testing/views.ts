@@ -18,6 +18,7 @@ export function trackActionsOf(change: Partial<TrackActions> = {}): TrackActions
     onAdd: vi.fn(),
     onAddToPlaylist: vi.fn(),
     onEditDetails: vi.fn(),
+    onMatchLyrics: vi.fn(),
     canFind: () => false,
     onFind: vi.fn(),
     onEditSongs: vi.fn(),

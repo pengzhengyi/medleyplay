@@ -8,6 +8,7 @@ import { createContext } from "react";
 export interface SongsControls {
   readonly headingId: string;
   readonly backLabel?: string;
+  readonly matchOnOpen?: boolean;
   readonly onBack: () => void;
   readonly onLock: (locked: boolean) => void;
   readonly onDone: () => void;

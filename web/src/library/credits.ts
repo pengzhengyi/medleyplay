@@ -46,6 +46,20 @@ export function onlyArtist(credits: readonly Credit[]): string | undefined {
     : undefined;
 }
 
+/** Return the artist as saving writes it, such as "Trio & Guest feat. Soloist". */
+export function creditedAs(credits: readonly Credit[]): string {
+  const listed = (role: Credit["role"]) => {
+    const names = credits
+      .filter((credit) => credit.role === role)
+      .map(({ written }) => written.trim());
+    const last = names.at(-1) ?? "";
+    return names.length < 2 ? last : `${names.slice(0, -1).join(", ")} & ${last}`;
+  };
+  const main = listed("main");
+  const featured = listed("featured");
+  return featured === "" ? main : `${main} feat. ${featured}`;
+}
+
 /** Return whether `credits` are the artists `shows`, the main ones first as the server keeps them. */
 export function sameCredits(credits: readonly Credit[], shows: readonly Credit[]): boolean {
   const ordered = (each: readonly Credit[]) => [

@@ -342,11 +342,12 @@ button[aria-disabled="true"] {
   /* The rail's width: its names, or only its icons once collapsed. */
   --rail-expanded: 13.25rem;
   --rail: var(--rail-expanded);
+  --queue-width: 21.25rem;
 
   display: grid;
   grid-template:
     "top top top" auto
-    "nav main queue" 1fr / var(--rail) minmax(0, 1fr) 20rem;
+    "nav main queue" 1fr / var(--rail) minmax(0, 1fr) var(--queue-width);
   min-height: 100dvh;
 }
 
@@ -365,7 +366,7 @@ button[aria-disabled="true"] {
 
     grid-template:
       "top top" auto
-      "main queue" 1fr / minmax(0, 1fr) 20rem;
+      "main queue" 1fr / minmax(0, 1fr) var(--queue-width);
   }
 
   /*

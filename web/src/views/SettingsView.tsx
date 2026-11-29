@@ -48,6 +48,7 @@ import { ImageSearchSettings } from "./ImageSearchSettings";
 import { BilibiliSettings } from "./BilibiliSettings";
 import { DeviceSettings } from "./DeviceSettings";
 import { KindSettings } from "./KindSettings";
+import { LanSharingSettings } from "./LanSharingSettings";
 import { LyricsMatchSettings, LyricsSettings } from "./LyricsSettings";
 import { LyricsSites } from "./LyricsSites";
 import { PictureSites } from "./PictureSites";
@@ -217,7 +218,12 @@ export function SettingsView({
       </>
     ),
     "keyboard-shortcuts": <ShortcutSettings />,
-    network: <NetworkSettings admin={admin} mode={mode} onModeChecked={onModeChecked} />,
+    network: (
+      <>
+        <NetworkSettings admin={admin} mode={mode} onModeChecked={onModeChecked} />
+        {admin && !folded.has("network") && <LanSharingSettings />}
+      </>
+    ),
     devices: <DeviceSettings waiting={waitingDevices} />,
     kinds: (
       <>

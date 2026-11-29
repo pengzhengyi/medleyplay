@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from medleyplay import __version__
+from medleyplay.application.lan_sharing import LanSharing
 from medleyplay.domain.errors import (
     BusyError,
     ConflictError,
@@ -47,6 +48,7 @@ from medleyplay.web import (
     image_links,
     image_search,
     jobs,
+    lan_sharing,
     libraries,
     linked_accounts,
     links,
@@ -96,6 +98,7 @@ type Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 ROUTERS: Final = (
     accounts.router,
     addresses.router,
+    lan_sharing.router,
     catalog.router,
     downloads.router,
     downloads.under_way_router,
@@ -143,6 +146,7 @@ def create_app(
     *,
     lifespan: Lifespan | None = None,
     client_dir: Path = CLIENT_DIR,
+    lan: LanSharing | None = None,
 ) -> FastAPI:
     """Return the app serving `services`, answering only requests addressed to `allowed_hosts`.
 
@@ -156,6 +160,9 @@ def create_app(
     app = FastAPI(title="medleyplay", version=__version__, lifespan=lifespan)
     app.state.services = services
     app.state.allowed_hosts = hosts
+    if lan is not None:
+        app.state.share_address = lan.address
+        app.state.lan_sharing = lan
     for router in ROUTERS:
         app.include_router(router)
     app.mount("/", client_app(client_dir))

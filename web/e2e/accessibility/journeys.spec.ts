@@ -79,6 +79,31 @@ test(
     await page.goto("/#/settings");
     await expect(page.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
     await scan(page, "Settings, chosen accent", info);
+
+    await page.route("**/api/lan-sharing", (route) =>
+      route.fulfill({
+        json: {
+          current: { id: "home", stamp: "home-at-23", address: "192.168.10.23" },
+          profiles: [
+            { id: "home", nickname: "Home", mode: "manual", revision: 1 },
+            { id: "office", nickname: "Office", mode: "off", revision: 2 },
+          ],
+          url: null,
+          issue: null,
+          starting: false,
+        },
+      }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.getByRole("button", { name: "Go to Network" }).press("Enter");
+    const sharing = main(page).getByRole("region", { name: "LAN sharing" });
+    const current = sharing.getByRole("group", { name: "Current network" });
+    await expect(current.getByRole("textbox", { name: "Nickname" })).toHaveValue("Home");
+    await expect(sharing.getByRole("button", { name: "Start sharing" })).toBeVisible();
+    await current.getByRole("combobox", { name: "Sharing mode" }).focus();
+    await expect(current.getByRole("combobox", { name: "Sharing mode" })).toBeFocused();
+    await scan(page, "LAN sharing settings, phone width", info);
   },
 );
 

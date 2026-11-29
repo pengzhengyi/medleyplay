@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or **Remote** to control the computer, and see the connection in use.
 - On macOS, opt in to a separately authorized **Medleyplay Share** listener.
   Start or stop LAN sharing without taking down the player on the Mac.
+- In **Settings → Network**, give LANs nicknames and choose **Sharing Off**,
+  **Manual**, or **Auto**. Auto starts sharing on that remembered network
+  when the Mac's server starts, even if its address changed.
 - **Listen on your device** shows the share URL, protocol, and TCP port, with
   help for network failures and a shortcut to device approvals for admins.
 - Now Playing offers Palette Glow and Soft Pan in place of Flow and Drift.

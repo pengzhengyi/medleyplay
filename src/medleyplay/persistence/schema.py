@@ -743,6 +743,21 @@ class ModeSettingRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class LanProfileRow(Base):
+    """The household's LAN sharing choice for one remembered network."""
+
+    __tablename__ = "lan_profile"
+    __table_args__ = (
+        CheckConstraint("mode IN ('off', 'manual', 'auto')", name="mode"),
+        CheckConstraint("revision >= 1", name="revision"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nickname: Mapped[str] = mapped_column(String(64))
+    mode: Mapped[str] = mapped_column(String(6))
+    revision: Mapped[int] = mapped_column(Integer)
+
+
 class DeviceSettingRow(Base):
     """Which devices the household admits, as one document; the only row has id 1."""
 

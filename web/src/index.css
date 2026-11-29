@@ -2741,6 +2741,30 @@ button[aria-disabled="true"] {
   font-size: 0.85rem;
 }
 
+.lan-sharing {
+  margin-top: 1.5rem;
+}
+
+.lan-sharing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.lan-sharing-profile {
+  margin-block: 0.75rem;
+}
+
+.lan-sharing-profile legend {
+  font-weight: 600;
+}
+
+.lan-sharing-profile .mark-metered,
+.lan-sharing-profile .mark-name select {
+  margin: 0;
+}
+
 /* Other devices: one row each, the label and where it is on the left, its answers on the right. */
 .device-heading {
   margin: 1.25rem 0 0.25rem;

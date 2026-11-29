@@ -47,7 +47,9 @@ describe("listening on another device", () => {
       />,
     );
 
-    expect(await screen.findByText("LAN sharing is off. Start it from Terminal.")).toBeVisible();
+    expect(
+      await screen.findByText("LAN sharing is off. An admin can start it in Network settings."),
+    ).toBeVisible();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
@@ -71,7 +73,9 @@ describe("listening on another device", () => {
       });
 
       expect(screen.queryByRole("img")).not.toBeInTheDocument();
-      expect(screen.getByText("LAN sharing is off. Start it from Terminal.")).toBeVisible();
+      expect(
+        screen.getByText("LAN sharing is off. An admin can start it in Network settings."),
+      ).toBeVisible();
     } finally {
       vi.useRealTimers();
     }

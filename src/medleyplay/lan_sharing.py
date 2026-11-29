@@ -3,14 +3,13 @@
 import asyncio
 import contextlib
 import hashlib
-import ipaddress
 import os
 import socket
 import stat
 import subprocess  # nosec B404 -- fixed macOS signature verifier, without a shell
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Final, Literal, cast, override
 
@@ -19,7 +18,10 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.types import ASGIApp
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
+from medleyplay.application.lan_sharing import LanSharing
+from medleyplay.application.network import is_private_lan_address
 from medleyplay.config import ConfigError
+from medleyplay.domain.errors import MedleyplayError
 from medleyplay.web.share_ingress import ShareIngress
 
 SHARE_EXECUTABLE: Final = "medleyplay-share"
@@ -32,9 +34,6 @@ _CONTROL_TIMEOUT: Final = 20.0
 _CONTROL_LIMIT: Final = 2048
 _RUNTIME_ROOT: Final = Path("/tmp")  # noqa: S108  # nosec B108
 """Short base for sockets, each in a separately checked private directory."""
-_PRIVATE_LAN: Final = tuple(
-    ipaddress.IPv4Network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-)
 
 
 def signed_executable(bundle: Path) -> Path:
@@ -84,30 +83,45 @@ class ShareControl:
     def __init__(
         self,
         data_dir: Path,
-        executable: Path,
+        executable: Path | None,
         allowed_hosts: tuple[str, ...],
-        set_up: Callable[[], bool] | None = None,
+        *,
+        port: int = 8000,
+        bundle: Path | None = None,
     ) -> None:
         """Use `executable` as the sole process allowed to open the private ingress."""
         self._data_dir = data_dir
         self._executable = executable
         self._allowed = frozenset(allowed_hosts)
-        self._setup = set_up
+        self._port = port
+        self._bundle = bundle
         self._private: str | None = None
         self._process: asyncio.subprocess.Process | None = None
-        self._url: str | None = None
-        self._lock = asyncio.Lock()
-        self._accepting = False
+        self._policy: LanSharing | None = None
 
-    def address(self) -> str | None:
-        """Return the published URL only while the child is running."""
-        return self._url if self._process is not None and self._process.returncode is None else None
+    @property
+    def available(self) -> bool:
+        """Return whether the signed helper passed startup verification."""
+        return self._executable is not None
+
+    @property
+    def port(self) -> int:
+        """Return the managed server's port."""
+        return self._port
+
+    def permits(self, address: str) -> bool:
+        """Return whether `address` is private and in the startup Host list."""
+        return address in self._allowed and is_private_lan_address(address)
+
+    def listening(self) -> bool:
+        """Return whether the child is still running."""
+        return self._process is not None and self._process.returncode is None
 
     def owns_peer(self, transport: asyncio.BaseTransport) -> bool:
         """Check the macOS kernel's peer PID against the running child."""
         process = self._process
         raw = cast("socket.socket | None", transport.get_extra_info("socket"))
-        if process is None or process.returncode is not None or raw is None:
+        if process is None or raw is None or self._policy is None or self._policy.address() is None:
             return False
         try:
             pid = raw.getsockopt(_SOL_LOCAL, _LOCAL_PEERPID, 4)
@@ -132,23 +146,18 @@ class ShareControl:
             yield local, private, path
 
     @contextlib.asynccontextmanager
-    async def serve(self, set_up: Callable[[], bool] | None = None) -> AsyncIterator[None]:
+    async def serve(self, policy: LanSharing) -> AsyncIterator[None]:
         """Start the command listener, then close it and stop Share on exit."""
-        self._setup = self._setup if set_up is None else set_up
         path = _control_socket(self._data_dir)
         _prepare_control_socket(path)
         server = await asyncio.start_unix_server(self._reply, path, limit=_CONTROL_LIMIT)
+        self._policy = policy
         try:
-            async with server:
+            async with server, policy.serving():
                 path.chmod(0o600)
-                self._accepting = True
-                try:
-                    yield
-                finally:
-                    self._accepting = False
+                yield
         finally:
-            async with self._lock:
-                await self._stop()
+            self._policy = None
             with contextlib.suppress(OSError):
                 path.parent.rmdir()
 
@@ -169,31 +178,39 @@ class ShareControl:
             writer.close()
 
     async def _command(self, request: ShareRequest) -> ShareReply:
-        async with self._lock:
-            if not self._accepting:
-                return ShareReply(message="The LAN sharing control is stopping.", ok=False)
+        policy = self._policy
+        if policy is None:
+            return ShareReply(message="The LAN sharing control is stopping.", ok=False)
+        try:
             if request.action == "stop":
-                await self._stop()
+                await policy.stop()
             elif request.action == "start":
-                return await self._start(request)
-            return ShareReply(message=self.address() or "LAN sharing is off.")
+                if request.address is None:
+                    return ShareReply(message="Provide a private IPv4 address.", ok=False)
+                return ShareReply(
+                    message=await policy.start(address=request.address, port=request.port)
+                )
+        except MedleyplayError as error:
+            return ShareReply(message=str(error), ok=False)
+        return ShareReply(message=policy.address() or "LAN sharing is off.")
 
-    async def _start(self, request: ShareRequest) -> ShareReply:
-        if self.address() is not None:
-            return ShareReply(message="Stop LAN sharing before changing its address.", ok=False)
-        if self._setup is None or not await asyncio.to_thread(self._setup):
-            return ShareReply(
-                message="Finish setup on the Mac before enabling LAN sharing.", ok=False
-            )
-        if not _is_lan_address(request.address, self._allowed):
-            return ShareReply(
-                message="Use a private IPv4 address in this server's allowed hosts.", ok=False
-            )
-        return await self._launch(f"{request.address}:{request.port}")
+    async def prepare(self) -> bool:
+        """Recheck the signature before attempting to open a listener."""
+        if self._executable is None:
+            return False
+        if self._bundle is not None:
+            try:
+                self._executable = await asyncio.to_thread(signed_executable, self._bundle)
+            except ConfigError:
+                self._executable = None
+                return False
+        return True
 
-    async def _launch(self, endpoint: str) -> ShareReply:
-        if self._private is None:
-            return ShareReply(message="The private ingress is not ready.", ok=False)
+    async def open(self, address: str, port: int) -> bool:
+        """Start the prepared helper on the verified address."""
+        if self._private is None or self._executable is None:
+            return False
+        endpoint = f"{address}:{port}"
         try:
             self._process = await asyncio.create_subprocess_exec(
                 str(self._executable),
@@ -206,19 +223,14 @@ class ShareControl:
             )
             if self._process.stdout is not None:
                 line = await asyncio.wait_for(self._process.stdout.readline(), _START_TIMEOUT)
-                if line == endpoint.encode() + b"\n" and self._process.returncode is None:
-                    self._url = f"http://{endpoint}"
-                    return ShareReply(message=self._url)
+                return line == endpoint.encode() + b"\n" and self._process.returncode is None
         except (OSError, TimeoutError):
-            pass
-        finally:
-            if self._url is None:
-                await self._stop()
-        return ShareReply(message=f"Could not start Medleyplay Share on {endpoint}.", ok=False)
+            return False
+        return False
 
-    async def _stop(self) -> None:
+    async def close(self) -> None:
+        """Reap the helper after closing its control pipe."""
         process = self._process
-        self._url = None
         if process is None:
             return
         if process.stdin is not None:
@@ -229,18 +241,7 @@ class ShareControl:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
-        finally:
-            self._process = None
-
-
-def _is_lan_address(address: str | None, allowed: frozenset[str]) -> bool:
-    if address is None or address not in allowed:
-        return False
-    try:
-        peer = ipaddress.IPv4Address(address)
-    except ValueError:
-        return False
-    return any(peer in network for network in _PRIVATE_LAN)
+        self._process = None
 
 
 def _control_socket(data_dir: Path) -> Path:

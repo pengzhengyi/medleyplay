@@ -299,6 +299,7 @@ def test_the_share_pilot_keeps_uvicorn_on_loopback(tmp_path: Path) -> None:
     assert (settings.share_app, host) == (bundle, "127.0.0.1")
 
 
+@pytest.mark.posix_only
 def test_an_unavailable_share_helper_keeps_the_managed_host_on_loopback(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

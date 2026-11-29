@@ -2,6 +2,7 @@ import asyncio
 from ipaddress import IPv4Network
 from pathlib import Path
 
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.lan_profiles import LanProfiles, SharingMode, network_id
@@ -13,6 +14,9 @@ from medleyplay.lan_sharing import ShareControl, ShareRequest, share_command
 HOME = LanConnection(
     NetworkKey("02:00:00:00:00:01", IPv4Network("192.168.4.0/24")), "en0", "192.168.4.30"
 )
+
+# LAN sharing is a macOS pilot.
+pytestmark = pytest.mark.posix_only
 
 
 def test_share_control_does_not_start_before_local_account_setup(

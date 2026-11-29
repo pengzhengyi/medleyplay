@@ -13,6 +13,9 @@ from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService, installed_services
 from medleyplay.local_runtime import LocalControlError
 
+# The background service is launchd's.
+pytestmark = pytest.mark.posix_only
+
 
 def _launchd_job(path: Path, arguments: list[str], pid: int | None) -> str:
     """Return a launchctl print record for a running or stopped job."""

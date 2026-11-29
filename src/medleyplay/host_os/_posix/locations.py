@@ -14,6 +14,20 @@ _GET_MAC_FILE_PATH: Final = 50
 _MAC_PATH_MAX: Final = 1024
 
 
+def runtime_root() -> Path:
+    """Return the folder holding each server's private runtime folder.
+
+    The short path keeps a Unix socket's path within macOS's limit; each folder in it
+    is checked to belong to this account alone.
+    """
+    return Path("/tmp")  # noqa: S108  # nosec B108
+
+
+def runtime_prefix() -> str:
+    """Return how this account's runtime folders begin, which no other account shares."""
+    return f"medleyplay-{os.getuid()}-"
+
+
 def user_home() -> Path:
     """Return the account's home folder from the system, whatever `HOME` says."""
     return Path(pwd.getpwuid(os.getuid()).pw_dir)

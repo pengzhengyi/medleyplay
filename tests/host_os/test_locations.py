@@ -3,7 +3,13 @@
 import sys
 from pathlib import Path
 
-from medleyplay.host_os.locations import canonical_folder, spelling_key, user_home
+from medleyplay.host_os.locations import (
+    canonical_folder,
+    runtime_prefix,
+    runtime_root,
+    spelling_key,
+    user_home,
+)
 
 
 def test_the_home_folder_exists() -> None:
@@ -36,3 +42,10 @@ def test_two_unicode_forms_share_a_key_on_macos_alone(tmp_path: Path) -> None:
     same = spelling_key(composed) == spelling_key(decomposed)
 
     assert same is (sys.platform == "darwin")
+
+
+def test_runtime_folders_are_named_for_this_account_under_the_runtime_root() -> None:
+    root, prefix = runtime_root(), runtime_prefix()
+
+    assert root.is_absolute()
+    assert prefix.startswith("medleyplay-")

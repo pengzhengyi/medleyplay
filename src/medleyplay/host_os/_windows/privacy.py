@@ -54,11 +54,13 @@ def make_private_folder(path: Path) -> None:
 
     A new folder gets a protected access list for this account, the system and
     administrators, so a folder on another drive doesn't inherit access for every
-    signed-in account. If that fails, the new folder is removed again, so the next
-    start tries again rather than keeping a folder others may read. A folder that
-    already exists is left as it is.
+    signed-in account. If that fails, a folder this call made is removed again, so
+    the next start tries again rather than keeping a folder others may read. An empty
+    folder made beforehand gets the same list; one that already holds files is left
+    as it is.
     """
-    if path.is_dir():
+    made = not path.is_dir()
+    if not made and any(path.iterdir()):
         return
     path.mkdir(parents=True, exist_ok=True)
     try:
@@ -77,7 +79,8 @@ def make_private_folder(path: Path) -> None:
             timeout=_TOOL_TIMEOUT,
         )
     except (OSError, subprocess.SubprocessError, ValueError) as error:
-        with contextlib.suppress(OSError):
-            path.rmdir()
+        if made:
+            with contextlib.suppress(OSError):
+                path.rmdir()
         message = f"Could not make {path} private to this account: {type(error).__name__}."
         raise PermissionError(message) from error

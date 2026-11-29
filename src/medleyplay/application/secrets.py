@@ -7,8 +7,10 @@ meanwhile, so every call has a time limit and fails as `KeychainUnavailableError
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Final, Protocol
+from uuid import uuid4
 
 import keyring
 import keyring.errors
@@ -19,8 +21,8 @@ from medleyplay.domain.linked_accounts import KEYCHAIN_SERVICE
 
 KEYCHAIN_TIMEOUT: Final = timedelta(seconds=5)
 # The Credential Manager keeps 2,560 bytes in one credential, which `keyring` fills with
-# UTF-16: 1,280 characters. A linked-account login can be far longer.
-WINDOWS_PART_LENGTH: Final = 1200
+# UTF-16. A linked-account login can be far longer.
+WINDOWS_PART_BYTES: Final = 2400
 _SPLIT_MARK: Final = "medleyplay-split:"
 
 
@@ -48,7 +50,7 @@ class KeychainSecrets:
         service: str = KEYCHAIN_SERVICE,
         backend: KeyringBackend | None = None,
         timeout: timedelta = KEYCHAIN_TIMEOUT,
-        part_length: int | None = WINDOWS_PART_LENGTH if sys.platform == "win32" else None,
+        part_bytes: int | None = WINDOWS_PART_BYTES if sys.platform == "win32" else None,
     ) -> None:
         """Keep secrets under `service`, in `backend` or the system's own store.
 
@@ -57,24 +59,28 @@ class KeychainSecrets:
         backend in turn for a secret the store lacks, so any other backend installed,
         even a stalled one, would answer in its place.
 
-        A secret longer than `part_length` is kept in parts: its own name holds a
-        mark that counts them, and `name#1`, `name#2` and so on hold the text.
+        With `part_bytes`, a secret longer than that in UTF-16 is kept in parts. Each
+        value written gets a generation of its own: its parts are `name#<gen>#1`,
+        `name#<gen>#2` and so on, and only then does `name` itself name them, as
+        `medleyplay-split:<gen>:<parts>:<length>`. A reader therefore sees the old
+        value or the new one, never a mix, and a missing part reads as no secret.
         """
         self._service = service
         self._backend = backend
         self._timeout = timeout
-        self._part_length = part_length
+        self._part_bytes = part_bytes
 
     def get(self, name: str) -> str | None:
         """Return the secret, or `None` when there is none or a part of it is missing."""
 
         def get(keys: KeyringBackend) -> str | None:
             head = keys.get_password(self._service, name)
-            count = _part_count(head)
-            if count is None:
+            split = _Split.read(head) if self._part_bytes is not None else None
+            if split is None:
                 return head
-            parts = [keys.get_password(self._service, _part(name, n)) for n in range(1, count + 1)]
-            return None if None in parts else "".join(part or "" for part in parts)
+            parts = [keys.get_password(self._service, part) for part in split.names(name)]
+            joined = None if None in parts else "".join(part or "" for part in parts)
+            return joined if joined is not None and len(joined) == split.length else None
 
         return self._bounded(get)
 
@@ -82,14 +88,21 @@ class KeychainSecrets:
         """Keep `value`, replacing any secret of that name."""
 
         def store(keys: KeyringBackend) -> None:
-            before = _part_count(keys.get_password(self._service, name)) or 0
-            parts = self._parts(value)
-            for n, part in enumerate(parts, start=1):
-                keys.set_password(self._service, _part(name, n), part)
-            head = value if not parts else f"{_SPLIT_MARK}{len(parts)}"
-            keys.set_password(self._service, name, head)
-            for n in range(len(parts) + 1, before + 1):
-                _forget(keys, self._service, _part(name, n))
+            if self._part_bytes is None:
+                keys.set_password(self._service, name, value)
+                return
+            before = _Split.read(keys.get_password(self._service, name))
+            parts = _parts(value, self._part_bytes)
+            if parts:
+                split = _Split(uuid4().hex[:8], len(parts), len(value))
+                for part_name, part in zip(split.names(name), parts, strict=True):
+                    keys.set_password(self._service, part_name, part)
+                keys.set_password(self._service, name, split.head())
+            else:
+                keys.set_password(self._service, name, value)
+            if before is not None:
+                for part_name in before.names(name):
+                    _forget(keys, self._service, part_name)
 
         self._bounded(store)
 
@@ -97,19 +110,14 @@ class KeychainSecrets:
         """Forget the secret; forgetting one that isn't there is fine."""
 
         def delete(keys: KeyringBackend) -> None:
-            count = _part_count(keys.get_password(self._service, name)) or 0
+            split = None
+            if self._part_bytes is not None:
+                split = _Split.read(keys.get_password(self._service, name))
             _forget(keys, self._service, name)
-            for n in range(1, count + 1):
-                _forget(keys, self._service, _part(name, n))
+            for part_name in split.names(name) if split is not None else ():
+                _forget(keys, self._service, part_name)
 
         self._bounded(delete)
-
-    def _parts(self, value: str) -> list[str]:
-        """Split `value` when it is too long for one credential, or would read as a mark."""
-        size = self._part_length
-        if size is None or (len(value) <= size and not value.startswith(_SPLIT_MARK)):
-            return []
-        return [value[start : start + size] for start in range(0, len(value), size)] or [""]
 
     def _bounded[T](self, call: Callable[[KeyringBackend], T]) -> T:
         # A daemon thread per call, so one that never returns can't hold up the next.
@@ -134,15 +142,51 @@ class KeychainSecrets:
         return outcome[0]
 
 
-def _part(name: str, number: int) -> str:
-    return f"{name}#{number}"
+@dataclass(frozen=True)
+class _Split:
+    """The head of a secret kept in parts: their generation, count and joined length."""
+
+    generation: str
+    count: int
+    length: int
+
+    @staticmethod
+    def read(head: str | None) -> "_Split | None":
+        if head is None or not head.startswith(_SPLIT_MARK):
+            return None
+        fields = head.removeprefix(_SPLIT_MARK).split(":")
+        if len(fields) != 3 or not all(field.isalnum() for field in fields):  # noqa: PLR2004
+            return None
+        generation, count, length = fields
+        if not (count.isdecimal() and length.isdecimal()):
+            return None
+        return _Split(generation, int(count), int(length))
+
+    def head(self) -> str:
+        return f"{_SPLIT_MARK}{self.generation}:{self.count}:{self.length}"
+
+    def names(self, name: str) -> list[str]:
+        return [f"{name}#{self.generation}#{number}" for number in range(1, self.count + 1)]
 
 
-def _part_count(head: str | None) -> int | None:
-    if head is None or not head.startswith(_SPLIT_MARK):
-        return None
-    count = head.removeprefix(_SPLIT_MARK)
-    return int(count) if count.isdecimal() else None
+def _parts(value: str, part_bytes: int) -> list[str]:
+    """Split `value` into parts of at most `part_bytes` in UTF-16, or none if it fits whole.
+
+    A value that would read as a head is split too, so it reads back as written.
+    """
+    if len(value.encode("utf-16-le")) <= part_bytes and not value.startswith(_SPLIT_MARK):
+        return []
+    parts: list[str] = []
+    current: list[str] = []
+    size = 0
+    for character in value:
+        width = len(character.encode("utf-16-le"))
+        if size + width > part_bytes:
+            parts.append("".join(current))
+            current, size = [], 0
+        current.append(character)
+        size += width
+    return [*parts, "".join(current)]
 
 
 def _forget(keys: KeyringBackend, service: str, name: str) -> None:

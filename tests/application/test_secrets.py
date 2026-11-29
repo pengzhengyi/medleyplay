@@ -53,12 +53,32 @@ class LockedKeyring(MemoryKeyring):
 
 
 class SmallKeyring(MemoryKeyring):
-    """A store that keeps at most twenty characters per secret, as a credential has a size."""
+    """A store that keeps at most forty characters per secret, as a credential has a size."""
 
     def set_password(self, service: str, username: str, password: str) -> None:
-        if len(password) > 20:
+        if len(password) > 40:
             raise ValueError(password)
         super().set_password(service, username, password)
+
+
+class FailingKeyring(SmallKeyring):
+    """A small store whose writes fail from the `fail_at`-th on, as if it were killed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.writes = 0
+        self.fail_at: int | None = None
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.writes += 1
+        if self.fail_at is not None and self.writes >= self.fail_at:
+            raise KeyringLocked
+        super().set_password(service, username, password)
+
+
+def _split(backend: KeyringBackend) -> KeychainSecrets:
+    """Secrets kept in parts of 20 UTF-16 bytes: ten plain characters each."""
+    return KeychainSecrets(backend=backend, part_bytes=20)
 
 
 def test_a_secret_is_kept_replaced_and_forgotten() -> None:
@@ -112,23 +132,29 @@ def test_the_real_keychain_keeps_and_forgets_a_secret() -> None:
 
 def test_a_secret_longer_than_one_credential_is_kept_in_parts() -> None:
     backend = SmallKeyring()
-    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets = _split(backend)
 
     secrets.set("3:bilibili", "SESSDATA=" + "x" * 25)
 
     assert secrets.get("3:bilibili") == "SESSDATA=" + "x" * 25
-    assert sorted(name for _, name in backend.items) == [
-        "3:bilibili",
-        "3:bilibili#1",
-        "3:bilibili#2",
-        "3:bilibili#3",
-        "3:bilibili#4",
-    ]
+    assert len(backend.items) == 1 + 4
+
+
+def test_parts_are_measured_as_the_store_keeps_them_in_utf_16() -> None:
+    backend = SmallKeyring()
+    secrets = _split(backend)
+    # Each of these takes two UTF-16 units, so five fill a part of 20 bytes.
+    notes = "\U0001d11e" * 12
+
+    secrets.set("3:bilibili", notes)
+
+    assert secrets.get("3:bilibili") == notes
+    assert len(backend.items) == 1 + 3
 
 
 def test_a_shorter_secret_replacing_a_split_one_leaves_no_parts_behind() -> None:
     backend = SmallKeyring()
-    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets = _split(backend)
     secrets.set("3:bilibili", "y" * 35)
 
     secrets.set("3:bilibili", "short")
@@ -139,9 +165,32 @@ def test_a_shorter_secret_replacing_a_split_one_leaves_no_parts_behind() -> None
     )
 
 
+def test_a_split_secret_replacing_another_leaves_only_its_own_parts() -> None:
+    backend = SmallKeyring()
+    secrets = _split(backend)
+    secrets.set("3:bilibili", "y" * 35)
+
+    secrets.set("3:bilibili", "z" * 25)
+
+    assert (secrets.get("3:bilibili"), len(backend.items)) == ("z" * 25, 1 + 3)
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
+def test_a_replacement_cut_short_leaves_the_old_secret_whole(fail_at: int) -> None:
+    backend = FailingKeyring()
+    secrets = _split(backend)
+    secrets.set("3:bilibili", "y" * 35)
+    backend.writes, backend.fail_at = 0, fail_at
+
+    with pytest.raises(KeychainUnavailableError):
+        secrets.set("3:bilibili", "z" * 35)
+
+    assert secrets.get("3:bilibili") == "y" * 35
+
+
 def test_forgetting_a_split_secret_forgets_every_part() -> None:
     backend = SmallKeyring()
-    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets = _split(backend)
     secrets.set("3:bilibili", "z" * 35)
 
     secrets.delete("3:bilibili")
@@ -151,16 +200,27 @@ def test_forgetting_a_split_secret_forgets_every_part() -> None:
 
 def test_a_split_secret_missing_a_part_is_not_returned_cut_short() -> None:
     backend = SmallKeyring()
-    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets = _split(backend)
     secrets.set("3:bilibili", "w" * 35)
-    del backend.items[KEYCHAIN_SERVICE, "3:bilibili#2"]
+    [second] = [key for key in backend.items if key[1].endswith("#2")]
+    del backend.items[second]
 
     assert secrets.get("3:bilibili") is None
 
 
-def test_a_secret_that_reads_like_a_split_mark_is_kept_as_written() -> None:
-    secrets = KeychainSecrets(backend=SmallKeyring(), part_length=10)
+def test_a_secret_that_reads_like_a_split_head_is_kept_as_written() -> None:
+    secrets = _split(SmallKeyring())
 
-    secrets.set("3:bilibili", "medleyplay-split:2")
+    secrets.set("3:bilibili", "medleyplay-split:ab12:2:9")
 
-    assert secrets.get("3:bilibili") == "medleyplay-split:2"
+    assert secrets.get("3:bilibili") == "medleyplay-split:ab12:2:9"
+
+
+def test_without_parts_a_secret_is_written_without_reading_the_store_first() -> None:
+    backend = StalledKeyring()
+    secrets = KeychainSecrets(backend=backend, timeout=timedelta(seconds=1))
+
+    secrets.set("3:bilibili", "SESSDATA=1")
+    backend.release.set()
+
+    assert backend.items == {(KEYCHAIN_SERVICE, "3:bilibili"): "SESSDATA=1"}

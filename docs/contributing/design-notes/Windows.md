@@ -70,7 +70,7 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
 | `limits` | `file_size_limit(max_bytes)` raising `FileTooLargeError`; `ENFORCES_FILE_SIZE` | `RLIMIT_FSIZE`, with `SIGXFSZ` ignored | no limit; the caller checks the size |
 | `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `runtime_root()`, `runtime_prefix()`, `names_a_stream(path)` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; `/tmp` and `medleyplay-<uid>-`; never | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay\run` and `medleyplay-`; a `:` after the drive |
-| `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; for a new folder, a protected access list for the account, the system and administrators set with `icacls`, the folder removed again if that fails; false |
+| `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; for a new or empty folder, a protected access list for the account, the system and administrators set with `icacls`, a new folder removed again if that fails; false |
 
 Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread`, the
 `os.O_NOFOLLOW` family, `os.killpg`, `os.link` and `os.replace` outside
@@ -134,9 +134,11 @@ removed through `host_os.files`.
     "Authenticated Users".
 11. **Long secrets are split.** The Credential Manager keeps about 1,280
     characters in one credential, and a linked-account login can be far longer.
-    On Windows the secrets store splits a value longer than 1,200 characters into
-    `name#1`, `name#2` and so on, under a head that counts them, and joins them
-    back; a missing part reads as no secret rather than a shorter one. It uses the
+    On Windows the secrets store splits a value longer than 2,400 bytes of UTF-16
+    into parts under a generation of its own, `name#<gen>#1`, `name#<gen>#2` and so
+    on, and only then points `name` at them with their count and joined length; a
+    replacement cut short leaves the old value whole, and a missing part reads as
+    no secret rather than a shorter one. It uses the
     WinVault backend by name, as macOS names the Keychain.
 12. **The joined album limit on Windows.** POSIX keeps `RLIMIT_FSIZE`. On Windows
     ffmpeg runs with `-fs` at the limit, which stops it a few hundred kilobytes

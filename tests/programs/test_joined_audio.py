@@ -50,8 +50,8 @@ def test_an_encode_stopped_at_the_byte_limit_is_not_a_complete_album(tmp_path: P
     with pytest.raises(AnswerFailedError, match="limit"):
         join_audio(tools, [clip, clip], output, limit)
 
-    size = output.stat().st_size
-    assert size == limit if ENFORCES_FILE_SIZE else size <= limit
+    if ENFORCES_FILE_SIZE:
+        assert output.stat().st_size == limit
 
 
 def test_where_the_system_sets_no_file_limit_ffmpeg_stops_the_album_just_past_it(

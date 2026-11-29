@@ -789,6 +789,7 @@ def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None
                 "--data-dir",
                 str(data),
                 "--safe-mode",
+                "--capture-log",
                 "--host",
                 "127.0.0.1",
                 "--port",

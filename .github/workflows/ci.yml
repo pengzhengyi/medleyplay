@@ -123,6 +123,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # The joined album's size limit on Windows rests on FFmpeg's own -fs.
+      - name: Install FFmpeg
+        run: choco install ffmpeg --no-progress -y
+
       - name: Import every module, test what differs between systems, and run the server
         run: >-
           uv run pytest tests/test_architecture.py tests/host_os

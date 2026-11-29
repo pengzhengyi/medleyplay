@@ -27,6 +27,8 @@ import {
   ArrowsInLineVerticalIcon,
   ArrowsOutLineVerticalIcon,
   CaretRightIcon,
+  CornersInIcon,
+  CornersOutIcon,
   DotsSixVerticalIcon,
   DotsThreeIcon,
   XIcon,
@@ -89,7 +91,8 @@ function rowLabels(t: Words) {
 }
 
 type RowLabels = ReturnType<typeof rowLabels>;
-const QueuePlacesContext = createContext<ReadonlyMap<string, number>>(new Map<string, number>());
+type PlaceOf = (key: string) => { readonly place: number; readonly last: number } | undefined;
+const QueuePlacesContext = createContext<PlaceOf>(() => undefined);
 const QueuePanelIdContext = createContext("queue");
 
 /** What plays after the current Track, and in its History tab, what played. */
@@ -101,6 +104,8 @@ export function QueuePanel({
   announceIn,
   showFoldAll = false,
   windowed = false,
+  minimized = false,
+  onResize,
 }: {
   readonly player: Player;
   /** The sleep timer, set from the panel's header. */
@@ -112,11 +117,14 @@ export function QueuePanel({
   readonly announceIn?: HTMLElement | null;
   readonly showFoldAll?: boolean;
   readonly windowed?: boolean;
+  readonly minimized?: boolean;
+  readonly onResize?: () => void;
 }) {
   const words = useWords();
   const locale = useFormattingLocale();
   const [tab, setTab] = useState<Tab>("queue");
   const [showAll, setShowAll] = useState(false);
+  const view = useRef<HTMLSelectElement>(null);
   const history = useHistory(tab === "history");
   // Whether History's Clear is asking once more.
   const [asking, setAsking] = useState(false);
@@ -124,7 +132,10 @@ export function QueuePanel({
   const now = useNow();
   // The split files whose songs are folded away, by the file's id.
   const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
-  const rows = useMemo(() => rowsOf(entries, tracks), [entries, tracks]);
+  const rows = useMemo(
+    () => (minimized ? [] : rowsOf(entries, tracks)),
+    [entries, tracks, minimized],
+  );
   const albums = useMemo(
     () => rows.flatMap((row) => (row.kind === "album" ? [row.fileId] : [])),
     [rows],
@@ -141,12 +152,14 @@ export function QueuePanel({
   }, []);
   const foldAllLabel = allExpanded ? words("Collapse all") : words("Expand all");
   const clearLabel = words("Clear Up next");
+  const resizeLabel = words(minimized ? "Expand queue" : "Minimize queue");
   const lengthMs = useMemo(() => {
+    if (minimized) return undefined;
     const durations = entries.map((entry) => tracks.get(entry.trackId)?.duration_ms);
     return durations.every((duration) => typeof duration === "number")
       ? durations.reduce((sum, duration) => sum + duration, 0)
       : undefined;
-  }, [entries, tracks]);
+  }, [entries, tracks, minimized]);
   // Only a queue playing on to its end ends at a time on the clock.
   const ending =
     player.status.kind === "playing" &&
@@ -161,120 +174,240 @@ export function QueuePanel({
 
   return (
     <QueuePanelIdContext value={id}>
-      <section id={id} className="queue" aria-label={words("Up next")}>
+      <section
+        id={id}
+        className={minimized ? "queue queue-compact" : "queue"}
+        aria-label={words("Up next")}
+      >
         <header>
-          <div className="queue-tabs" role="tablist" aria-label={words("Up next or History")}>
-            {TABS.map(([each, name]) => (
-              <button
-                key={each}
-                type="button"
-                role="tab"
-                id={`${id}-${each}-tab`}
-                aria-selected={tab === each}
-                aria-controls={`${id}-${each}`}
-                tabIndex={tab === each ? 0 : -1}
-                onClick={() => {
-                  setTab(each);
-                }}
-                onKeyDown={(event: KeyboardEvent) => {
-                  // The arrow keys move between the two tabs, as a tab list's do.
-                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                    const other = each === "queue" ? "history" : "queue";
-                    setTab(other);
-                    document.getElementById(`${id}-${other}-tab`)?.focus();
-                  }
-                }}
-              >
-                {words(name)}
-              </button>
-            ))}
-          </div>
-          {tab === "queue" ? (
-            <div className="queue-actions">
-              <SleepTimerMenu timer={sleep} container={announceIn} />
-              {showFoldAll && albums.length > 0 && (
-                <Hint name={foldAllLabel} keys={[]}>
+          {minimized ? (
+            <select
+              ref={view}
+              className="queue-view"
+              aria-label={words("Up next or History")}
+              value={tab}
+              onChange={(event) => {
+                setTab(event.currentTarget.value === "history" ? "history" : "queue");
+              }}
+            >
+              {TABS.map(([each, name]) => (
+                <option key={each} value={each}>
+                  {words(name)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="queue-tabs" role="tablist" aria-label={words("Up next or History")}>
+              {TABS.map(([each, name]) => (
+                <button
+                  key={each}
+                  type="button"
+                  role="tab"
+                  id={`${id}-${each}-tab`}
+                  aria-selected={tab === each}
+                  aria-controls={`${id}-${each}`}
+                  tabIndex={tab === each ? 0 : -1}
+                  onClick={() => {
+                    setTab(each);
+                  }}
+                  onKeyDown={(event: KeyboardEvent) => {
+                    // The arrow keys move between the two tabs, as a tab list's do.
+                    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                      const other = each === "queue" ? "history" : "queue";
+                      setTab(other);
+                      document.getElementById(`${id}-${other}-tab`)?.focus();
+                    }
+                  }}
+                >
+                  {words(name)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="queue-actions">
+            {!minimized && tab === "queue" && (
+              <>
+                <SleepTimerMenu timer={sleep} container={announceIn} />
+                {showFoldAll && albums.length > 0 && (
+                  <Hint name={foldAllLabel} keys={[]}>
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={foldAllLabel}
+                      aria-controls={`${id}-queue`}
+                      onClick={() => {
+                        setFolded(allExpanded ? new Set(albums) : new Set());
+                      }}
+                    >
+                      {allExpanded ? (
+                        <ArrowsInLineVerticalIcon aria-hidden />
+                      ) : (
+                        <ArrowsOutLineVerticalIcon aria-hidden />
+                      )}
+                    </button>
+                  </Hint>
+                )}
+                <Hint name={clearLabel} keys={[]}>
                   <button
                     type="button"
                     className="icon"
-                    aria-label={foldAllLabel}
-                    aria-controls={`${id}-queue`}
-                    onClick={() => {
-                      setFolded(allExpanded ? new Set(albums) : new Set());
-                    }}
+                    aria-label={clearLabel}
+                    onClick={player.clear}
+                    disabled={entries.length === 0}
                   >
-                    {allExpanded ? (
-                      <ArrowsInLineVerticalIcon aria-hidden />
-                    ) : (
-                      <ArrowsOutLineVerticalIcon aria-hidden />
-                    )}
+                    <XIcon aria-hidden />
                   </button>
                 </Hint>
-              )}
-              <Hint name={clearLabel} keys={[]}>
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label={clearLabel}
-                  onClick={player.clear}
-                  disabled={entries.length === 0}
-                >
-                  <XIcon aria-hidden />
-                </button>
-              </Hint>
-            </div>
-          ) : (
-            <HistoryClear
-              history={history}
-              onAsk={() => {
-                setAsking(true);
-              }}
-            />
-          )}
-        </header>
-        {tab === "history" ? (
-          <div role="tabpanel" id={`${id}-history`} aria-labelledby={`${id}-history-tab`}>
-            {asking && (
-              <ClearQuestion
+              </>
+            )}
+            {!minimized && tab === "history" && (
+              <HistoryClear
                 history={history}
-                onDone={() => {
-                  setAsking(false);
+                onAsk={() => {
+                  setAsking(true);
                 }}
               />
             )}
-            <HistoryList history={history} player={player} tracks={tracks} />
-          </div>
-        ) : (
-          <div role="tabpanel" id={`${id}-queue`} aria-labelledby={`${id}-queue-tab`}>
-            {entries.length > 0 && (
-              <p className="queue-length">
-                {formatQueueLength(entries.length, lengthMs, ending, { locale, t: words })}
-              </p>
-            )}
-            {entries.length === 0 ? (
-              <p className="empty">
-                {words("Nothing queued. Add a Track from the list to play it later.")}
-              </p>
-            ) : (
-              <QueueContents
-                entries={entries}
-                rows={rows}
-                tracks={tracks}
-                folded={folded}
-                onFold={fold}
-                playAt={player.playAt}
-                move={player.move}
-                remove={player.remove}
-                announceIn={announceIn}
-                windowed={windowed}
-                showAll={showAll}
-                onShowAllChange={setShowAll}
-              />
+            {onResize !== undefined && (
+              <Hint name={resizeLabel} keys={[]}>
+                <button
+                  type="button"
+                  className="icon queue-resize"
+                  aria-label={resizeLabel}
+                  aria-expanded={!minimized}
+                  aria-controls={`${id}-body`}
+                  onClick={() => {
+                    setAsking(false);
+                    onResize();
+                  }}
+                >
+                  {minimized ? <CornersOutIcon aria-hidden /> : <CornersInIcon aria-hidden />}
+                </button>
+              </Hint>
             )}
           </div>
-        )}
+        </header>
+        <div id={`${id}-body`}>
+          {tab === "history" ? (
+            <div
+              role={minimized ? undefined : "tabpanel"}
+              id={`${id}-history`}
+              aria-labelledby={minimized ? undefined : `${id}-history-tab`}
+            >
+              {asking && (
+                <ClearQuestion
+                  history={history}
+                  onDone={() => {
+                    setAsking(false);
+                  }}
+                />
+              )}
+              <HistoryList history={history} player={player} tracks={tracks} compact={minimized} />
+            </div>
+          ) : minimized ? (
+            <CompactUpcoming
+              entry={entries[0]}
+              count={entries.length}
+              player={player}
+              tracks={tracks}
+              sleep={sleep}
+              container={announceIn}
+              onSongAction={() => view.current?.focus()}
+            />
+          ) : (
+            <div role="tabpanel" id={`${id}-queue`} aria-labelledby={`${id}-queue-tab`}>
+              {entries.length > 0 && (
+                <p className="queue-length">
+                  {formatQueueLength(entries.length, lengthMs, ending, { locale, t: words })}
+                </p>
+              )}
+              {entries.length === 0 ? (
+                <p className="empty">
+                  {words("Nothing queued. Add a Track from the list to play it later.")}
+                </p>
+              ) : (
+                <QueueContents
+                  entries={entries}
+                  rows={rows}
+                  tracks={tracks}
+                  folded={folded}
+                  onFold={fold}
+                  playAt={player.playAt}
+                  move={player.move}
+                  remove={player.remove}
+                  announceIn={announceIn}
+                  windowed={windowed}
+                  showAll={showAll}
+                  onShowAllChange={setShowAll}
+                />
+              )}
+            </div>
+          )}
+        </div>
       </section>
     </QueuePanelIdContext>
+  );
+}
+
+function CompactUpcoming({
+  entry,
+  count,
+  player,
+  tracks,
+  sleep,
+  container,
+  onSongAction,
+}: {
+  readonly entry: Entry | undefined;
+  readonly count: number;
+  readonly player: Player;
+  readonly tracks: ReadonlyMap<number, Track>;
+  readonly sleep: SleepTimer;
+  readonly container: HTMLElement | null | undefined;
+  readonly onSongAction: () => void;
+}) {
+  const t = useWords();
+  const labels = rowLabels(t);
+  const key = entry?.key;
+  const placeOf = useCallback<PlaceOf>(
+    (asked) => (asked === key ? { place: 0, last: count - 1 } : undefined),
+    [count, key],
+  );
+  const track = entry === undefined ? undefined : tracks.get(entry.trackId);
+  return (
+    <div className="queue-compact-upcoming">
+      {entry === undefined ? (
+        <p className="empty">{t("Nothing queued.")}</p>
+      ) : (
+        <QueuePlacesContext value={placeOf}>
+          <ol>
+            <li className="queue-compact-entry" key={entry.key}>
+              <QueueItemBody
+                entryKey={entry.key}
+                title={track?.title ?? labels.missingTrack}
+                track={track}
+                t={t}
+                labels={labels}
+                container={container}
+                playAt={(key, seconds) => {
+                  onSongAction();
+                  player.playAt(key, seconds);
+                }}
+                move={(key, to) => {
+                  onSongAction();
+                  player.move(key, to);
+                }}
+                remove={(key) => {
+                  onSongAction();
+                  player.remove(key);
+                }}
+              />
+            </li>
+          </ol>
+        </QueuePlacesContext>
+      )}
+      <SleepTimerMenu timer={sleep} container={container} />
+    </div>
   );
 }
 
@@ -307,6 +440,13 @@ const QueueContents = memo(function QueueContents({
   const labels = useMemo(() => rowLabels(words), [words]);
   const songsIn = useMemo(() => songsByFile([...tracks.values()]), [tracks]);
   const places = useMemo(() => new Map(entries.map(({ key }, index) => [key, index])), [entries]);
+  const menuPlaceOf = useCallback<PlaceOf>(
+    (key) => {
+      const place = places.get(key);
+      return place === undefined ? undefined : { place, last: entries.length - 1 };
+    },
+    [entries.length, places],
+  );
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<{
     readonly key: string;
@@ -525,7 +665,7 @@ const QueueContents = memo(function QueueContents({
       }}
       cancelDrop={() => invalidated}
     >
-      <QueuePlacesContext value={places}>
+      <QueuePlacesContext value={menuPlaceOf}>
         <SortableContext
           items={sortableKeys}
           strategy={verticalListSortingStrategy}
@@ -918,11 +1058,11 @@ function QueueItemMenuContent({
   readonly entryKey: string;
   readonly labels: RowLabels;
 } & Pick<Player, "move" | "remove">) {
-  const places = useContext(QueuePlacesContext);
   const panelId = useContext(QueuePanelIdContext);
-  const place = places.get(entryKey);
-  if (place === undefined) return null;
-  const last = places.size - 1;
+  const placeOf = useContext(QueuePlacesContext);
+  const position = placeOf(entryKey);
+  if (position === undefined) return null;
+  const { place, last } = position;
   const moves = [
     { key: "top", label: labels.moveToTop, to: 0, icon: ArrowLineUpIcon },
     { key: "up", label: labels.moveUp, to: place - 1, icon: ArrowUpIcon },

@@ -2,8 +2,8 @@
 
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import type { Result } from "axe-core";
-import type { Track } from "../../src/api";
 
+import type { Track } from "../../src/api";
 import { requireAccessible, scan } from "./scan";
 
 const main = (page: Page) => page.getByRole("main");
@@ -272,9 +272,84 @@ test.describe("coarse pointer", () => {
         "Reorder Charlie",
       );
       await expect(move).toBeFocused();
+
+      await page.setViewportSize({ width: 820, height: 665 });
+      await queue.getByRole("button", { name: "Minimize queue" }).tap();
+      const expand = queue.getByRole("button", { name: "Expand queue" });
+      await expect(expand).toBeVisible();
+      await expect(queue.getByRole("combobox", { name: "Up next or History" })).toBeVisible();
+      await expect(queue.getByRole("listitem")).toHaveCount(1);
+      await expect(
+        queue.getByRole("button", { name: "Up next actions for Charlie" }),
+      ).toBeVisible();
+      await scan(page, "Minimized Up next, touch tablet", info);
+      await expand.press("Enter");
+      const minimize = queue.getByRole("button", { name: "Minimize queue" });
+      await expect(minimize).toBeFocused();
+      await expect(queue.getByRole("button", { name: /^Reorder/u })).toHaveCount(2);
+
+      await page.setViewportSize({ width: 820, height: 300 });
+      await player(page).evaluate((element) => {
+        element.style.minHeight = "175px";
+      });
+      await expect(minimize).toBeInViewport({ ratio: 1 });
+      await minimize.tap();
+      const next = queue.getByRole("button", { name: "Up next actions for Charlie" });
+      await next.scrollIntoViewIfNeeded();
+      await expect(next).toBeInViewport({ ratio: 1 });
     },
   );
 });
+
+test(
+  "a tall player leaves room to scroll and operate the queue on a tablet",
+  { tag: "@queue-clearance" },
+  async ({ page, request }) => {
+    const tracks = (await (await request.get("/api/tracks")).json()) as Track[];
+    const sample = tracks.find((track) => track.title === "Alpha");
+    if (sample === undefined) throw new Error("Missing Alpha fixture.");
+    await page.route("**/api/tracks", (route) =>
+      route.fulfill({
+        json: [
+          { ...sample, title: "First song" },
+          ...Array.from({ length: 20 }, (_, i) => ({
+            ...sample,
+            id: 10_000 + i,
+            title: `Queued song ${String(i + 1).padStart(2, "0")}`,
+          })),
+        ],
+      }),
+    );
+    await page.setViewportSize({ width: 820, height: 640 });
+    await page.goto("/");
+    await main(page).getByRole("button", { name: "First song", exact: true }).click();
+    const play = player(page);
+    await play.getByRole("button", { name: "Pause" }).click();
+    await play.getByRole("button", { name: "Up next", exact: true }).click();
+    const queue = page.getByRole("region", { name: "Up next", exact: true });
+    await expect(queue.getByRole("button", { name: /^Reorder/u })).toHaveCount(20);
+
+    await play.evaluate((element) => {
+      element.style.paddingBlockEnd = "8rem";
+    });
+
+    for (const width of [820, 1180]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect
+        .poll(async () => {
+          const [panel, deck] = await Promise.all([queue.boundingBox(), play.boundingBox()]);
+          return panel && deck ? deck.y - (panel.y + panel.height) : -1;
+        })
+        .toBeGreaterThanOrEqual(6);
+      const last = queue.getByRole("button", { name: "Up next actions for Queued song 20" });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(queue.getByRole("button", { name: "Minimize queue" })).toBeInViewport({
+        ratio: 1,
+      });
+    }
+  },
+);
 
 async function expectReachable(control: Locator): Promise<void> {
   await expect(control).toBeInViewport({ ratio: 1 });

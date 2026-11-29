@@ -817,6 +817,17 @@ and its last button folds or opens them all. A link that names a section, such a
 | 48rem to 64rem | Tabs under the header | A panel opened from the player |
 | Up to 48rem | A tab bar along the bottom, below the player | A sheet opened from the player |
 
+**Up next** in the Library fits between the header and the floating player,
+using their measured heights. The list scrolls without hiding the queue
+controls. In short touch layouts, the page header can scroll away, so the queue
+uses the space above the player and its controls scroll with the list.
+**Minimize queue** replaces the tabs with an **Up next / History**
+selector and shows just the first upcoming song or the most recent play.
+Song actions remain next to that song; bulk actions stay in the full list.
+**Expand queue** restores the selected list. The browser remembers the size
+separately from whether the small-screen overlay is open. This does not
+change the queue in Now Playing.
+
 Wider than 64rem, the rail sits on a surface of its own with a soft shadow,
 quieter than Up next's, and the wordmark above it takes its width, so the search
 starts where the page does. The view shown is lit as a pill set in from the

@@ -55,6 +55,25 @@ const controlsOf = (row: Element) => [
   ...row.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
 ];
 
+function measureQueueHeader(pane: HTMLElement) {
+  const header = pane.querySelector<HTMLElement>(":scope > header");
+  const sticky = header !== null && getComputedStyle(header).position === "sticky";
+  const bounds = header?.getBoundingClientRect();
+  return {
+    sticky,
+    height: sticky ? (bounds?.height ?? 0) : 0,
+    inset: sticky && bounds ? Math.max(0, bounds.bottom - pane.getBoundingClientRect().top) : 0,
+  };
+}
+
+function showRow(pane: HTMLElement, row: HTMLElement, inset: number): void {
+  const box = row.getBoundingClientRect();
+  const bounds = pane.getBoundingClientRect();
+  const top = bounds.top + inset;
+  if (box.top < top) pane.scrollTop += box.top - top;
+  else if (box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
+}
+
 /** Render selected queue rows inside their existing scroll panel, with a complete-list fallback. */
 export function QueueWindow({
   rows,
@@ -88,6 +107,7 @@ export function QueueWindow({
   const renderAll = all || rows.length <= 50;
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const [margin, setMargin] = useState(0);
+  const [headerInset, setHeaderInset] = useState(0);
   const [focused, setFocused] = useState<string>();
   const [menus, setMenus] = useState<readonly string[]>([]);
   const [pending, setPending] = useState<FocusRequest>();
@@ -96,7 +116,7 @@ export function QueueWindow({
   const anchor = useRef<Anchor | undefined>(undefined);
   const previousRows = useRef(rows);
   const anchorPending = useRef(false);
-  const geometry = useRef({ width: 0, font: "" });
+  const geometry = useRef({ width: 0, font: "", headerHeight: 0, sticky: false });
   const restorationFrame = useRef<number | undefined>(undefined);
   const probe = useRef<HTMLSpanElement>(null);
   const consumedFocus = useRef(focusRequest);
@@ -161,6 +181,7 @@ export function QueueWindow({
       }),
     overscan: 4,
     scrollMargin: margin,
+    scrollPaddingStart: headerInset,
     enabled: !renderAll,
     rangeExtractor: (range) =>
       retainedQueueRows(rows, defaultRangeExtractor(range), pins, dragKeys, indexed),
@@ -179,11 +200,14 @@ export function QueueWindow({
   }, []);
 
   const recordAnchor = useCallback(() => {
+    if (!pane) return;
+    const header = measureQueueHeader(pane);
     if (
-      !pane ||
       !listRef.current ||
       anchorPending.current ||
       geometry.current.width !== pane.clientWidth ||
+      geometry.current.headerHeight !== header.height ||
+      geometry.current.sticky !== header.sticky ||
       geometry.current.font !== getComputedStyle(document.documentElement).fontSize
     )
       return;
@@ -191,7 +215,7 @@ export function QueueWindow({
       anchor.current = undefined;
       return;
     }
-    const top = pane.getBoundingClientRect().top;
+    const top = pane.getBoundingClientRect().top + header.inset;
     const row = [...listRef.current.querySelectorAll<HTMLElement>("[data-queue-row]")].find(
       (element) => element.getBoundingClientRect().bottom > top + 1,
     );
@@ -204,17 +228,38 @@ export function QueueWindow({
     const panel = list?.closest<HTMLElement>(".queue");
     if (!list || !panel) return;
     setPane(panel);
+    const originalScrollPadding = panel.style.scrollPaddingBlockStart;
+    const header = measureQueueHeader(panel);
     geometry.current = {
       width: panel.clientWidth,
       font: getComputedStyle(document.documentElement).fontSize,
+      headerHeight: header.height,
+      sticky: header.sticky,
+    };
+    const updateInset = () => {
+      const inset = measureQueueHeader(panel).inset;
+      setHeaderInset(inset);
+      panel.style.scrollPaddingBlockStart = `${String(inset)}px`;
     };
     const update = () => {
       setMargin(
         list.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop,
       );
       const nextFont = getComputedStyle(document.documentElement).fontSize;
-      if (geometry.current.width !== panel.clientWidth || geometry.current.font !== nextFont) {
-        geometry.current = { width: panel.clientWidth, font: nextFont };
+      const measuredHeader = measureQueueHeader(panel);
+      updateInset();
+      if (
+        geometry.current.width !== panel.clientWidth ||
+        geometry.current.font !== nextFont ||
+        geometry.current.headerHeight !== measuredHeader.height ||
+        geometry.current.sticky !== measuredHeader.sticky
+      ) {
+        geometry.current = {
+          width: panel.clientWidth,
+          font: nextFont,
+          headerHeight: measuredHeader.height,
+          sticky: measuredHeader.sticky,
+        };
         anchorPending.current = true;
         setRestoreKey(anchor.current?.key);
         setGeometryRevision((revision) => revision + 1);
@@ -222,14 +267,18 @@ export function QueueWindow({
       }
     };
     update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(panel);
-    observer.observe(document.documentElement);
-    if (probe.current) observer.observe(probe.current);
-    for (const child of panel.children) if (child !== list) observer.observe(child);
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
+    observer?.observe(panel);
+    observer?.observe(document.documentElement);
+    if (probe.current) observer?.observe(probe.current);
+    for (const child of panel.children) if (child !== list) observer?.observe(child);
+    window.addEventListener("resize", update);
+    panel.addEventListener("scroll", updateInset);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      panel.removeEventListener("scroll", updateInset);
+      panel.style.scrollPaddingBlockStart = originalScrollPadding;
     };
   }, [listRef, virtualizer, renderAll]);
 
@@ -276,7 +325,10 @@ export function QueueWindow({
         ].find((element) => element.dataset.queueRow === key);
         if (element) {
           pane.scrollTop +=
-            element.getBoundingClientRect().top - pane.getBoundingClientRect().top - saved.offset;
+            element.getBoundingClientRect().top -
+            pane.getBoundingClientRect().top -
+            measureQueueHeader(pane).inset -
+            saved.offset;
         } else if (!renderAll)
           virtualizer.scrollToIndex(index, { align: "start", behavior: "auto" });
       };
@@ -294,7 +346,7 @@ export function QueueWindow({
       return;
     }
     anchorPending.current = false;
-  }, [rows, pane, listRef, renderAll, virtualizer, geometryRevision, keyboardKeys]);
+  }, [rows, pane, listRef, renderAll, virtualizer, geometryRevision, keyboardKeys, headerInset]);
   useEffect(
     () => () => {
       if (restorationFrame.current !== undefined) cancelAnimationFrame(restorationFrame.current);
@@ -355,17 +407,12 @@ export function QueueWindow({
     }
     if (element) {
       if (!renderAll) virtualizer.scrollToIndex(index, { align: "auto", behavior: "auto" });
-      else if (pane) {
-        const box = element.getBoundingClientRect();
-        const bounds = pane.getBoundingClientRect();
-        if (box.top < bounds.top) pane.scrollTop += box.top - bounds.top;
-        else if (box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
-      }
+      else if (pane) showRow(pane, element, headerInset);
       const buttons = controlsOf(element);
       (request.last ? buttons.at(-1) : buttons[0])?.focus({ preventScroll: true });
       setPending(undefined);
     }
-  }, [pending, rows, listRef, virtualizer, renderAll, pane]);
+  }, [pending, rows, listRef, virtualizer, renderAll, pane, headerInset]);
 
   useLayoutEffect(() => {
     if (!focusRequest || consumedFocus.current === focusRequest) return;
@@ -403,12 +450,9 @@ export function QueueWindow({
         ...(listRef.current?.querySelectorAll<HTMLElement>("[data-queue-row]") ?? []),
       ].find((row) => row.dataset.queueRow === target);
       if (!element) return;
-      const box = element.getBoundingClientRect();
-      const bounds = pane.getBoundingClientRect();
-      if (box.top < bounds.top) pane.scrollTop += box.top - bounds.top;
-      else if (box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
+      showRow(pane, element, headerInset);
     }
-  }, [keyboard.destination, pane, renderAll, indexed, virtualizer, listRef]);
+  }, [keyboard.destination, pane, renderAll, indexed, virtualizer, listRef, headerInset]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLOListElement>) => {
     const cancelingKeyboardMove = event.key === "Tab" && keyboard.destination !== undefined;

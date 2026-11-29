@@ -60,6 +60,7 @@ export function Prototype() {
   const [lastAction, setLastAction] = useState("");
   const [nowPlaying, setNowPlaying] = useState(false);
   const [modalQueue, setModalQueue] = useState(true);
+  const [minimized, setMinimized] = useState(false);
   useEffect(() => {
     const advance = () => {
       dispatch({ type: "next" });
@@ -161,7 +162,21 @@ export function Prototype() {
         </button>
       </nav>
       <button id="before">Before queue</button>
-      <QueuePanel player={player} tracks={tracks} sleep={sleep} showFoldAll windowed />
+      <QueuePanel
+        player={player}
+        tracks={tracks}
+        sleep={sleep}
+        showFoldAll
+        windowed
+        minimized={minimized}
+        {...(new URL(location.href).searchParams.has("resize")
+          ? {
+              onResize: () => {
+                setMinimized((was) => !was);
+              },
+            }
+          : {})}
+      />
       <button id="after">After queue</button>
       <output data-testid="current">{queue.entries[queue.position]?.key ?? "finished"}</output>
       <output data-testid="action">{lastAction}</output>

@@ -25,7 +25,11 @@ async function scrollTo(queue: Locator, offset: number) {
 
 async function anchorOf(queue: Locator) {
   return queue.evaluate((pane) => {
-    const top = pane.getBoundingClientRect().top;
+    const header = pane.querySelector("header");
+    const top =
+      header && getComputedStyle(header).position === "sticky"
+        ? header.getBoundingClientRect().bottom
+        : pane.getBoundingClientRect().top;
     const row = [...pane.querySelectorAll<HTMLElement>("ol > li")].find(
       (row) => row.getBoundingClientRect().bottom > top + 1,
     );
@@ -33,6 +37,130 @@ async function anchorOf(queue: Locator) {
     return { key: row.dataset.queueRow, offset: row.getBoundingClientRect().top - top };
   });
 }
+
+test("sticky queue headers leave keyboard destinations and restored anchors visible", async ({
+  page,
+}) => {
+  const queue = page.locator("#queue");
+  await queue.locator("header").evaluate((header) => {
+    Object.assign(header.style, {
+      position: "sticky",
+      top: "0",
+      zIndex: "1",
+      background: "var(--surface)",
+    });
+    window.dispatchEvent(new Event("resize"));
+  });
+  await scrollTo(queue, 1150);
+  const fold = queue.getByRole("button", { name: "Hide the songs of Group of ten" });
+  await fold.focus();
+  await scrollTo(queue, 3000);
+  const before = await anchorOf(queue);
+  await clickWithoutFocus(fold);
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  await expect
+    .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
+    .toBeLessThan(3);
+  await clickWithoutFocus(page.getByRole("button", { name: "Next", exact: true }));
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  await expect
+    .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
+    .toBeLessThan(3);
+  await page.getByRole("button", { name: "Change text size", exact: true }).click();
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  await expect
+    .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
+    .toBeLessThan(3);
+  for (const name of ["Show all", "Show fewer"]) {
+    await clickWithoutFocus(queue.getByRole("button", { name, exact: true }));
+    await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+    await expect
+      .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
+      .toBeLessThan(3);
+  }
+  const source = queue.locator(`[data-queue-row="${before.key}"] .handle`);
+  await source.focus();
+  await page.keyboard.press("Space");
+  for (let step = 0; step < 10; step++) await page.keyboard.press("ArrowUp");
+  await expect
+    .poll(async () => {
+      const target = await queue.locator("[data-keyboard-target]").boundingBox();
+      const header = await queue.locator("header").boundingBox();
+      return target && header ? target.y - (header.y + header.height) : -1000;
+    })
+    .toBeGreaterThanOrEqual(-1);
+  await page.keyboard.press("Escape");
+  await expect(source).toBeFocused();
+  await expect
+    .poll(async () => {
+      const control = await source.boundingBox();
+      const header = await queue.locator("header").boundingBox();
+      return control && header ? control.y - (header.y + header.height) : -1000;
+    })
+    .toBeGreaterThanOrEqual(-1);
+  await page.keyboard.press("Shift+Tab");
+  await expect
+    .poll(() =>
+      queue.evaluate((pane) => {
+        const header = pane.querySelector("header");
+        return header && document.activeElement instanceof HTMLElement
+          ? document.activeElement.getBoundingClientRect().top -
+              header.getBoundingClientRect().bottom
+          : -1000;
+      }),
+    )
+    .toBeGreaterThanOrEqual(-1);
+  await queue.locator("header").evaluate((header) => {
+    header.style.position = "static";
+    window.dispatchEvent(new Event("resize"));
+  });
+  await expect(queue).toHaveCSS("scroll-padding-block-start", "0px");
+});
+
+test("Show all records sticky-header anchors after scrolling without a resize", async ({
+  page,
+}) => {
+  const queue = page.locator("#queue");
+  await queue.locator("header").evaluate((header) => {
+    Object.assign(header.style, { position: "sticky", top: "0" });
+    window.dispatchEvent(new Event("resize"));
+  });
+  await queue.getByRole("button", { name: "Show all", exact: true }).click();
+  await scrollTo(queue, 3000);
+  const before = await anchorOf(queue);
+
+  await clickWithoutFocus(page.getByRole("button", { name: "Next", exact: true }));
+
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  await expect
+    .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
+    .toBeLessThan(3);
+  await clickWithoutFocus(queue.getByRole("button", { name: "Show fewer", exact: true }));
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+});
+
+test("minimizing a windowed queue preserves fallback mode and compact menu actions", async ({
+  page,
+}) => {
+  await page.goto("/queue-windowing.html?resize=1");
+  const queue = page.locator("#queue");
+  await queue.getByRole("button", { name: "Minimize queue", exact: true }).click();
+  await expect(queue.getByRole("listitem")).toHaveCount(1);
+  await queue.getByRole("button", { name: "Up next actions for Song 0002", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Move to end", exact: true }).click();
+  await expect(page.getByTestId("action")).toHaveText("move:entry:2:498");
+  await expect(queue.getByRole("combobox", { name: "Up next or History" })).toBeFocused();
+  await queue.getByRole("button", { name: "Expand queue", exact: true }).click();
+  await expect.poll(() => queue.getByRole("listitem").count()).toBeLessThan(40);
+  await expect(queue.getByRole("button", { name: "Minimize queue", exact: true })).toBeFocused();
+  await queue.getByRole("button", { name: "Show all", exact: true }).click();
+  await expect(queue.getByRole("listitem")).toHaveCount(500);
+  await queue.getByRole("button", { name: "Minimize queue", exact: true }).click();
+  await expect(queue.getByRole("listitem")).toHaveCount(1);
+  await queue.getByRole("button", { name: "Expand queue", exact: true }).click();
+  await expect(queue.getByRole("button", { name: "Show fewer", exact: true })).toBeVisible();
+  await expect(queue.getByRole("listitem")).toHaveCount(500);
+});
 
 async function clickWithoutFocus(control: Locator) {
   await control.evaluate((element) => {

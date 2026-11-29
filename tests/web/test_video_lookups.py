@@ -484,11 +484,16 @@ def test_a_failed_join_leaves_no_file_and_a_stale_retry_cannot_replace_a_success
 
 
 def _hold_audio_processes(tmp_path: Path, ffmpeg: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the encoder and decoder alive after they open the album's audio pipe."""
-    wrapper = tmp_path / "ffmpeg"
-    wrapper.write_text(
+    """Keep the encoder and decoder alive after they open the album's audio pipe.
+
+    A wrapper named `ffmpeg` comes first on the path: a script with a shebang on
+    POSIX, and on Windows a `ffmpeg.cmd` that runs the same script.
+    """
+    script = tmp_path / ("ffmpeg.py" if sys.platform == "win32" else "ffmpeg")
+    script.write_text(
         f"""#!{sys.executable}
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -498,11 +503,15 @@ for pipe, name in (("pipe:0", "encoder.pid"), ("pipe:1", "decoder.pid")):
         Path({str(tmp_path)!r}, name).write_text(str(os.getpid()))
         time.sleep(60)
         sys.exit(1)
-os.execv({ffmpeg!r}, [{ffmpeg!r}, *sys.argv[1:]])
+sys.exit(subprocess.run([{ffmpeg!r}, *sys.argv[1:]]).returncode)
 """,
         encoding="utf-8",
     )
-    wrapper.chmod(0o700)
+    script.chmod(0o700)
+    if sys.platform == "win32":
+        (tmp_path / "ffmpeg.cmd").write_text(
+            f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8"
+        )
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
 
 

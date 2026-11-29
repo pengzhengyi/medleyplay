@@ -51,7 +51,7 @@ console command says the console is unavailable on this system.
 - [x] Downloads publish durably, playback streams, covers and thumbnails are
       written.
 - [x] Joined album downloads keep their size limit.
-- [ ] The full test suite runs on `windows-latest`; tests of a POSIX-only
+- [x] The full test suite runs on `windows-latest`; tests of a POSIX-only
       feature are marked and skipped there.
 
 ## The host_os package

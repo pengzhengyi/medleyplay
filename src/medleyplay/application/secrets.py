@@ -94,7 +94,10 @@ class KeychainSecrets:
             before = _Split.read(keys.get_password(self._service, name))
             parts = _parts(value, self._part_bytes)
             if parts:
-                split = _Split(uuid4().hex[:8], len(parts), len(value))
+                generation = uuid4().hex[:8]
+                while before is not None and generation == before.generation:
+                    generation = uuid4().hex[:8]
+                split = _Split(generation, len(parts), len(value))
                 for part_name, part in zip(split.names(name), parts, strict=True):
                     keys.set_password(self._service, part_name, part)
                 keys.set_password(self._service, name, split.head())

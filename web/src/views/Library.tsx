@@ -95,6 +95,7 @@ import { AiSetUpContext } from "./aiSetUp";
 import { DeviceManagement, useDeviceManagement } from "./deviceManagement";
 import { Hint } from "./Hint";
 import { setRailCollapsed, setRailMinimized, useRailCollapsed, useRailMinimized } from "../rail";
+import { choice } from "../storedChoice";
 
 /** How long a notice, such as a song added to a Playlist, stays. */
 const NOTICE_MS = 4000;
@@ -102,6 +103,7 @@ const NOTICE_MS = 4000;
 const SEEK_SECONDS = 5;
 /** Where the queue can close, as the page's styles have it; wider, it is always open. */
 const NARROW = "(width <= 64rem)";
+const [setQueueMinimized, useQueueMinimized] = choice("medleyplay.queue-minimized", "yes");
 type LibraryNotice =
   | string
   | { readonly kind: "playlist"; readonly title: string; readonly playlists: readonly string[] }
@@ -213,6 +215,7 @@ export function Library({
   const station = onComputer ? remoteStation : localStation;
   // On a narrow screen the queue opens over the page, from the player.
   const [queueOpen, setQueueOpen] = useState(false);
+  const queueMinimized = useQueueMinimized();
   // When the Mode a check left Offline began, so the header says it is still Offline.
   const [stillSince, setStillSince] = useState<string | null>(null);
   // The view Now Playing was opened over, while it is open; going to another view closes it.
@@ -379,8 +382,8 @@ export function Library({
       );
       libraryLayout.style.setProperty("--player-height", `${String(playerBar.offsetHeight)}px`);
     });
-    measured.observe(header);
-    measured.observe(playerBar);
+    measured.observe(header, { box: "border-box" });
+    measured.observe(playerBar, { box: "border-box" });
     return () => {
       measured.disconnect();
     };
@@ -826,7 +829,7 @@ export function Library({
         setQueueOpen((open) => !open);
       } else {
         document
-          .querySelector<HTMLButtonElement>('#queue [role="tab"][aria-selected="true"]')
+          .querySelector<HTMLElement>('#queue :is(.queue-view, [role="tab"][aria-selected="true"])')
           ?.focus();
       }
     },
@@ -1023,7 +1026,16 @@ export function Library({
           <LibrarySkeleton />
         )}
       </main>
-      <QueuePanel player={player} sleep={sleep} tracks={byId} showFoldAll />
+      <QueuePanel
+        player={player}
+        sleep={sleep}
+        tracks={byId}
+        showFoldAll
+        minimized={queueMinimized}
+        onResize={() => {
+          setQueueMinimized(!queueMinimized);
+        }}
+      />
       <PlayerBar
         ref={deck}
         player={player}

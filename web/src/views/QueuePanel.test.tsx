@@ -17,6 +17,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps the compact sleep timer usable when playback reaches the last song", async () => {
+  const player = playerOf();
+  const sleep = sleepTimerOf();
+  const tracks = new Map([[2, trackOf(2, "Long Road")]]);
+  const { rerender } = render(
+    <QueuePanel player={player} tracks={tracks} sleep={sleep} minimized />,
+  );
+  const user = userEvent.setup();
+
+  await user.click(screen.getByRole("button", { name: "Sleep timer" }));
+  const choice = await screen.findByRole("menuitem", { name: "15 minutes" });
+  choice.focus();
+  rerender(
+    <QueuePanel
+      player={{ ...player, queue: { ...player.queue, position: 1 } }}
+      tracks={tracks}
+      sleep={sleep}
+      minimized
+    />,
+  );
+
+  expect(screen.getByText("Nothing queued.")).toBeVisible();
+  expect(choice).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(sleep.start).toHaveBeenCalledExactlyOnceWith(15);
+});
+
 describe("queue updates during playback", () => {
   it("opens row actions without revisiting queued Track data", async () => {
     const player = playerOf({

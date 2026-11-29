@@ -803,6 +803,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Minimize **Up next** to see just the next queued song or the latest play.
+  Expand it to see the full list. On small screens, the queue stays above the
+  player even when the controls wrap.
 - **Edit details → Album** labels **Track number** explicitly and shows the
   **Disc number** field only when there's evidence of more than one disc.
   You can still add or edit it by hand; album playback order is unchanged.

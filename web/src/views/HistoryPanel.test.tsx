@@ -8,6 +8,7 @@ import { historyOf, preferencesOf, serve, signedIn, trackOf } from "../testing/s
 import { LanguageSelect } from "./LanguageSelect";
 
 afterEach(() => {
+  localStorage.removeItem("medleyplay.queue-minimized");
   vi.unstubAllGlobals();
 });
 
@@ -115,6 +116,68 @@ describe("History", () => {
       "aria-selected",
       "true",
     );
+  });
+
+  it("shows one upcoming song or latest play while minimized and expands the selected view", async () => {
+    await playingIntroWithHistory([playedAgo(2, OUTRO, 5), playedAgo(1, LONG_ROAD, 10)]);
+    const queue = screen.getByRole("region", { name: "Up next" });
+    const panel = within(queue);
+    const user = userEvent.setup();
+
+    await user.click(panel.getByRole("button", { name: "Minimize queue" }));
+    const select = panel.getByRole("combobox", { name: "Up next or History" });
+    expect(panel.getByRole("button", { name: "Expand queue" })).toHaveFocus();
+    expect(select).toHaveValue("queue");
+    expect(upNext()).toEqual(["Long Road"]);
+    expect(panel.getByRole("button", { name: "Sleep timer" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Clear Up next" })).not.toBeInTheDocument();
+
+    await user.selectOptions(select, "history");
+    expect(await panel.findByRole("button", { name: /^Play Outro,/u })).toBeVisible();
+    expect(titlesIn(queue)).toEqual(["Outro"]);
+    expect(panel.getByRole("button", { name: "Add Outro to Up next" })).toBeVisible();
+
+    await user.click(panel.getByRole("button", { name: "Expand queue" }));
+
+    expect(panel.getByRole("button", { name: "Minimize queue" })).toHaveFocus();
+    expect(titlesIn(panel.getByRole("tabpanel", { name: "History" }))).toEqual([
+      "Outro",
+      "Long Road",
+    ]);
+    await user.click(panel.getByRole("tab", { name: "Up next" }));
+    expect(upNext()).toEqual(["Long Road", "Outro"]);
+  });
+
+  it("reopens minimized without changing the Now Playing queue", async () => {
+    localStorage.setItem("medleyplay.queue-minimized", "yes");
+    await playingIntroWithHistory([]);
+    const compact = within(screen.getByRole("region", { name: "Up next" }));
+    expect(compact.getByRole("button", { name: "Expand queue" })).toBeVisible();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Open Now Playing" }));
+    const now = within(screen.getByRole("dialog", { name: "Now Playing" }));
+    await user.click(now.getByRole("button", { name: /^Up next$/u }));
+
+    const queue = within(now.getByRole("region", { name: "Up next" }));
+    expect(queue.getByRole("tab", { name: "Up next" })).toBeVisible();
+    expect(queue.queryByRole("button", { name: "Expand queue" })).not.toBeInTheDocument();
+  });
+
+  it("uses the full queue when moving the only song shown while minimized", async () => {
+    await playingIntroWithHistory([]);
+    const queue = within(screen.getByRole("region", { name: "Up next" }));
+    const user = userEvent.setup();
+
+    await user.click(queue.getByRole("button", { name: "Minimize queue" }));
+    await user.click(queue.getByRole("button", { name: "Up next actions for Long Road" }));
+    await user.click(screen.getByRole("menuitem", { name: "Move to end" }));
+
+    expect(upNext()).toEqual(["Outro"]);
+    expect(queue.getByRole("combobox", { name: "Up next or History" })).toHaveFocus();
+    await user.click(queue.getByRole("button", { name: "Expand queue" }));
+    expect(upNext()).toEqual(["Outro", "Long Road"]);
+    expect(within(screen.getByRole("region", { name: "Player" })).getByText("Intro")).toBeVisible();
   });
 
   it("loads again when the page is shown again, for plays made on other devices", async () => {

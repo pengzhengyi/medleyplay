@@ -6,8 +6,9 @@ accepts gzip; a browser keeps each asset for a year, so each is compressed about
 once per browser per build.
 """
 
+import mimetypes
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, override
 
 from fastapi import status
@@ -29,12 +30,17 @@ NOT_BUILT: Final = """<!doctype html>
 _PAGE: Final = "index.html"
 _ASSETS: Final = "assets/"
 
+# Windows reads the system's types from the registry, which may lack this one.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+
 
 class ClientFiles(StaticFiles):
     """The client's files; any other path outside `/api` answers the page.
 
-    The page is revalidated on every load, so a new build shows at once; the
-    assets' names change with their content, so a browser keeps them for good.
+    A view's address is all in its `#` fragment, so a missing path naming a file, as
+    `/favicon.ico` does, is a 404 rather than the page. The page is revalidated on
+    every load, so a new build shows at once; the assets' names change with their
+    content, so a browser keeps them for good.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -50,8 +56,8 @@ class ClientFiles(StaticFiles):
         try:
             response = await super().get_response(path, scope)
         except HTTPException as error:
-            # A missing asset stays missing; any other path is a view of the page.
-            if error.status_code != status.HTTP_404_NOT_FOUND or url.startswith(_ASSETS):
+            # A missing asset or file stays missing; any other path is a view of the page.
+            if error.status_code != status.HTTP_404_NOT_FOUND or _names_a_file(url):
                 raise
             response = await super().get_response(_PAGE, scope)
         # A 304 sets the headers the browser keeps, so it says "for good" too.
@@ -76,6 +82,10 @@ async def _not_built(scope: Scope, receive: Receive, send: Send) -> None:
     path = str(scope["path"]).removeprefix("/")
     response = _no_route() if _is_api(path) else HTMLResponse(NOT_BUILT)
     await response(scope, receive, send)
+
+
+def _names_a_file(url: str) -> bool:
+    return url.startswith(_ASSETS) or PurePosixPath(url).suffix != ""
 
 
 def _is_api(path: str) -> bool:

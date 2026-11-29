@@ -437,10 +437,11 @@ Find, screen-reader navigation, folding, and dragging keep the complete list.
 
 | Component | Responsibility |
 | --- | --- |
-| `QueueContents` | Own shared translations, stable commands, sortable identities, and the open menu's entry key. |
+| `QueueContents` | Own shared translations, stable commands, sortable identities, and current entry positions. |
 | `QueueItem` | Keep the sortable hook, row click, drag handle, and transform current. |
 | `QueueItemBody` | Reuse the cover, kind mark, title, artist, and menu while their inputs are unchanged. |
-| `QueueItemMenu` | Keep the existing Radix root and trigger; build the menu content only while open. |
+| `QueueItemMenu` | Own local open state and keep the Radix root and trigger. |
+| `QueueItemMenuContent` | Read current positions from a private context only while the menu is open. |
 | `AlbumRow` | Keep its grouping and controls, using the shared translator. |
 | `useReorderSensors` | Keep configuration and descriptors stable without sharing active sensor instances between lists. |
 
@@ -478,21 +479,24 @@ flowchart LR
   S --> B["Reused row content"]
   C["Latest committed commands"] --> E["Entry-key event handlers"]
   E --> B
-  M["Open menu key and current position"] --> B
+  Q --> M["Current entry positions"]
+  M --> O["Open menu content"]
+  B --> O
   L["Language and Track metadata"] --> B
 ```
 
 #### Menu state and boundaries
 
-At most one entry key names an open menu. Closed rows receive no menu position
-or last-position value; those values are supplied only to the open row. This
-keeps closed rows' props equal when Next changes every upcoming position.
-The open menu receives current move destinations after any queue change.
+Each menu owns its open state. Opening it does not render `QueueContents` or
+revisit the other queued Tracks. `QueuePlacesContext` provides the complete
+position map, including folded songs; only the open `QueueItemMenuContent`
+consumes it. The content derives its current position and final destination
+from that map. Closed rows do not subscribe to position changes.
 
-The Radix root and trigger stay mounted. Only the portal and its items depend
-on the open state, preserving keyboard activation, Escape, and focus return.
-Closing an older menu cannot clear a newer menu's key. Removing or folding away
-the open row clears its open state, so bringing it back does not reopen a menu.
+The Radix root and trigger stay mounted when the menu closes. Only the portal
+and its items depend on the local open state, preserving keyboard activation,
+Escape, focus return, and dismissal when another menu opens. Removing or
+folding away the row unmounts its menu, so bringing it back does not reopen it.
 Duplicate Tracks remain distinct because commands and menu state use entry keys,
 not Track identifiers. Existing move announcements and focus restoration remain owned
 by `QueueContents`.
@@ -537,12 +541,22 @@ Profiles must confirm reduced translation, menu, and React work.
 For far Up next selections, both Shuffle actions, and opening a queue menu,
 a median paired regression
 must stay within 5% or 15 ms, whichever is larger, in frame opportunity or
-click-to-playing. A heap delta regression over 5% also blocks retention.
-A crossed bar requires a
-reviewed follow-up, not removing inconvenient samples. Raw heap deltas depend
-on garbage collection timing. A separate memory diagnostic collects garbage
-before and after the action to compare retained memory; its timings are not
-performance evidence. CPU steal must remain
+click-to-playing. Timing runs report raw `heap_delta_mb` and post-action
+`after_heap_mb`. The post-action footprint must not regress by more than
+5% or 2 MB, whichever is larger. Raw deltas are diagnostic: a smaller initial
+footprint can free fewer bytes while still finishing smaller, and a zero or
+negative delta cannot be a percentage baseline.
+
+Separate memory cohorts collect garbage before the action and after functional
+completion. Their post-action `retained_after_mb` must meet the same 5% or 2 MB
+limit. For actions that do not shrink the queue, such as opening a menu,
+additional `retained_delta_mb` relative to baseline must stay within 5% of the
+baseline's retained post-action footprint or 2 MB, whichever is larger.
+Forced garbage collection stays out of timing runs; memory-cohort timings are
+not performance evidence.
+
+A crossed bar requires a reviewed follow-up, not removing inconvenient samples.
+CPU steal must remain
 at or below 1%, and load must stay within the recorded runner limits.
 
 #### Remaining limits

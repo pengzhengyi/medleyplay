@@ -320,6 +320,21 @@ for (const language of ["en", "zh-Hans"] as const) {
       expect(
         queueBox.x + queueBox.width - (minimizeBox.x + minimizeBox.width),
       ).toBeGreaterThanOrEqual(10);
+
+      await queue.evaluate((panel) => {
+        panel.scrollTop = 180;
+      });
+      await expect
+        .poll(() =>
+          queue.evaluate((panel) => {
+            const { left, top, width } = panel.getBoundingClientRect();
+            return [left + 10, left + width / 2].every(
+              (x) =>
+                document.elementFromPoint(x, top + 8)?.closest("header")?.parentElement === panel,
+            );
+          }),
+        )
+        .toBe(true);
     }
 
     await clear.hover();

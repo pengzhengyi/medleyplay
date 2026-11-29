@@ -37,6 +37,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
+  type Ref,
   createContext,
   memo,
   useCallback,
@@ -99,6 +100,7 @@ export function QueuePanel({
   tracks,
   id = "queue",
   announceIn,
+  headerRef,
   showFoldAll = false,
   minimized = false,
   onResize,
@@ -111,6 +113,7 @@ export function QueuePanel({
   readonly id?: string;
   /** Where dragging is announced: inside a modal dialog, which leaves the page behind inert. */
   readonly announceIn?: HTMLElement | null;
+  readonly headerRef?: Ref<HTMLElement>;
   readonly showFoldAll?: boolean;
   readonly minimized?: boolean;
   readonly onResize?: () => void;
@@ -172,7 +175,7 @@ export function QueuePanel({
       className={minimized ? "queue queue-compact" : "queue"}
       aria-label={words("Up next")}
     >
-      <header>
+      <header ref={headerRef}>
         {minimized ? (
           <select
             ref={view}
@@ -283,7 +286,7 @@ export function QueuePanel({
           )}
         </div>
       </header>
-      <div id={`${id}-body`}>
+      <div className="queue-body" id={`${id}-body`}>
         {tab === "history" ? (
           <div
             role={minimized ? undefined : "tabpanel"}

@@ -126,6 +126,8 @@ jobs:
       - name: Import every module, test what differs between systems, and run the server
         run: >-
           uv run pytest tests/test_architecture.py tests/host_os
+          tests/application/test_download_files.py
+          tests/application/test_downloads.py::test_the_sweep_on_windows_leaves_a_file_another_process_holds_for_next_time
           tests/test_cli.py::test_the_server_runs_and_stops_once_its_input_closes
           tests/test_server.py::test_a_second_server_on_the_same_data_folder_is_refused
 
@@ -135,7 +137,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 12
         shell: bash
-        run: uv run pytest -p no:cacheprovider -q -o faulthandler_timeout=120 > whole-suite.log 2>&1
+        # One line per test as it finishes, so a run cut off at the time limit still
+        # shows each result and, last, the test that was running.
+        run: uv run pytest -p no:cacheprovider -v -o faulthandler_timeout=120 > whole-suite.log 2>&1
 
       - name: Summarize the whole suite
         if: always()
@@ -144,9 +148,24 @@ jobs:
           {
             echo "### The whole suite on Windows"
             echo '```'
-            tail -n 5 whole-suite.log 2>/dev/null || echo "No output."
+            for result in PASSED FAILED ERROR SKIPPED; do
+              echo "$result: $(grep -c " $result" whole-suite.log 2>/dev/null || true)"
+            done
+            echo "Last line: $(grep '::' whole-suite.log 2>/dev/null | tail -n 1)"
+            echo '```'
+            echo '```'
+            grep -E " (FAILED|ERROR)" whole-suite.log 2>/dev/null | head -n 200 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the whole suite's log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-whole-suite-log
+          path: whole-suite.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   frontend_quality:
     name: Frontend quality

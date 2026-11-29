@@ -5,6 +5,7 @@ server that stopped; `start` recovers it before anything new starts.
 """
 
 import contextlib
+import logging
 import os
 import shutil
 import threading
@@ -59,7 +60,7 @@ from medleyplay.download_receipts import (
     reason_for,
     reason_message,
 )
-from medleyplay.host_os.files import OPEN_NOFOLLOW
+from medleyplay.host_os.files import OPEN_NOFOLLOW, remove
 from medleyplay.host_os.locks import is_locked
 from medleyplay.host_os.locks import lock as lock_file
 from medleyplay.host_os.processes import HANDS_DOWN_DESCRIPTORS, end_stale
@@ -88,6 +89,8 @@ from medleyplay.plugin_host.process import (
     HostCommand,
 )
 from medleyplay.proxy_redaction import redact_proxy
+
+_log = logging.getLogger(__name__)
 
 MAX_RUNNING: Final = 2
 POLL: Final = timedelta(seconds=1)
@@ -341,7 +344,7 @@ class JobRunner:
         retained = {str(job_id) for job_id in dispatched - stopped}
         for entry in self._jobs_dir.iterdir():
             if entry.name not in retained:
-                shutil.rmtree(entry, ignore_errors=True)
+                _remove_work_dir(entry)
 
     def _stopped_dispatches(self, dispatched: set[int | None]) -> set[int]:
         stopped: set[int] = set()
@@ -504,7 +507,7 @@ class JobRunner:
             )
         except KeychainUnavailableError as error:
             # The Keychain can be locked or prompting; it usually answers again soon.
-            shutil.rmtree(work_dir, ignore_errors=True)
+            _remove_work_dir(work_dir)
             what = (
                 "key"
                 if kind.lends_tavily or (lane_rules and lane_rules.lends_ai)
@@ -520,7 +523,7 @@ class JobRunner:
             return
         except OSError as error:
             self._settle_failure(job_id, "program", f"Its process didn't start: {error}")
-            shutil.rmtree(work_dir, ignore_errors=True)
+            _remove_work_dir(work_dir)
             return
         running = _Running(
             job_id,
@@ -723,7 +726,7 @@ class JobRunner:
         try:
             self._settle(running, outcome)
         finally:
-            shutil.rmtree(running.work_dir, ignore_errors=True)
+            _remove_work_dir(running.work_dir)
             with self._lock:
                 self._running.pop(running.job_id, None)
                 self._progress.pop(running.job_id, None)
@@ -1239,3 +1242,18 @@ def _get(db: Session, job_id: JobId) -> JobRow:
         message = f"There is no Job {job_id}."
         raise LookupError(message)
     return row
+
+
+def _remove_work_dir(work_dir: Path) -> None:
+    """Remove a Job's working folder, its login copy first.
+
+    The login copy is retried where another process may still hold it; if it
+    remains, its path is logged so it can be removed by hand.
+    """
+    try:
+        remove(work_dir / LOGIN_FILE, missing_ok=True)
+    except NotADirectoryError:
+        pass
+    except OSError as error:
+        _log.warning("Could not remove %s: %s.", work_dir / LOGIN_FILE, type(error).__name__)
+    shutil.rmtree(work_dir, ignore_errors=True)

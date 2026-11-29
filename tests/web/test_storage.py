@@ -3,7 +3,6 @@
 Also the Downloads folder: where it is, and Finder showing it on the server's Mac.
 """
 
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -83,7 +82,7 @@ def test_inspection_counts_managed_file_lengths_once_without_reading_contents(
     (root / "jobs/private").write_bytes(b"not counted")
     (root / "covers/link").symlink_to(root / "jobs", target_is_directory=True)
     (root / "downloads/link").symlink_to(root / "jobs/private")
-    os.link(root / "downloads/song", root / "cache/sources/second-name")
+    (root / "cache/sources/second-name").hardlink_to(root / "downloads/song")
     (root / "medleyplay.toml").write_bytes(b"private")
     db = root / "medleyplay.sqlite3"
     with closing(sqlite3.connect(db)) as connection:

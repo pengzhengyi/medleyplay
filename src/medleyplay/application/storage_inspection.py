@@ -1,9 +1,7 @@
 """Read-only accounting of files kept by the server, independent of the Download policy."""
 
-import os
 import stat
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -15,7 +13,7 @@ from medleyplay.domain.accounts import Account
 from medleyplay.domain.downloads import DOWNLOADS_FOLDER
 from medleyplay.domain.errors import ConflictError, ForbiddenError
 from medleyplay.domain.playback import CACHE_FOLDER
-from medleyplay.host_os.files import OPEN_FOLDER
+from medleyplay.host_os.files import Folder, open_folder
 from medleyplay.persistence.database import database_path
 
 
@@ -77,7 +75,7 @@ class StorageInspection:
     def _measure(self) -> Inspection:
         files = _FileLengths()
         database = database_path(self._root).name
-        with _directory(self._root) as root:
+        with open_folder(self._root) as root:
             return Inspection(
                 downloads=files.folder(root, DOWNLOADS_FOLDER),
                 cache=files.folder(root, CACHE_FOLDER),
@@ -94,23 +92,13 @@ class StorageInspection:
             )
 
 
-@contextmanager
-def _directory(name: str | Path, parent: int | None = None) -> Iterator[int]:
-    # Pin each directory while reading its children, even if a link replaces its name.
-    fd = os.open(name, OPEN_FOLDER, dir_fd=parent)
-    try:
-        yield fd
-    finally:
-        os.close(fd)
-
-
 class _FileLengths:
     def __init__(self) -> None:
         self._linked: set[tuple[int, int]] = set()
 
-    def size(self, parent: int, name: str) -> int:
+    def size(self, parent: Folder, name: str) -> int:
         try:
-            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            info = parent.stat(name)
         except FileNotFoundError:
             return 0
         if not stat.S_ISREG(info.st_mode):
@@ -122,22 +110,21 @@ class _FileLengths:
             self._linked.add(identity)
         return info.st_size
 
-    def folder(self, parent: int, path: str) -> int:
+    def folder(self, parent: Folder, path: str) -> int:
+        # Each folder stays pinned while its children are read, even if a link
+        # replaces its name, where the system can pin a folder.
         name, _, rest = path.partition("/")
         try:
-            with _directory(name, parent) as folder:
+            with parent.folder(name) as folder:
                 if rest:
                     return self.folder(folder, rest)
-                with os.scandir(folder) as entries:
-                    return sum(self.size(folder, entry.name) for entry in entries)
+                return sum(self.size(folder, each) for each in folder.names())
         except (FileNotFoundError, NotADirectoryError):
             return 0
 
-    def recipes(self, root: int) -> int:
+    def recipes(self, root: Folder) -> int:
         try:
-            with _directory(THUMBNAILS_FOLDER, root) as folder, os.scandir(folder) as entries:
-                return sum(
-                    self.folder(folder, entry.name) for entry in entries if entry.name.isdecimal()
-                )
+            with root.folder(THUMBNAILS_FOLDER) as folder:
+                return sum(self.folder(folder, each) for each in folder.names() if each.isdecimal())
         except (FileNotFoundError, NotADirectoryError):
             return 0

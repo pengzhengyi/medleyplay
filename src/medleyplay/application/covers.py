@@ -21,6 +21,7 @@ from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.covers import MAX_COVER_BYTES, CoverType, cover_id, cover_type, is_cover_id
 from medleyplay.domain.details import Field
 from medleyplay.domain.errors import InvalidInputError
+from medleyplay.host_os.files import open_read, remove, replace
 from medleyplay.persistence.schema import (
     AlbumCoverSearchRow,
     ArtistHouseholdRow,
@@ -51,9 +52,9 @@ def keep_cover(folder: Path, name: str, data: bytes) -> None:
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        Path(aside).replace(path)
+        replace(Path(aside), path)
     except BaseException:
-        Path(aside).unlink(missing_ok=True)
+        remove(Path(aside), missing_ok=True)
         raise
 
 
@@ -113,7 +114,7 @@ class CoverService:
             return None
         path = self._folder / name
         try:
-            with path.open("rb") as file:
+            with os.fdopen(open_read(path), "rb") as file:
                 kind = cover_type(file.read(12))
         except OSError:
             return None
@@ -167,7 +168,7 @@ class CoverService:
         for file in self._folder.iterdir():
             if file.name not in named:
                 with contextlib.suppress(OSError):
-                    file.unlink()
+                    remove(file)
 
     def _changed(self) -> None:
         if self._on_change is not None:

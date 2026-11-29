@@ -533,6 +533,24 @@ def test_the_sweep_removes_files_no_download_names(
     assert sorted(path.name for path in (site.data_dir / "downloads").iterdir()) == named
 
 
+@pytest.mark.windows_only
+def test_the_sweep_on_windows_leaves_a_file_another_process_holds_for_next_time(
+    site: Site, alice: Account
+) -> None:
+    added = _added(site, alice, "BV1Xx41117Tz")
+    _finished(site, added)
+    stray = site.data_dir / "downloads" / "99.m4a"
+    stray.write_text("being scanned", encoding="utf-8")
+
+    # Python's own `open` shares no delete access, as an antivirus scanner may not.
+    with stray.open("rb"):
+        site.playback.sweep_downloads()
+        held = stray.exists()
+    site.playback.sweep_downloads()
+
+    assert (held, stray.exists()) == (True, False)
+
+
 def test_a_plugin_fault_never_keeps_the_login(site: Site, alice: Account) -> None:
     site.linked.save(alice, "bilibili", COOKIES)
     first = site.wait_for(_job_id(_added(site, alice, "BVleaky")), JobState.FAILED)

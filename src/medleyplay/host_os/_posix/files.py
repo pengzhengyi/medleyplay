@@ -26,9 +26,8 @@ def read_at(descriptor: int, size: int, offset: int) -> bytes:
     return os.pread(descriptor, size, offset)
 
 
-def sync_file(descriptor: int, path: Path) -> None:
-    """Make the contents of the file open as `descriptor`, named `path`, durable."""
-    del path
+def sync_file(descriptor: int) -> None:
+    """Make the contents of the file open as `descriptor` durable."""
     os.fsync(descriptor)
 
 
@@ -75,11 +74,6 @@ class Folder:
         """Open the file `name` to read its bytes, refusing a symbolic link."""
         return os.open(name, _OPEN_READ, dir_fd=self._descriptor)
 
-    def sync_file(self, descriptor: int, name: str) -> None:
-        """Make the contents of the file `name`, open as `descriptor`, durable."""
-        del name
-        os.fsync(descriptor)
-
     def link(self, name: str, target: "Folder", target_name: str) -> None:
         """Give the file `name` a second name, `target_name`, in `target`."""
         os.link(
@@ -91,7 +85,7 @@ class Folder:
         )
 
     def remove(self, name: str) -> None:
-        """Remove the file `name`."""
+        """Remove the file `name`; a file is never busy on POSIX."""
         os.unlink(name, dir_fd=self._descriptor)
 
     def sync(self) -> None:

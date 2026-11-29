@@ -151,9 +151,12 @@ def test_a_file_being_read_can_be_replaced_and_its_reader_keeps_the_old_bytes(
     newer.write_bytes(b"new")
     reader = open_read(song)
 
-    replace(newer, song)
+    try:
+        replace(newer, song)
+    finally:
+        kept = _read_all(reader)
 
-    assert (_read_all(reader), song.read_bytes(), newer.exists()) == (b"old", b"new", False)
+    assert (kept, song.read_bytes(), newer.exists()) == (b"old", b"new", False)
 
 
 def test_a_file_being_read_can_be_removed(tmp_path: Path) -> None:
@@ -161,9 +164,12 @@ def test_a_file_being_read_can_be_removed(tmp_path: Path) -> None:
     song.write_bytes(b"old")
     reader = open_read(song)
 
-    remove(song)
+    try:
+        remove(song)
+    finally:
+        kept = _read_all(reader)
 
-    assert (_read_all(reader), song.exists()) == (b"old", False)
+    assert (kept, song.exists()) == (b"old", False)
 
 
 def test_removing_a_missing_file_says_so_unless_that_is_fine(tmp_path: Path) -> None:
@@ -179,7 +185,7 @@ def test_syncing_a_file_open_to_read_keeps_its_bytes(tmp_path: Path) -> None:
     descriptor = open_read(song)
 
     try:
-        sync_file(descriptor, song)
+        sync_file(descriptor)
     finally:
         os.close(descriptor)
 

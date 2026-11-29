@@ -64,7 +64,7 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 
 | Module | Gives | POSIX | Windows |
 | --- | --- | --- | --- |
-| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_BINARY`; `open_read(path)`; `read_at(fd, size, offset)`; `sync_file(fd, path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)`; `open_folder(path)` giving a `Folder` that lists, describes, opens, links and removes its files, opens the folders in it and syncs | the real flags; `os.open` refusing a link; `os.pread`; `fsync` of the descriptor; `os.replace`, `os.unlink`; a folder pinned by a descriptor, each entry reached through it | flags that don't exist are `0`, and `OPEN_BINARY` is `O_BINARY`; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers` on the path; nothing for a folder; a retry for up to a second while the file is busy; a folder reached by its path |
+| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_BINARY`; `open_read(path)`; `read_at(fd, size, offset)`; `sync_file(fd)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)`; `open_folder(path)` giving a `Folder` that lists, describes, opens, links and removes its files, opens the folders in it and syncs | the real flags; `os.open` refusing a link; `os.pread`; `fsync` of the descriptor; `os.replace`, `os.unlink`; a folder pinned by a descriptor, each entry reached through it | flags that don't exist are `0`, and `OPEN_BINARY` is `O_BINARY`; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; the same file reopened for writing with `ReOpenFile`, then `FlushFileBuffers`; nothing for a folder; a POSIX-semantics rename by handle to replace; a retry for up to a second while the file is busy, then `FileBusyError`; a folder reached by its path |
 | `locks` | `lock(fd, shared=False, wait=False)` raising `LockBusyError`; `unlock(fd)`; `is_locked(path)` | `fcntl.flock` | `LockFileEx` and `UnlockFileEx`, shared or exclusive |
 | `processes` | `NEW_SESSION` and `CREATION_FLAGS` for `Popen`; `ChildTree(process)` with `kill()` and `close()`; `HANDS_DOWN_DESCRIPTORS`; `end_stale(pid, still_running)`; `end_own_tree()` | a new session; `os.killpg`; descriptors handed down | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject`; a stale child waited for, never killed by id |
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
@@ -105,13 +105,18 @@ removed through `host_os.files`.
    leaves no gap.
 6. **Files open shared.** The C runtime opens files without delete sharing, so on
    Windows a file being read can't be renamed or deleted. `host_os.files` opens
-   every file the server reads with read, write and delete sharing. Antivirus and
+   every file the server reads with read, write and delete sharing, and replaces a
+   file with a POSIX-semantics rename, so a reader keeps the old file;
+   `os.replace` refuses a target that is open at all. Covers and thumbnails are
+   read whole before they are sent, so a slow client holds no file. Antivirus and
    the search indexer still hold files briefly, so replacing or removing one is
-   retried for up to a second.
+   retried for up to a second; a sweep doesn't wait, and leaves a busy file for
+   its next run.
 7. **Syncing really syncs.** A download is written by yt-dlp or a plugin, not by
    the server, so the server syncs it before the database commit. On Windows,
-   `sync_file` opens a write handle and calls `FlushFileBuffers`, which flushes the
-   file, not just that handle.
+   `sync_file` reopens the descriptor's own file for writing and calls
+   `FlushFileBuffers`, which flushes the file, not just that handle; a descriptor
+   open only for reading can't be flushed.
 8. **Publishing without directory descriptors.** Windows has no `dir_fd`. A staged
    download is checked through its open file, linked to its final name by path
    (NTFS has hard links), and compared with `os.path.samestat`. The sweeps list

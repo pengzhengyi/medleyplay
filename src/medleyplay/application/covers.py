@@ -21,7 +21,7 @@ from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.covers import MAX_COVER_BYTES, CoverType, cover_id, cover_type, is_cover_id
 from medleyplay.domain.details import Field
 from medleyplay.domain.errors import InvalidInputError
-from medleyplay.host_os.files import remove, replace
+from medleyplay.host_os.files import open_read, remove, replace
 from medleyplay.persistence.schema import (
     AlbumCoverSearchRow,
     ArtistHouseholdRow,
@@ -114,7 +114,7 @@ class CoverService:
             return None
         path = self._folder / name
         try:
-            with path.open("rb") as file:
+            with os.fdopen(open_read(path), "rb") as file:
                 kind = cover_type(file.read(12))
         except OSError:
             return None

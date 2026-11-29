@@ -54,7 +54,7 @@ def run(request: CacheSource, context: JobContext) -> CachedSource:
         raise PluginCallFailedError(kind="plugin", message=message, plugin=None, key=kind)
     descriptor = open_read(copy)
     try:
-        sync_file(descriptor, copy)
+        sync_file(descriptor)
     finally:
         os.close(descriptor)
     destination.parent.mkdir(parents=True, exist_ok=True)

@@ -230,7 +230,7 @@ def _check(folder: Path, name: str, request: DownloadSource, part: int) -> int:
             _refuse(request, part, f"named {name!r}, which isn't a regular file")
         if not 0 < info.st_size <= request.max_bytes:
             _refuse(request, part, f"made {name!r}, {info.st_size} bytes long")
-        sync_file(descriptor, folder / name)
+        sync_file(descriptor)
         return info.st_size
     finally:
         os.close(descriptor)

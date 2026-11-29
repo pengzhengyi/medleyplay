@@ -2,6 +2,7 @@
 
 # cspell:ignore samefile samestat
 
+import logging
 import os
 import re
 import stat
@@ -18,9 +19,11 @@ from medleyplay.domain.downloads import MANUAL_EXTENSIONS
 from medleyplay.domain.errors import InvalidInputError
 from medleyplay.domain.jobs import ACTIVE_STATES
 from medleyplay.domain.silences import FIND_SILENCES_KIND
-from medleyplay.host_os.files import Folder, open_folder
+from medleyplay.host_os.file_errors import FileBusyError
+from medleyplay.host_os.files import Folder, open_folder, sync_file
 from medleyplay.persistence.schema import DownloadRow, JobRow, SilenceRow
 
+_log = logging.getLogger(__name__)
 _PUBLISHED_STEM: Final = re.compile(r"[1-9][0-9]*(?:-[0-9a-f]{32})?")
 
 
@@ -49,7 +52,7 @@ def publish_staged(
             ):
                 message = "The staged download is not a regular file of the expected size."
                 raise InvalidInputError(message)
-            source.sync_file(opened, staged.name)
+            sync_file(opened)
             source.link(staged.name, destination, candidate)
             published = destination.stat(candidate)
             if not os.path.samestat(info, published):
@@ -112,6 +115,10 @@ def _reclaim_files(
     for name in sorted(set(candidates) - protected):
         try:
             _unlink_file(directory, name)
+        except FileBusyError:
+            # Another process holds it, such as antivirus scanning a new download.
+            # It is unreferenced, so the next sweep reclaims it.
+            _log.info("Left %s, which another process holds, for the next sweep.", name)
         except OSError as error:
             if strict:
                 raise

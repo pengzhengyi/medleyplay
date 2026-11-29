@@ -1,8 +1,9 @@
 # Windows
 
-> [!NOTE]
-> **Status: proposed.** This note describes how the server runs on Windows as
-> well as on macOS and Linux. Nothing below is built yet.
+> [!IMPORTANT]
+> **Status: in progress.** This note describes how the server runs on Windows as
+> well as on macOS and Linux. The core imports on Windows; the rest is being
+> built in the order under [Delivery](#delivery).
 
 ## Contents
 
@@ -31,7 +32,7 @@ console command says the console is unavailable on this system.
 
 ## What works on Windows
 
-- [ ] Every module of the core, the plugin host and the Job programs imports.
+- [x] Every module of the core, the plugin host and the Job programs imports.
 - [ ] `medleyplay server run` starts, serves the player over HTTP, and refuses a
       second server on the same data folder.
 - [ ] A parent process stops the server gracefully by closing its standard input.
@@ -62,11 +63,12 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 
 | Module | Gives | POSIX | Windows |
 | --- | --- | --- | --- |
-| `files` | `open_read(path)`, `open_new_private(path)`; `read_at(fd, size, offset)`; `sync_file(path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)` | `os.open` with `O_NOFOLLOW` and `O_NONBLOCK`; `os.pread`; `fsync`; `os.replace`, `os.unlink` | `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers`; nothing for a folder; a bounded retry on a sharing violation |
+| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_FOLDER`; `open_read(path)`, `open_new_private(path)`; `read_at(fd, size, offset)`; `sync_file(path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)` | the real flags; `os.open` with them; `os.pread`; `fsync`; `os.replace`, `os.unlink` | flags that don't exist are `0`; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers`; nothing for a folder; a bounded retry on a sharing violation |
 | `locks` | `try_lock(fd, shared=False)` raising `LockBusyError`; `is_locked(path)` | `fcntl.flock` | `LockFileEx`, fail-immediately, shared or exclusive |
 | `processes` | `ChildTree`: start a child with no console of its own, kill it and every process it started, wait for it | a new session; `os.killpg` | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject` |
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
-| `locations` | `default_data_dir()`, `runtime_root()` | today's rules | `%LOCALAPPDATA%\medleyplay` and `…\run` |
+| `limits` | `file_size_limit(max_bytes)` raising `FileTooLargeError`; `ENFORCES_FILE_SIZE` | `RLIMIT_FSIZE`, with `SIGXFSZ` ignored | no limit; the caller checks the size |
+| `locations` | `user_home()`, `canonical_folder(path)`, `default_data_dir()`, `runtime_root()` | the account's home from `pwd`; the stored spelling on a Mac; today's rules | the profile; `resolve`; `%LOCALAPPDATA%\medleyplay` and `…\run` |
 | `privacy` | `make_private_folder(path)`, `check_private_folder(path)`, `check_private_file(fd, path)` | mode `0700`/`0600`, owner and mode checks | a protected owner-only access list set with `icacls`; checks read it back |
 
 Ruff's banned-API rule forbids `fcntl`, `resource`, `os.pread`, `os.killpg`
@@ -186,10 +188,11 @@ simply exits; its Job Object ends anything it started.
 
 Each step is one pull request that keeps macOS and Linux green.
 
-1. **Importable.** `host_os.files` flags, `locks`, `memory`; the lazy `resource`
-   import in the joined-album program; the banned-API rule and the import-linter
-   contract; a non-required Windows job running the whole suite, with a list of
-   known failures that later steps shrink.
+1. **Importable.** `host_os.files` flags and `read_at`, `locks`, `memory`,
+   `limits`, and the home and spelling parts of `locations`; the banned-API rule
+   and the import-linter contract; a Windows job that requires every module to
+   import and the `host_os` tests to pass, and runs the rest of the suite as a
+   report.
 2. **Starting and stopping.** `host_os.processes`, `locations` and `privacy`;
    the console off on Windows; `--stop-on-stdin-close`; the Job lock order; a
    Windows start-and-stop smoke test.

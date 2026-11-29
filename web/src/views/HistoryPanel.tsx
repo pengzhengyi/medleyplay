@@ -22,15 +22,17 @@ export function HistoryList({
   history,
   player,
   tracks,
+  compact = false,
 }: {
   readonly history: History;
   readonly player: Player;
   readonly tracks: ReadonlyMap<number, Track>;
+  readonly compact?: boolean;
 }) {
   const t = useWords();
   const locale = useFormattingLocale();
   const now = useNow();
-  const { plays } = history;
+  const plays = compact ? history.plays?.slice(0, 1) : history.plays;
   return (
     <>
       {history.failure !== undefined && (
@@ -100,29 +102,31 @@ export function HistoryList({
           })}
         </ol>
       )}
-      <p className="history-length">
-        <label>
-          {t("Show the latest")}{" "}
-          <select
-            value={history.length}
-            onChange={(event) => {
-              history.setLength(Number(event.target.value) as HistoryLength);
-            }}
-          >
-            {HISTORY_LENGTHS.map((length) => (
-              <option key={length} value={length}>
-                {length}
-              </option>
-            ))}
-          </select>{" "}
-          {t("plays", { context: "history" })}
-        </label>
-        {history.lengthFailure !== "" && (
-          <span className="error" role="alert">
-            {t("The length wasn't saved: {{detail}}", { detail: history.lengthFailure })}
-          </span>
-        )}
-      </p>
+      {!compact && (
+        <p className="history-length">
+          <label>
+            {t("Show the latest")}{" "}
+            <select
+              value={history.length}
+              onChange={(event) => {
+                history.setLength(Number(event.target.value) as HistoryLength);
+              }}
+            >
+              {HISTORY_LENGTHS.map((length) => (
+                <option key={length} value={length}>
+                  {length}
+                </option>
+              ))}
+            </select>{" "}
+            {t("plays", { context: "history" })}
+          </label>
+          {history.lengthFailure !== "" && (
+            <span className="error" role="alert">
+              {t("The length wasn't saved: {{detail}}", { detail: history.lengthFailure })}
+            </span>
+          )}
+        </p>
+      )}
     </>
   );
 }

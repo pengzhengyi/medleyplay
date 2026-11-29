@@ -281,7 +281,7 @@ and the full views are in [Web client](Web%20client.md).
   *3 of 11*. It folds them away, and its *Remove* removes them all; each song
   still moves and goes on its own. The row is worked out from the queue, which
   holds only its entries.
-- **In every Up next panel,** one icon expands or collapses every
+- **In the full Up next list,** one icon expands or collapses every
   album group without changing playback. It appears only when the queue has
   an album group. If any group is collapsed, the icon expands all groups.
   Beside it, the **Clear Up next** icon removes upcoming songs without
@@ -322,7 +322,7 @@ and the full views are in [Web client](Web%20client.md).
   same menu removes an individual song; an album row can still remove all the
   songs in its group at once. The queue uses dnd-kit's sortable list and keeps
   its order in a pure reducer.
-- **How long the queue plays** shows under *Up next*, as *12 songs, 48 min*, in
+- **How long the queue plays** shows in the full *Up next* list, as *12 songs, 48 min*, in
   the words the views use for their length. While it plays on to its end, with
   repeat off, it adds when that is on the clock, with the day once it isn't
   today: *ending around 4:30 PM*, or *ending around Wed 2:12 AM*. A week or more
@@ -331,7 +331,8 @@ and the full views are in [Web client](Web%20client.md).
   aside, as their *humanize* rounds to one unit (*2 hours* for 1 hr 42 min).
   `Intl.DurationFormat` is the one to take once the client speaks more
   languages than English.
-- **A sleep timer** sits in the *Up next* header, a moon offering *15 minutes*,
+- **A sleep timer** sits in the *Up next* header or next to its compact row.
+  The moon offers *15 minutes*,
   *30 minutes*, *45 minutes*, *1 hour*, or *2 hours*. Once set, the moon is filled.
   Its tooltip and menu show the time left against the chosen duration, as
   *28 min left of 30 min*. The menu offers *Turn off the timer*. When the time

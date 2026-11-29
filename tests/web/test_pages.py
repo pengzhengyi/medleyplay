@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import starlette.responses
 from fastapi.testclient import TestClient
 
 from medleyplay.web.app import create_app
@@ -65,6 +66,25 @@ def test_the_app_manifest_is_served_as_one_and_revalidated(pages: TestClient) ->
     assert (response.status_code, response.text) == (200, MANIFEST)
     assert response.headers["content-type"] == "application/manifest+json"
     assert response.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("/assets/index-1a2b.js", "text/javascript; charset=utf-8"),
+        ("/manifest.webmanifest", "application/manifest+json"),
+        ("/", "text/html; charset=utf-8"),
+    ],
+)
+def test_the_client_files_types_do_not_depend_on_the_systems_type_table(
+    pages: TestClient, monkeypatch: pytest.MonkeyPatch, path: str, kind: str
+) -> None:
+    # As on a Windows computer whose registry calls every file plain text.
+    monkeypatch.setattr(starlette.responses, "guess_type", lambda *_, **__: ("text/plain", None))
+
+    response = pages.get(path)
+
+    assert response.headers["content-type"] == kind
 
 
 def test_an_asset_is_kept_for_good(pages: TestClient) -> None:

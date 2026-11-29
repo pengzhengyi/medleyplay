@@ -1,4 +1,4 @@
-// Draws the app's PNG icons and favicon from its two SVGs, and records the SVGs' hashes.
+// Draws the app's PNG icons and favicon from its two SVGs, and records every file's hash.
 //
 // Run by hand when an icon changes: `node web/scripts/app-icons.js`. It uses the
 // Chromium that Playwright installs for the end-to-end tests, so a build needs no browser.
@@ -37,6 +37,7 @@ function ico(png, size) {
 }
 
 const sources = {};
+const written = {};
 for (const name of ["icon.svg", "icon-maskable.svg"]) {
   sources[name] = await readFile(join(PUBLIC, name));
 }
@@ -52,14 +53,16 @@ try {
     );
     await page.locator("img").evaluate((image) => image.decode());
     const png = await page.screenshot({ omitBackground: true });
-    await writeFile(join(PUBLIC, file), file.endsWith(".ico") ? ico(png, size) : png);
+    written[file] = file.endsWith(".ico") ? ico(png, size) : png;
+    await writeFile(join(PUBLIC, file), written[file]);
   }
 } finally {
   await browser.close();
 }
 
+// Each SVG and each icon drawn from it, so a test notices either changed alone.
 const hashes = Object.fromEntries(
-  Object.entries(sources).map(([name, bytes]) => [
+  Object.entries({ ...sources, ...written }).map(([name, bytes]) => [
     name,
     createHash("sha256").update(bytes).digest("hex"),
   ]),

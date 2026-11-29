@@ -38,7 +38,8 @@ function pngHeader(png: Buffer): { width: number; height: number; opaque: boolea
   return {
     width: png.readUInt32BE(16),
     height: png.readUInt32BE(20),
-    // Gray or RGB with no transparency chunk; types 4 and 6 carry alpha.
+    // Gray or RGB with no transparency chunk; types 4 and 6 carry alpha, and a tRNS
+    // chunk anywhere after IHDR makes one color of a gray or RGB image see-through.
     opaque: (colorType === 0 || colorType === 2) && !png.includes("tRNS", 0, "latin1"),
   };
 }
@@ -119,7 +120,7 @@ describe("the installable app", () => {
     expect(pngHeader(png)).toMatchObject({ width: 32, height: 32 });
   });
 
-  it("draws its PNGs from the SVGs as they are now", () => {
+  it("keeps each icon as drawn from the SVGs as they are now", () => {
     const recorded = JSON.parse(publicFile("/icons.json").toString("utf8")) as Record<
       string,
       string
@@ -129,6 +130,16 @@ describe("the installable app", () => {
       const now = createHash("sha256").update(publicFile(name)).digest("hex");
       expect(now, `${name} changed; run node web/scripts/app-icons.js`).toBe(hash);
     }
-    expect(Object.keys(recorded).sort()).toEqual(["icon-maskable.svg", "icon.svg"]);
+    expect(Object.keys(recorded).sort()).toEqual([
+      "apple-touch-icon.png",
+      "favicon.ico",
+      "icon-1024.png",
+      "icon-192.png",
+      "icon-512.png",
+      "icon-maskable-192.png",
+      "icon-maskable-512.png",
+      "icon-maskable.svg",
+      "icon.svg",
+    ]);
   });
 });

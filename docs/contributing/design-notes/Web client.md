@@ -868,7 +868,7 @@ ETag.
 | `icon-maskable-192.png`, `icon-maskable-512.png` | The icon full-bleed, for systems that crop it to their own shape (`purpose: maskable`) |
 | `apple-touch-icon.png` | 180 px, full-bleed and opaque, at the root where iOS looks for it |
 | `icon-1024.png` | The full-bleed icon at full size, for the desktop host app's own icon formats |
-| `icons.json` | The SHA-256 of each SVG the icons were drawn from |
+| `icons.json` | The SHA-256 of each SVG and of each icon drawn from them |
 
 `index.html` links the manifest, the SVG favicon, and the Apple icon, and holds
 the two `theme-color` metas.
@@ -879,9 +879,10 @@ view lives in the address's `#` fragment, so a path whose last part has a file
 extension is never a view: when no such file exists, the server now answers
 404, as it does for a missing asset. Without this, a probe for
 `/apple-touch-icon-precomposed.png` or `/robots.txt` would get the page as a
-200 `text/html`. The server also registers `.webmanifest` as
-`application/manifest+json` itself, rather than trusting the system's type
-table, which Windows reads from the registry.
+200 `text/html`. The server also names each client file's type from its
+own table, such as `text/javascript` for `.js` and `application/manifest+json`
+for `.webmanifest`, rather than trusting the system's, which Windows reads from
+the registry and which may call a script plain text.
 
 ### The manifest
 
@@ -946,7 +947,7 @@ header and in the Dock says it is the same thing.
 - **The PNGs are generated and committed.** `node web/scripts/app-icons.js`
   draws each from its SVG with Playwright's Chromium, which the project already
   installs for its end-to-end tests, writes the ICO wrapper, and records the
-  SVGs' hashes in `icons.json`. It runs by hand when an icon changes, not in
+  hashes of the SVGs and of every file drawn in `icons.json`. It runs by hand when an icon changes, not in
   every build, so a build needs no browser.
 - **Settle the icon before release.** An installed app's icon updates late:
   Chrome asks before it changes one, and iOS never does.
@@ -975,18 +976,21 @@ only from the host.
   512; that the maskable, Apple, and 1024 px icons have no transparent pixel,
   read from the PNG's color type; that `start_url` and `scope` are `/`; that
   `favicon.ico` holds one 32 px PNG; and that `icons.json` holds the hashes of
-  today's SVGs, so an icon changed without redrawing its PNGs fails.
+  today's SVGs and icons, so an SVG changed without redrawing its icons, or an
+  icon changed by hand, fails.
 - **Vitest tests of `applyTheme` and of the pre-paint script** check that the
   `theme-color` metas take the chosen theme's color, and each its scheme's
   color when the system's theme is chosen.
 - **Python tests** check that the built client's `manifest.webmanifest` is
   served as `application/manifest+json`, `no-cache`; that a missing
-  `/apple-touch-icon-precomposed.png` is a 404; and that a path without an
-  extension still answers the page.
+  `/apple-touch-icon-precomposed.png` is a 404; that a path without an
+  extension still answers the page; and that a script, the manifest, and the
+  page keep their types when the system's table calls every file plain text.
 - **Playwright** opens the page in Chromium at `127.0.0.1` and reads the
   manifest through the DevTools protocol's `Page.getAppManifest`, which must
   report no errors. Whether Chrome would offer to install it needs its full
-  browser, not the headless shell CI installs, so that is checked by hand.
+  browser: the headless shell CI installs answers `Page.getInstallabilityErrors`
+  with no errors even for a manifest without icons, so that is checked by hand.
 
 ## Layout
 

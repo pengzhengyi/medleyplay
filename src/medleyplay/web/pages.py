@@ -6,17 +6,17 @@ accepts gzip; a browser keeps each asset for a year, so each is compressed about
 once per browser per build.
 """
 
-import mimetypes
 import os
 from pathlib import Path, PurePosixPath
 from typing import Final, override
 
 from fastapi import status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
-from starlette.staticfiles import StaticFiles
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from medleyplay.web.cached import GZIP_LEVEL
@@ -30,8 +30,20 @@ NOT_BUILT: Final = """<!doctype html>
 _PAGE: Final = "index.html"
 _ASSETS: Final = "assets/"
 
-# Windows reads the system's types from the registry, which may lack this one.
-mimetypes.add_type("application/manifest+json", ".webmanifest")
+# The type of each kind of file the build writes. Python reads the system's own table,
+# which on Windows comes from the registry and may call a script plain text, which a
+# browser then refuses to run.
+_TYPES: Final = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/vnd.microsoft.icon",
+    ".txt": "text/plain",
+}
 
 
 class ClientFiles(StaticFiles):
@@ -46,6 +58,22 @@ class ClientFiles(StaticFiles):
     def __init__(self, directory: Path) -> None:
         """Serve the client built into `directory`."""
         super().__init__(directory=directory, html=True)
+
+    @override
+    def file_response(
+        self,
+        full_path: str | os.PathLike[str],
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = status.HTTP_200_OK,
+    ) -> Response:
+        kind = _TYPES.get(Path(full_path).suffix.lower())
+        response = FileResponse(
+            full_path, status_code=status_code, stat_result=stat_result, media_type=kind
+        )
+        if self.is_not_modified(response.headers, Headers(scope=scope)):
+            return NotModifiedResponse(response.headers)
+        return response
 
     @override
     async def get_response(self, path: str, scope: Scope) -> Response:

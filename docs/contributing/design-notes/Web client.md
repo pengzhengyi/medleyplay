@@ -823,7 +823,8 @@ controls. In short touch layouts, the page header can scroll away, so the queue
 uses the space above the player and its controls scroll with the list.
 **Minimize queue** replaces the tabs with an **Up next / History**
 selector and shows just the first upcoming song or the most recent play.
-Song actions remain next to that song; bulk actions stay in the full list.
+The timer and **Clear Up next** stay in the header. Song actions remain next
+to the song; album folding and clearing History stay in the full list.
 **Expand queue** restores the selected list. The browser remembers the size
 separately from whether the small-screen overlay is open. This does not
 change the queue in Now Playing.

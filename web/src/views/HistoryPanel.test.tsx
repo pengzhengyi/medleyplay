@@ -130,12 +130,13 @@ describe("History", () => {
     expect(select).toHaveValue("queue");
     expect(upNext()).toEqual(["Long Road"]);
     expect(panel.getByRole("button", { name: "Sleep timer" })).toBeVisible();
-    expect(panel.queryByRole("button", { name: "Clear Up next" })).not.toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Clear Up next" })).toBeEnabled();
 
     await user.selectOptions(select, "history");
     expect(await panel.findByRole("button", { name: /^Play Outro,/u })).toBeVisible();
     expect(titlesIn(queue)).toEqual(["Outro"]);
     expect(panel.getByRole("button", { name: "Add Outro to Up next" })).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Clear Up next" })).not.toBeInTheDocument();
 
     await user.click(panel.getByRole("button", { name: "Expand queue" }));
 
@@ -162,6 +163,24 @@ describe("History", () => {
     const queue = within(now.getByRole("region", { name: "Up next" }));
     expect(queue.getByRole("tab", { name: "Up next" })).toBeVisible();
     expect(queue.queryByRole("button", { name: "Expand queue" })).not.toBeInTheDocument();
+  });
+
+  it("clears upcoming songs from compact Up next and keeps the current song selected", async () => {
+    await playingIntroWithHistory([]);
+    const queue = within(screen.getByRole("region", { name: "Up next" }));
+    const user = userEvent.setup();
+
+    await user.click(queue.getByRole("button", { name: "Minimize queue" }));
+    const clear = queue.getByRole("button", { name: "Clear Up next" });
+    clear.focus();
+    await user.keyboard("{Enter}");
+
+    expect(queue.getByText("Nothing queued.")).toBeVisible();
+    expect(clear).toBeDisabled();
+    expect(queue.getByRole("combobox", { name: "Up next or History" })).toHaveFocus();
+    expect(
+      within(screen.getByRole("region", { name: "Player" })).getByText("Intro", { exact: true }),
+    ).toBeVisible();
   });
 
   it("uses the full queue when moving the only song shown while minimized", async () => {

@@ -6,9 +6,11 @@ import asyncio
 import json
 import re
 import runpy
+import shutil
 import socket
 import subprocess  # nosec B404 -- the test starts the server's own module
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -16,7 +18,7 @@ from collections.abc import Iterator
 from importlib.metadata import version
 from io import StringIO
 from pathlib import Path
-from typing import Never
+from typing import Final, Never
 
 import pytest
 import uvicorn
@@ -745,6 +747,21 @@ def _serves_the_player(port: int, within: float) -> bool:
     return False
 
 
+# Runs `python -m medleyplay ARGS` with its runtime folders in argv[1] and its server id
+# counter in argv[2], so a real server started by a test leaves the account's alone.
+_SCRATCH_SERVER = """
+import runpy, sys
+from pathlib import Path
+from medleyplay import local_runtime
+runtime, state = Path(sys.argv.pop(1)), Path(sys.argv.pop(1))
+local_runtime._ROOT = runtime
+local_runtime._id_state_folder = lambda: state
+runpy.run_module("medleyplay", run_name="__main__", alter_sys=True)
+"""
+# A Unix socket's path is limited to about 100 bytes, which pytest's folders can exceed.
+_SHORT_TEMP: Final = None if sys.platform == "win32" else "/tmp"  # noqa: S108  # nosec B108 -- a private folder from mkdtemp
+
+
 def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None:
     data = tmp_path / "data"
     data.mkdir()
@@ -757,13 +774,16 @@ def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None
         encoding="utf-8",
     )
     port = _free_port()
+    runtime = Path(tempfile.mkdtemp(prefix="medleyplay-test-", dir=_SHORT_TEMP))
     log = tmp_path / "server.log"
     with log.open("wb") as errors:
         server = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, the server's own module
             [
                 sys.executable,
-                "-m",
-                "medleyplay",
+                "-c",
+                _SCRATCH_SERVER,
+                str(runtime),
+                str(tmp_path / "state"),
                 "server",
                 "run",
                 "--data-dir",
@@ -792,3 +812,4 @@ def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None
         if server.poll() is None:
             server.kill()
             server.wait()
+        shutil.rmtree(runtime, ignore_errors=True)

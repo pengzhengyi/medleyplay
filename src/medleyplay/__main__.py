@@ -204,7 +204,8 @@ def _add_server_commands(
                 help=(
                     "Stop gracefully once standard input ends, as when the app that "
                     "started the server quits. Input that is already at its end stops "
-                    "the server at once; on a terminal, only end of input (Ctrl+D) does."
+                    "the server at once; on a terminal, only end of input does (Ctrl+D, or "
+                    "Ctrl+Z then Enter on Windows)."
                 )
             ),
         ] = False,

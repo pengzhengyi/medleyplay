@@ -46,6 +46,10 @@ jobs:
       - name: Type-check
         run: uv run mypy
 
+      # mypy reads `sys.platform` checks, so this checks the Windows code from Linux.
+      - name: Type-check the Windows code
+        run: uv run mypy --platform win32 src/medleyplay/host_os
+
       - name: Check import boundaries
         run: uv run lint-imports
 
@@ -98,6 +102,32 @@ jobs:
           uv run pip-audit
           -r <(uv export --locked --format requirements-txt --no-emit-project --quiet)
           --disable-pip --progress-spinner off
+
+  # The server runs on Windows too. Every module must import and the code that
+  # differs between systems must pass its tests; the rest of the suite runs as a
+  # report until each of its parts works on Windows.
+  python_windows:
+    name: Python on Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Import every module, and test what differs between systems
+        run: uv run pytest tests/test_architecture.py tests/host_os
+
+      - name: Run the whole suite (not yet required on Windows)
+        continue-on-error: true
+        run: uv run pytest -p no:cacheprovider
 
   frontend_quality:
     name: Frontend quality

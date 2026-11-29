@@ -18,6 +18,35 @@ afterEach(() => {
 });
 
 describe("queue updates during playback", () => {
+  it("opens row actions without revisiting queued Track data", async () => {
+    const player = playerOf({
+      queue: {
+        ...EMPTY,
+        entries: [
+          { key: "a", trackId: 1 },
+          { key: "b", trackId: 2 },
+          { key: "c", trackId: 3 },
+        ],
+      },
+    });
+    const tracks = new Map([
+      [2, trackOf(2, "Long Road")],
+      [3, trackOf(3, "Outro")],
+    ]);
+    const lookup = vi.spyOn(tracks, "get");
+    try {
+      render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} />);
+      lookup.mockClear();
+
+      await userEvent.click(screen.getByRole("button", { name: "Up next actions for Long Road" }));
+
+      expect(screen.getByRole("menu")).toBeVisible();
+      expect(lookup).not.toHaveBeenCalled();
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
   it("does not recompute unchanged drag controls when a menu opens", async () => {
     const useSortable = vi.spyOn(sortable, "useSortable");
     const player = playerOf({

@@ -228,6 +228,7 @@ jobs:
           setup:initial-setup accessibility:gate-errors accessibility:gate-control accessibility:library
           accessibility:settings accessibility:album accessibility:now-playing
           accessibility:keyboard-reflow accessibility:touch-queue
+          accessibility:windowed-queue
           accessibility:sign-in-error accessibility:browse accessibility:empty-views
           accessibility:edit-details accessibility:devices
 

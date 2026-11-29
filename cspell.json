@@ -205,6 +205,7 @@
     "seekable",
     "seekto",
     "SESSDATA",
+    "setsize",
     "sessionmaker",
     "sidx",
     "silencedetect",
@@ -297,7 +298,5 @@
     "web/public/icons/chinese-conversion-han.svg",
     "src/medleyplay/web/client/**"
   ],
-  "ignoreRegExpList": [
-    "/\\\\t(?=[a-z])/g"
-  ]
+  "ignoreRegExpList": ["/\\\\t(?=[a-z])/g"]
 }

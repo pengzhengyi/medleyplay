@@ -1041,6 +1041,7 @@ export function Library({
         tracks={byId}
         headerRef={queueHeader}
         showFoldAll
+        windowed
         minimized={queueMinimized}
         onResize={() => {
           setQueueMinimized(!queueMinimized);

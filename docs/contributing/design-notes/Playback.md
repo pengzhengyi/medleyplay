@@ -645,6 +645,306 @@ for arbitrarily large queues. Windowing the queue is a separate design: it must
 resolve Find, screen-reader navigation, keyboard dragging, and drag overlays
 before changing the mounted list.
 
+### Windowed queues
+
+> [!NOTE]
+> **Implemented.** Library and Now Playing window long queues by default.
+> Automated interaction and production performance checks pass.
+> The maintainer has signed off on rollout; that approval is not a
+> detailed screen-reader test record.
+
+#### Scope and activation
+
+The complete queue remains the source of truth for playback, shuffle, repeat,
+duration, persistence, and move destinations. Only rendered rows are windowed.
+An explicit `windowed` input on `QueuePanel`, off by default, selects this
+renderer. Library and Now Playing enable it so application
+tests, measurements, and human review exercise the same code. No hidden URL
+flag, saved preference, schema, or dependency is added.
+
+Small queues with at most fifty display rows render in full without an extra
+toggle. A selected Show all mode remains available if the queue shrinks. The
+panel owns that choice, so an empty queue does not reset it; closing and
+reopening the Now Playing panel does. Unmeasured or hidden large panels use
+a bounded initial range until their real dimensions arrive.
+Minimizing the Library queue keeps that choice. Expanding restores either
+windowing or Show all; the compact view renders only the next song.
+Crossing the fifty-row threshold does not remount surviving rows or close their
+menus; only an explicit rendering-mode toggle resets row-local state.
+
+**Show all** switches to the complete rendered list and
+**Show fewer** returns to windowing. This setting is local to that panel
+instance. It does not change the queue or expose another account's state.
+One button keeps focus as its label changes. It is disabled during a drag.
+Switching modes cancels pending focus work and closes row menus.
+Browser Find and assistive-technology browsing can reach only mounted rows
+while windowed; Show all restores the complete list.
+
+#### Rendering and identity
+
+`QueueWindow` uses the existing TanStack element virtualizer against the
+panel's scroll container, not the document. Flattened display rows contain
+ordinary entries and split-file group headings. Group headings are not
+draggable; move positions still count every upcoming entry, including folded
+songs. Row identities use entry keys, not Track ids or array positions.
+
+The mounted set contains visible rows, four overscan rows on either side,
+first and last rows for native keyboard entry, and rows retained for focus,
+an open menu, or a drag. An active drag also retains its current target and
+the neighboring entries. A retained song keeps its group heading available.
+The list reports display-row positions and total size through ARIA; these
+positions are distinct from spoken song move positions.
+
+Typed display-row descriptors are selected before React creates their row
+components. Flat primitive window props keep row memoization effective.
+Rows use absolute positioning with inline insets, preserving album indentation
+without overflowing. Their top is the virtual start minus the measured list
+offset inside the scroll panel. Drag transforms remain separate.
+
+Height measurements include vertical margins. Observe the list's offset,
+panel width, and text size. Before removal, folding, resizing, or switching
+rendering modes, preserve the first visible row's key and offset inside the
+panel. Restore them after measurement; use the nearest surviving row or its
+group heading if it disappears. A panel at its top stays at the top. A failed
+anchor case is a regression, not an accepted jump.
+When the panel header is sticky, its bottom edge defines the visible top for
+rows, including the panel's padding. The measured inset guides virtual and
+native focus scrolling and anchor restoration. A static header needs no inset;
+unmounting the window restores the panel's original scroll padding.
+
+#### Interaction proof
+
+Keep the current Radix menu and memoized row body. An open menu pins its
+trigger row until it closes. A focus request pins its destination before
+focusing; Tab must continue to the next logical control rather than jumping
+across an unmounted interval. Intentional focus outside the queue cancels a
+pending request. Removed entries must not regain focus.
+Retained indices are deduplicated and sorted in display order. Intercept Tab
+only when crossing from the last control to an unmounted next row, or from
+the first control to an unmounted previous row. Do not intercept while dragging.
+Post-move focus uses the same pin-before-focus path. Position and set-size
+attributes belong on list items, not the list.
+If a menu move places a song inside a folded group, focus returns to the
+group's fold button rather than a hidden song or the queue tab.
+
+Use dnd-kit's existing vertical strategy and pointer and touch sensors.
+The windowed renderer owns keyboard movement by logical entry position, as described
+below; other callers keep dnd-kit's keyboard sensor. Keep the complete shown entry
+order in `SortableContext`. Retain
+the active row and portal a decorative `DragOverlay` to the document body
+or the supplied modal container. Dedicated overlay styling must not create
+another scroll panel or sortable item. Keep the overlay component mounted,
+disable its drop animation, and constrain it to the first scroll ancestor.
+The original windowed row stays an absolute-positioned placeholder without
+a floating shadow. A drag can scroll beyond the initial mounted range; neither
+dropping nor Escape may change the queue more than once.
+
+Pinned rows outside the visible, overscan, and active drag-neighbor ranges
+are not drop targets. This prevents a distant first, last, focused, or menu row
+from becoming the closest target across an unmounted gap. The active row
+remains a target.
+
+Keyboard movement advances through shown entries, including across virtual
+boundaries and album headings, independently of measured drop targets.
+Retained neighbors keep the logical destination available for presentation.
+
+For a pointer or touch drag, snapshot the active key, title, and queue revision at pickup. Queue mutation
+invalidates the gesture: hide the overlay, disable sorting transforms, stop
+over-target announcements, cancel the drop, and guard the move command.
+Cancellation names the original title. Do not remount `DndContext` or send
+synthetic Escape: this dependency detaches sensor listeners only on release
+or actual cancellation. An invalid gesture remains inert until that happens.
+
+#### Validation
+
+- [x] A large queue mounts a bounded number of rows, and Show all restores
+  every unfolded row without changing playback or queue order.
+- [x] Native Tab and Shift+Tab reach each control across virtual boundaries
+  and leave the list at its true ends.
+- [x] Mouse, touch, and keyboard dragging cross the initial mounted range;
+  Escape cancels, focus returns, and move announcements name the true position.
+- [x] Open menus remain attached to their trigger; live menu moves, duplicate
+  Tracks, folded groups, and removed rows keep their semantics.
+- [x] Scrolling and row measurements remain stable at desktop and phone
+  widths, in both themes, with larger text and reduced motion.
+- [x] Clicking a visible entry invokes the exact key immediately; queue
+  rendering remains bounded after Next and a far selection.
+- [x] Neon reviews the interaction evidence and identifies any remaining
+  default-rollout blockers.
+- [ ] Detailed human VoiceOver with Safari and NVDA with Chrome or Edge
+  results are recorded.
+
+Use focused unit tests for the retained set and logical control navigation,
+then headless, muted browser tests against a disposable synthetic queue.
+The harness uses the real queue reducer and shared row components, not a
+second implementation of playback ordering. It must never contact the
+household server or an outside provider.
+
+The interaction harness establishes feasibility, not a latency percentage or
+accessibility conformance claim. Production performance measurements,
+human test evidence, and maintainer acceptance are distinct.
+
+#### Reproducing the interaction proof
+
+From `web/`, run:
+
+```bash
+npx --no-install playwright test --config playwright.queue-windowing.config.ts
+```
+
+This builds `queue-windowing.html` into an isolated output directory and serves
+it on loopback port 4498. It runs the real row components and queue reducer
+against synthetic data, with headless, muted Chromium. The default application
+entry does not include the harness. No audio server is started.
+
+The proof covers bounded rendering with 500 and 7,000 songs, Show all, forward
+and backward Tab, native list exit, open-menu pinning, move-to-end focus,
+mutation during a drag, and mouse/touch scrolling beyond the initial window.
+It also checks preserving an entry's viewport offset through Next, switching
+rendering modes, and larger text. These cases pass in the current renderer.
+
+The forty-key reproduction under reduced motion reaches the fortieth
+destination and commits once. Reverse inputs, boundary clamping, repeated
+pickup keys, immediate drop or cancellation, folded song positions, and
+focus return have dedicated checks. A batched-input test sends all directions
+and the drop before React renders again, verifying that rendering cannot
+lose the destination.
+
+The expanded proof mounts the real Now Playing dialog alongside the background
+queue. It checks modal overlay geometry, scoped menus, keyboard cancellation,
+and independent fallback choices. Menu ownership includes the panel id, so
+focus in one panel cannot retain another panel's menu state. It also covers
+anchors across folding and duplicate entries and checks pointer/touch listener
+cleanup after a queue mutation and release. Immediate pointer/touch listener
+detachment before release remains outside the dependency's supported contract.
+Human screen-reader behavior is still unverified.
+
+#### Logical keyboard movement
+
+> [!NOTE]
+> **Implemented.** Track keyboard movement by entry identity
+> rather than treating the next measured DOM rectangle as the destination.
+> Pointer and touch dragging keep the existing dnd-kit path.
+
+A windowed queue handle starts a local keyboard move with Space or Enter.
+Windowed queues register only pointer and touch sensors with dnd-kit, so
+there is one owner of keyboard movement. Other controls, such as song titles
+and menus, never start a keyboard move. Handled keys suppress native button
+clicks and scrolling.
+Up and Down move one place through the complete shown-entry sequence, skipping
+group headings and folded songs. Each received key updates a synchronous
+session before any rendering work, including repeated keydown events.
+The position is clamped at both ends; opposite inputs reverse immediately.
+
+The session owns a source entry key, a target entry key, and the queue revision
+at pickup. React state mirrors its latest target for presentation but is not
+the source of truth for the next input. Forty Down presses followed by Space
+therefore commit the fortieth destination even when scrolling has not settled.
+No queue mutation happens until drop. Space or Enter ends the session and
+invokes the existing key-based move command once; dropping at the starting
+position is a no-op. Escape cancels, suppresses propagation to an enclosing
+dialog, and returns focus to the source handle. Tab or Shift+Tab cancels and
+allows normal focus navigation, including mounting an unrendered neighbor,
+without pulling focus back. Repeated
+Space or Enter events cannot accidentally finish the gesture.
+
+Only the active source, logical target, and their neighbors are additionally
+retained. The target scrolls into view within the queue pane after layout;
+several inputs may share one visual update without losing their movement.
+A destination outline shows the current target. The focused source handle
+reports its pressed state, and a local live region announces the source and
+its destination using the full queue's song positions, including folded songs.
+After drop or Escape, pin and focus the source handle when it still exists
+and focus has not moved intentionally elsewhere. Its pressed state is applied
+after dnd-kit's attributes. A logical drop uses the raw move command rather
+than the menu-move helper, avoiding duplicate announcements and menu focus.
+The window skips anchor restoration only when the committed shown-entry
+order matches its own drop, so restoring the old scroll position cannot fight
+bringing the moved handle into view. The one-shot focus request is released
+after it is handed to the window; it does not retain the source forever.
+
+An entry-order change, a fold change, focus leaving the source handle, or pointer
+interaction inside the queue cancels the keyboard session. Starting a pointer
+drag also cancels it; Show all is disabled during either kind of drag.
+Drop checks the latest committed queue revision again, independently of the
+last painted target. The session closes before dispatching a move, so
+re-entrant input cannot send a second command. Cancellation uses the source
+title captured at pickup, even when that entry has been removed.
+Unmounting the window discards it. This adapter installs no sensor-owned
+document listeners and does not send synthetic keys or remount `DndContext`.
+
+The full-list mode within the windowed renderer uses the same keyboard path.
+Queues not opting into windowing and other sensor callers keep their existing
+keyboard sensor.
+
+Pure tests specify rapid, reverse, clamped, canceled, and repeated completion
+inputs. Browser tests keep the forty-key reproduction unchanged and
+add reversal, boundary, immediate drop/cancel, folded positions, focus, and
+queue-mutation cases. Pointer/touch and Tab-navigation proof must stay green.
+Neon reviews this design before implementation and the evidence afterward.
+
+#### Rollout gates
+
+> [!IMPORTANT]
+> **Rollout accepted by the maintainer.** Automatic interaction and performance
+> gates pass. Publication still requires current-revision CI and final review.
+> Maintainer acceptance does not establish that manual checks were executed.
+
+Windowing is enabled explicitly in Library and Now Playing.
+There is no private build-only switch: browser tests,
+measurements, and human review must exercise the same candidate. Small queues
+stay fully rendered, and Show all remains an immediate compatibility option.
+
+Run the existing application unit, browser, compatibility, and accessibility
+gates on that candidate. Keep the synthetic interaction harness as additional
+coverage for large queues, duplicate entries, folded albums, simultaneous
+panels, and invalidated gestures. It is not a replacement for real playback.
+
+Paired production measurements use the protocol in
+[Acceptance and retention](#acceptance-and-retention), with both builds on the
+same quiet runner and profiles separate from timings. Compare against the
+current full-list implementation, not the omitted-queue diagnostic control.
+Use five pairs per action at 1,906 Tracks and three at 7,000.
+
+| Gate | 1,906 Tracks | 7,000 Tracks |
+| --- | --- | --- |
+| Frame opportunity, seven queue-changing actions | At least 40% median paired reduction; every pair improves | At least 60%; every pair improves |
+| Click-to-playing, actions starting audio | At least 25% median paired reduction | At least 40% |
+| Open actions menu | Regression within 5% or 15 ms, whichever is larger | Same |
+| Retained post-action heap, separate forced-GC cohort | Existing footprint non-regression rule | At least 40% reduction |
+
+The seven queue-changing actions are Shuffle all, both Next cases, Play next,
+the Shuffle toggle, and nearby and far Up next selections. Retain the menu
+control and all complete-queue, media, prefetch, and error assertions while
+requiring fewer than forty mounted rows in the measured windowed viewport.
+Memory growth uses the existing positive-footprint budget; do not divide by
+a zero or negative raw heap delta.
+
+Additional large-queue diagnostics sweep top, middle, and far scroll positions,
+open a menu at a far position, and capture the time to start an arbitrary
+album segment. The segment capture establishes a baseline for a separate
+audio-start optimization; it does not authorize playback changes here.
+No provider-network or hardware-speaker latency claim follows from these tests.
+For segment selection, measure a source switch separately from a seek within
+the loaded source. The latter can finish without calling `play()` again.
+Use the first post-click media event whose source and segment offset match,
+whose ready state permits playback, and which is neither paused nor seeking.
+Keep the playback request timing alongside this readiness marker; do not
+require a new `playing` event for a same-source seek.
+
+For manual verification, a human records the date, candidate revision, OS, browser,
+screen reader, pass/fail results, and defects for both VoiceOver with Safari
+and NVDA with Chrome or Edge. Use a queue with more than two hundred songs,
+a split-file album, and duplicate Tracks in Library and Now Playing. Check
+list and song positions, Tab entry and exit across virtual gaps, logical
+reordering, Escape and Tab cancellation, focus return, row menus, Show all
+with browse mode and browser Find, and 200% zoom with reduced motion.
+The expected limitation of windowed browse mode must be acknowledged.
+Follow [Manual checks](Accessibility.md#manual-checks); automated role
+assertions and general approval do not substitute for the human record.
+An explicit maintainer-directed rollout acceptance is recorded as acceptance,
+not as an executed test run.
+
 ### Playing-badge rendering
 
 > [!NOTE]

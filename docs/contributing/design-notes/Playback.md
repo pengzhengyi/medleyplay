@@ -644,20 +644,20 @@ for arbitrarily large queues. Windowing the queue is a separate design: it must
 resolve Find, screen-reader navigation, keyboard dragging, and drag overlays
 before changing the mounted list.
 
-### Windowed queue prototype
+### Windowed queues
 
 > [!NOTE]
-> **Branch-default candidate; not approved for deployment.**
+> **Implemented.** Library and Now Playing window long queues by default.
 > Automated interaction and production performance checks pass.
-> Default rollout still requires human screen-reader verification and
-> the final review below.
+> The maintainer has signed off on rollout; that approval is not a
+> detailed screen-reader test record.
 
 #### Scope and activation
 
 The complete queue remains the source of truth for playback, shuffle, repeat,
 duration, persistence, and move destinations. Only rendered rows are windowed.
 An explicit `windowed` input on `QueuePanel`, off by default, selects this
-renderer. Library and Now Playing enable it in the candidate so application
+renderer. Library and Now Playing enable it so application
 tests, measurements, and human review exercise the same code. No hidden URL
 flag, saved preference, schema, or dependency is added.
 
@@ -669,7 +669,7 @@ a bounded initial range until their real dimensions arrive.
 Crossing the fifty-row threshold does not remount surviving rows or close their
 menus; only an explicit rendering-mode toggle resets row-local state.
 
-In the prototype, **Show all** switches to the complete rendered list and
+**Show all** switches to the complete rendered list and
 **Show fewer** returns to windowing. This setting is local to that panel
 instance. It does not change the queue or expose another account's state.
 One button keeps focus as its label changes. It is disabled during a drag.
@@ -703,7 +703,7 @@ panel width, and text size. Before removal, folding, resizing, or switching
 rendering modes, preserve the first visible row's key and offset inside the
 panel. Restore them after measurement; use the nearest surviving row or its
 group heading if it disappears. A panel at its top stays at the top. A failed
-anchor case is an explicit prototype blocker, not an accepted jump.
+anchor case is a regression, not an accepted jump.
 
 #### Interaction proof
 
@@ -721,7 +721,7 @@ If a menu move places a song inside a folded group, focus returns to the
 group's fold button rather than a hidden song or the queue tab.
 
 Use dnd-kit's existing vertical strategy and pointer and touch sensors.
-The prototype owns keyboard movement by logical entry position, as described
+The windowed renderer owns keyboard movement by logical entry position, as described
 below; other callers keep dnd-kit's keyboard sensor. Keep the complete shown entry
 order in `SortableContext`. Retain
 the active row and portal a decorative `DragOverlay` to the document body
@@ -748,7 +748,7 @@ Cancellation names the original title. Do not remount `DndContext` or send
 synthetic Escape: this dependency detaches sensor listeners only on release
 or actual cancellation. An invalid gesture remains inert until that happens.
 
-#### Prototype gates
+#### Validation
 
 - [x] A large queue mounts a bounded number of rows, and Show all restores
   every unfolded row without changing playback or queue order.
@@ -764,8 +764,8 @@ or actual cancellation. An invalid gesture remains inert until that happens.
   rendering remains bounded after Next and a far selection.
 - [x] Neon reviews the interaction evidence and identifies any remaining
   default-rollout blockers.
-- [ ] A human completes VoiceOver with Safari and NVDA with Chrome or Edge
-  checks before this mode becomes the application default.
+- [ ] Detailed human VoiceOver with Safari and NVDA with Chrome or Edge
+  results are recorded.
 
 Use focused unit tests for the retained set and logical control navigation,
 then headless, muted browser tests against a disposable synthetic queue.
@@ -774,8 +774,8 @@ second implementation of playback ordering. It must never contact the
 household server or an outside provider.
 
 The interaction harness establishes feasibility, not a latency percentage or
-accessibility conformance claim. Production performance measurements and
-human screen-reader review are separate rollout gates.
+accessibility conformance claim. Production performance measurements,
+human test evidence, and maintainer acceptance are distinct.
 
 #### Reproducing the interaction proof
 
@@ -794,7 +794,7 @@ The proof covers bounded rendering with 500 and 7,000 songs, Show all, forward
 and backward Tab, native list exit, open-menu pinning, move-to-end focus,
 mutation during a drag, and mouse/touch scrolling beyond the initial window.
 It also checks preserving an entry's viewport offset through Next, switching
-rendering modes, and larger text. These cases pass in the current prototype.
+rendering modes, and larger text. These cases pass in the current renderer.
 
 The forty-key reproduction under reduced motion reaches the fortieth
 destination and commits once. Reverse inputs, boundary clamping, repeated
@@ -815,7 +815,7 @@ Human screen-reader behavior is still unverified.
 #### Logical keyboard movement
 
 > [!NOTE]
-> **Implemented in the prototype.** Track keyboard movement by entry identity
+> **Implemented.** Track keyboard movement by entry identity
 > rather than treating the next measured DOM rectangle as the destination.
 > Pointer and touch dragging keep the existing dnd-kit path.
 
@@ -879,12 +879,12 @@ Neon reviews this design before implementation and the evidence afterward.
 #### Rollout gates
 
 > [!IMPORTANT]
-> **Default rollout is not approved.** Automatic interaction and performance
-> gates pass for the candidate. Merge and household deployment still require
-> current-revision CI, final review, and human accessibility verification.
+> **Rollout accepted by the maintainer.** Automatic interaction and performance
+> gates pass. Publication still requires current-revision CI and final review.
+> Maintainer acceptance does not establish that manual checks were executed.
 
-The candidate enables windowing explicitly in Library and Now Playing on its
-development branch. There is no private build-only switch: browser tests,
+Windowing is enabled explicitly in Library and Now Playing.
+There is no private build-only switch: browser tests,
 measurements, and human review must exercise the same candidate. Small queues
 stay fully rendered, and Show all remains an immediate compatibility option.
 
@@ -925,7 +925,7 @@ whose ready state permits playback, and which is neither paused nor seeking.
 Keep the playback request timing alongside this readiness marker; do not
 require a new `playing` event for a same-source seek.
 
-Before merge, a human records the date, candidate revision, OS, browser,
+For manual verification, a human records the date, candidate revision, OS, browser,
 screen reader, pass/fail results, and defects for both VoiceOver with Safari
 and NVDA with Chrome or Edge. Use a queue with more than two hundred songs,
 a split-file album, and duplicate Tracks in Library and Now Playing. Check
@@ -935,6 +935,8 @@ with browse mode and browser Find, and 200% zoom with reduced motion.
 The expected limitation of windowed browse mode must be acknowledged.
 Follow [Manual checks](Accessibility.md#manual-checks); automated role
 assertions and general approval do not substitute for the human record.
+An explicit maintainer-directed rollout acceptance is recorded as acceptance,
+not as an executed test run.
 
 ### Playing-badge rendering
 

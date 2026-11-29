@@ -486,14 +486,16 @@ def test_on_windows_recovery_waits_for_a_job_process_to_end_rather_than_killing_
         holder = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, a fixed script
             [sys.executable, "-c", _HOLD_THEN_END, str(lock)], stdout=subprocess.PIPE
         )
-        assert holder.stdout is not None
-        assert holder.stdout.readline().strip() == b"locked"
-        _left_running(units, job.id, holder.pid)
+        with holder:
+            assert holder.stdout is not None
+            assert holder.stdout.readline().strip() == b"locked"
+            _left_running(units, job.id, holder.pid)
 
-        jobs.runner.recover()
-        after = jobs.service.get_job(job.id)
+            jobs.runner.recover()
+            after = jobs.service.get_job(job.id)
+            ended = holder.wait(timeout=10)
 
-    assert holder.wait(timeout=10) == 0
+    assert ended == 0
     assert (after.job.state, after.job.attempts) == (JobState.QUEUED, 0)
     assert list(jobs_dir.iterdir()) == []
 

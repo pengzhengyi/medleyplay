@@ -803,6 +803,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Edit details → Album** labels **Track number** explicitly and shows the
+  **Disc number** field only when there's evidence of more than one disc.
+  You can still add or edit it by hand; album playback order is unchanged.
 - Supporting Library reads use lower browser priority, so opening an editor can
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.

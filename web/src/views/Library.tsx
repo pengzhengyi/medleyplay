@@ -37,7 +37,7 @@ import type { DeviceConnection } from "../listen";
 import { type StepCommand, albumSteps, playingOf, songPlaying, stepFor } from "../player/albumNow";
 import { useStation } from "../library/useStation";
 import { linksOf, withLinkedFavorites } from "../library/artistLinks";
-import { playingFavorite } from "../library/favoriteGroups";
+import { albumKey, playingFavorite } from "../library/favoriteGroups";
 import { useArtistNames } from "../library/useArtistNames";
 import { useNamesToTidy } from "../library/useNamesToTidy";
 import { useArtistSplits } from "../library/useArtistSplits";
@@ -307,6 +307,17 @@ export function Library({
       }
     | undefined
   >(undefined);
+  const editedTrackId = editing?.track.id;
+  const albumsWithMultipleDiscs = useMemo(() => {
+    if (editedTrackId === undefined) return undefined;
+    const albums = new Set<string>();
+    for (const track of tracks) {
+      if (track.id !== editedTrackId && (track.disc_number ?? 0) > 1 && track.album !== "") {
+        albums.add(albumKey(albumArtistOf(track), track.album));
+      }
+    }
+    return albums;
+  }, [editedTrackId, tracks]);
   // The songs of their own whose album is being edited, while its dialog is open.
   const [editingAlbum, setEditingAlbum] = useState<readonly Track[] | undefined>(undefined);
   // The link or code being added from Bilibili, and the Track whose file is being added by hand.
@@ -1166,6 +1177,7 @@ export function Library({
         <EditDetails
           key={editing.track.id}
           track={byId.get(editing.track.id) ?? editing.track}
+          albumsWithMultipleDiscs={albumsWithMultipleDiscs}
           review={editing.review}
           load={api.details}
           onSave={async (values, artists) => {

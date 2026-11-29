@@ -5,12 +5,16 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { applyTheme } from "./theme";
 
+/** `index.html`, parsed. */
+function page(): Document {
+  // Tests run from `web/`, where the page lives.
+  const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
 /** The inline script of `index.html`, which runs before the app's own script. */
 function startingScript(): string {
-  // Tests run from `web/`, where the page lives.
-  const page = readFileSync(join(process.cwd(), "index.html"), "utf8");
-  const parsed = new DOMParser().parseFromString(page, "text/html");
-  const inline = [...parsed.scripts].find((script) => script.src === "");
+  const inline = [...page().scripts].find((script) => script.src === "");
   if (inline === undefined) {
     throw new Error("index.html has no inline script.");
   }
@@ -24,9 +28,19 @@ function startPage(): void {
   run();
 }
 
+/** Put the page's `theme-color` metas in this document, and return their colors. */
+function frameColors(): () => (string | null)[] {
+  const metas = [...page().querySelectorAll('meta[name="theme-color"]')].map((meta) =>
+    document.importNode(meta, true),
+  );
+  document.head.append(...metas);
+  return () => metas.map((meta) => meta.getAttribute("content"));
+}
+
 afterEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset.theme;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.remove();
 });
 
 describe("the page before its script runs", () => {
@@ -37,6 +51,23 @@ describe("the page before its script runs", () => {
     startPage();
 
     expect(document.documentElement.dataset.theme).toBe(theme);
+  });
+
+  it("colors the window frame with the theme this browser chose", () => {
+    applyTheme("dark");
+    const colors = frameColors();
+
+    startPage();
+
+    expect(colors()).toEqual(["#0e1514", "#0e1514"]);
+  });
+
+  it("leaves the window frame to the system's scheme when the browser chose none", () => {
+    const colors = frameColors();
+
+    startPage();
+
+    expect(colors()).toEqual(["#eef2f0", "#0e1514"]);
   });
 
   it("follows the system when this browser chose it, or nothing", () => {

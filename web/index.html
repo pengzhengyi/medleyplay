@@ -4,13 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#eef2f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1514" media="(prefers-color-scheme: dark)" />
     <title>medleyplay</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script>
-      // Before the first paint, the theme this browser chose, as theme.ts applies it.
+      // Before the first paint, the theme this browser chose, as theme.ts applies it,
+      // and the same color for the window frame whatever the system's scheme.
       try {
         const theme = localStorage.getItem("medleyplay.theme");
         if (theme === "light" || theme === "dark") {
           document.documentElement.dataset.theme = theme;
+          const color = theme === "dark" ? "#0e1514" : "#eef2f0";
+          for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+            meta.setAttribute("content", color);
+          }
         }
       } catch {
         // Storage that can't be read leaves the system's theme.

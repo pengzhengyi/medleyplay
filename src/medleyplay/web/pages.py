@@ -7,15 +7,16 @@ once per browser per build.
 """
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final, override
 
 from fastapi import status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
-from starlette.staticfiles import StaticFiles
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from medleyplay.web.cached import GZIP_LEVEL
@@ -29,17 +30,50 @@ NOT_BUILT: Final = """<!doctype html>
 _PAGE: Final = "index.html"
 _ASSETS: Final = "assets/"
 
+# The type of each kind of file the build writes. Python reads the system's own table,
+# which on Windows comes from the registry and may call a script plain text, which a
+# browser then refuses to run.
+_TYPES: Final = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/vnd.microsoft.icon",
+    ".txt": "text/plain",
+}
+
 
 class ClientFiles(StaticFiles):
     """The client's files; any other path outside `/api` answers the page.
 
-    The page is revalidated on every load, so a new build shows at once; the
-    assets' names change with their content, so a browser keeps them for good.
+    A view's address is all in its `#` fragment, so a missing path naming a file, as
+    `/favicon.ico` does, is a 404 rather than the page. The page is revalidated on
+    every load, so a new build shows at once; the assets' names change with their
+    content, so a browser keeps them for good.
     """
 
     def __init__(self, directory: Path) -> None:
         """Serve the client built into `directory`."""
         super().__init__(directory=directory, html=True)
+
+    @override
+    def file_response(
+        self,
+        full_path: str | os.PathLike[str],
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = status.HTTP_200_OK,
+    ) -> Response:
+        kind = _TYPES.get(Path(full_path).suffix.lower())
+        response = FileResponse(
+            full_path, status_code=status_code, stat_result=stat_result, media_type=kind
+        )
+        if self.is_not_modified(response.headers, Headers(scope=scope)):
+            return NotModifiedResponse(response.headers)
+        return response
 
     @override
     async def get_response(self, path: str, scope: Scope) -> Response:
@@ -50,8 +84,8 @@ class ClientFiles(StaticFiles):
         try:
             response = await super().get_response(path, scope)
         except HTTPException as error:
-            # A missing asset stays missing; any other path is a view of the page.
-            if error.status_code != status.HTTP_404_NOT_FOUND or url.startswith(_ASSETS):
+            # A missing asset or file stays missing; any other path is a view of the page.
+            if error.status_code != status.HTTP_404_NOT_FOUND or _names_a_file(url):
                 raise
             response = await super().get_response(_PAGE, scope)
         # A 304 sets the headers the browser keeps, so it says "for good" too.
@@ -76,6 +110,10 @@ async def _not_built(scope: Scope, receive: Receive, send: Send) -> None:
     path = str(scope["path"]).removeprefix("/")
     response = _no_route() if _is_api(path) else HTMLResponse(NOT_BUILT)
     await response(scope, receive, send)
+
+
+def _names_a_file(url: str) -> bool:
+    return url.startswith(_ASSETS) or PurePosixPath(url).suffix != ""
 
 
 def _is_api(path: str) -> bool:

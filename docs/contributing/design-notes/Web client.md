@@ -3,7 +3,8 @@
 > [!NOTE]
 > **Status: implemented.** This note describes the client's views: the song
 > table, Artists, Albums, Downloaded, Playlists, search, Now Playing, the
-> keyboard shortcuts, and Settings, and how they get their data. What the client must do is in [MVP](MVP.md#client-notes);
+> keyboard shortcuts, Settings, and installing the player as an app, and how they
+> get their data. What the client must do is in [MVP](MVP.md#client-notes);
 > the player, the queue, and play modes are in
 > [Playback](Playback.md#the-web-client); adding from Bilibili and adding a
 > Track's file by hand are in [Manual downloads](Manual%20downloads.md#the-web-client).
@@ -21,6 +22,7 @@
 - [Favorites and ratings](#favorites-and-ratings)
 - [Settings](#settings)
 - [Listening on another device](#listening-on-another-device)
+- [Installing the player](#installing-the-player)
 - [Layout](#layout)
 - [Testing](#testing)
 - [Left for later](#left-for-later)
@@ -808,6 +810,187 @@ and its last button folds or opens them all. A link that names a section, such a
 - **On another device, Devices shows its own connection and playback mode.**
   Client plays here; Remote controls the computer. See
   [Remote play](<Remote play.md#the-web-client>) for the two modes and handoff.
+
+## Installing the player
+
+The page can be installed as an app: it opens in a window of its own, with
+medleyplay's icon in the Dock, taskbar, or home screen, and without the
+browser's address bar. This is the player as a web app; the server and its
+data are unchanged.
+
+### Where it installs
+
+A browser installs a page only where its rules allow, and the server is reached
+over plain HTTP on the LAN:
+
+| Browser | Installs from | How |
+| --- | --- | --- |
+| Chrome, Edge (desktop) | The host machine, at `localhost` or `127.0.0.1`, or any HTTPS address | The install icon in the address bar, or the browser menu |
+| Safari (macOS 14+) | Any address | File › Add to Dock |
+| Safari (iPhone, iPad) | Any address | Share › Add to Home Screen |
+| Chrome (Android) | Any address; over HTTP it adds a shortcut that opens a browser tab | Menu › Add to home screen |
+| Firefox (desktop) | Not offered as an app | — |
+
+Chrome's and Edge's menus can also open a page that doesn't meet the install
+rules in a window of its own; whether they offer that for a LAN HTTP address is
+checked by hand before this ships, and the table says what was found. A secure
+LAN address, which would let every Chromium install the app, is out of scope.
+
+### What an app keeps
+
+An installed app belongs to the exact address it was installed from: scheme,
+host name, and port. `localhost`, `127.0.0.1`, the host's `.local` name, and its
+LAN IP address are four different apps to a browser.
+
+- **An iPhone or iPad app keeps its own cookies and storage,** apart from
+  Safari's. Its first launch is a new device: it asks to be approved and to sign
+  in, like a new browser would, and keeps its own theme and queue.
+- **A Mac Dock app starts with Safari's cookies** but not its storage, so it
+  keeps the sign-in and starts with the system theme.
+- **An app installed from an IP address stops working** when the router gives
+  the host another one. The host's `.local` name, which **Connection info**
+  lists after its addresses, stays the same; Apple devices reach it, so install
+  from that address there. A hint for this in the share guide is left for later.
+
+### What ships
+
+The files are static, in `web/public`, which Vite copies to the root of the
+built client. The server serves them as it serves the page, `no-cache` with an
+ETag.
+
+| File | What it is |
+| --- | --- |
+| `manifest.webmanifest` | The app's name, start page, colors, and icons |
+| `icon.svg` | The icon as a rounded tile; the page's favicon and the source of the `any` icons |
+| `icon-maskable.svg` | The icon full-bleed; the source of the maskable, Apple, and 1024 px icons |
+| `favicon.ico` | One 32 px PNG in an ICO wrapper, for browsers and tools that ask for it without reading the page |
+| `icon-192.png`, `icon-512.png` | The icon for installed apps (`purpose: any`) |
+| `icon-maskable-192.png`, `icon-maskable-512.png` | The icon full-bleed, for systems that crop it to their own shape (`purpose: maskable`) |
+| `apple-touch-icon.png` | 180 px, full-bleed and opaque, at the root where iOS looks for it |
+| `icon-1024.png` | The full-bleed icon at full size, for the desktop host app's own icon formats |
+| `icons.json` | The SHA-256 of each SVG and of each icon drawn from them |
+
+`index.html` links the manifest, the SVG favicon, and the Apple icon, and holds
+the two `theme-color` metas.
+
+**A missing file is a 404, not the page.** The server answers the page for any
+path outside `/api` and `/assets/`, which is how a view's address works. Every
+view lives in the address's `#` fragment, so a path whose last part has a file
+extension is never a view: when no such file exists, the server now answers
+404, as it does for a missing asset. Without this, a probe for
+`/apple-touch-icon-precomposed.png` or `/robots.txt` would get the page as a
+200 `text/html`. The server also names each client file's type from its
+own table, such as `text/javascript` for `.js` and `application/manifest+json`
+for `.webmanifest`, rather than trusting the system's, which Windows reads from
+the registry and which may call a script plain text.
+
+### The manifest
+
+```json
+{
+  "id": "/",
+  "name": "medleyplay",
+  "short_name": "medleyplay",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef2f0",
+  "theme_color": "#eef2f0",
+  "launch_handler": { "client_mode": "focus-existing" },
+  "icons": ["… the icons above, with sizes, type, and purpose …"]
+}
+```
+
+- **`id`, `start_url`, and `scope` are `/`.** The installed app opens the
+  Library and keeps every view inside its window. A link outside the scope,
+  such as the GitHub icon or a Bilibili video, opens in the browser.
+- **The manifest's colors are the light page color, `--page`.** A manifest holds
+  one color, so a dark system shows a light launch screen for a moment; per
+  scheme colors in the manifest aren't shipped by any browser yet.
+- **The window's frame follows the page's theme.** `index.html` has one
+  `theme-color` meta per system scheme, each with that scheme's `--page` color.
+  A theme chosen in this browser gives both its own color, first in the
+  pre-paint script and then in `applyTheme`; choosing the system's theme again
+  gives each meta back its scheme's color.
+- **`focus-existing`:** opening the installed app again brings its window
+  forward rather than opening a second app window, which would be a second
+  player. Chromium on the desktop honours it; it doesn't stop a player in a
+  browser tab beside the app.
+- **No `shortcuts`, `share_target`, or `protocol_handlers`.** Nothing needs
+  them yet.
+
+### No service worker
+
+Chrome 112 and later install a page from its manifest and icons alone, so the
+app has no service worker. A service worker would add a second cache in front
+of a page that is served `no-cache` so a new build shows at once, and it would
+only run in a secure context, which most devices here are not. Without the
+server there is nothing to play, so an offline page would not help either.
+
+### The icon
+
+The icon is the header's mark: Phosphor's *Waveform* in its bold weight
+(MIT, from `@phosphor-icons/react`, which the client already uses), in white on
+a jade tile, `#00705a`, the light accent. The same mark in the same color in the
+header and in the Dock says it is the same thing.
+
+- **Both SVGs draw the glyph's own path,** scaled about its center, which is
+  the center of Phosphor's 256-unit box.
+- **`icon.svg` is a rounded square** with the waveform's inked shape about 59%
+  of the tile high, so it reads at 16 px as a favicon and at 512 px in an app
+  grid.
+- **`icon-maskable.svg` is a full-bleed, opaque** jade square with the
+  waveform's inked shape about 51% of the tile high. Its corners then sit
+  within 34% of the center, inside the 40% safe circle, so a circle, a
+  squircle, or a rounded square crops only jade. iOS fills transparent pixels
+  with black, so the icons drawn from it have none.
+- **The PNGs are generated and committed.** `node web/scripts/app-icons.js`
+  draws each from its SVG with Playwright's Chromium, which the project already
+  installs for its end-to-end tests, writes the ICO wrapper, and records the
+  hashes of the SVGs and of every file drawn in `icons.json`. It runs by hand when an icon changes, not in
+  every build, so a build needs no browser.
+- **Settle the icon before release.** An installed app's icon updates late:
+  Chrome asks before it changes one, and iOS never does.
+- **The license travels with it:** `web/public/licenses/phosphor-waveform.txt`
+  names the glyph, its source, and the MIT notice, as the Chinese-conversion
+  icon's file does.
+
+On the host machine, the desktop host app, planned next, is the better way to
+keep medleyplay at hand; it builds its own icon formats from `icon-1024.png`.
+
+### An installed window
+
+An installed window has no address bar and no Back button. Every view is
+reachable from the rail or the tab bar, dialogs close with their ✕, and Back
+and Forward still follow the browser's shortcuts, so nothing in the client
+changes for it. The client offers no **Install** button of its own: the
+browser's own install control is where people look, and the event a page needs
+to offer one (`beforeinstallprompt`) exists only in Chromium, which installs
+only from the host.
+
+### Testing
+
+- **A Vitest test reads the manifest and `index.html`** and checks that every
+  icon they name exists in `web/public`; that each PNG's size, read from its
+  header, matches its `sizes`; that `any` and `maskable` icons exist at 192 and
+  512; that the maskable, Apple, and 1024 px icons have no transparent pixel,
+  read from the PNG's color type; that `start_url` and `scope` are `/`; that
+  `favicon.ico` holds one 32 px PNG; and that `icons.json` holds the hashes of
+  today's SVGs and icons, so an SVG changed without redrawing its icons, or an
+  icon changed by hand, fails.
+- **Vitest tests of `applyTheme` and of the pre-paint script** check that the
+  `theme-color` metas take the chosen theme's color, and each its scheme's
+  color when the system's theme is chosen.
+- **Python tests** check that the built client's `manifest.webmanifest` is
+  served as `application/manifest+json`, `no-cache`; that a missing
+  `/apple-touch-icon-precomposed.png` is a 404; that a path without an
+  extension still answers the page; and that a script, the manifest, and the
+  page keep their types when the system's table calls every file plain text.
+- **Playwright** opens the page in Chromium at `127.0.0.1` and reads the
+  manifest through the DevTools protocol's `Page.getAppManifest`, which must
+  report no errors. Whether Chrome would offer to install it needs its full
+  browser: the headless shell CI installs answers `Page.getInstallabilityErrors`
+  with no errors even for a manifest without icons, so that is checked by hand.
 
 ## Layout
 

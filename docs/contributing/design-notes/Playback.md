@@ -237,8 +237,9 @@ and the full views are in [Web client](Web%20client.md).
 - **The core serves the client:** `npm run build` in `web/` writes it into the
   Python package, in `src/medleyplay/web/client`, which Git ignores and the
   package includes. The server serves it with Starlette's `StaticFiles` at `/`;
-  any other path outside `/api` answers the page, and a path under `/api` that
-  matches no route answers a JSON 404. The page is served `no-cache` and its
+  any other path outside `/api` answers the page, unless it names a file, such
+  as `/favicon.ico`, and a path under `/api` that matches no route answers a
+  JSON 404. The page is served `no-cache` and its
   hashed assets as immutable. Without a built client, `/` says how to build it.
   During development, Vite serves the client and forwards `/api` to the server.
 - **Signing in:** the page asks `GET /api/me`; a 401 shows the sign-in form, and

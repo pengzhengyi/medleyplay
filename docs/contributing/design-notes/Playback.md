@@ -644,6 +644,128 @@ for arbitrarily large queues. Windowing the queue is a separate design: it must
 resolve Find, screen-reader navigation, keyboard dragging, and drag overlays
 before changing the mounted list.
 
+### Windowed queue prototype
+
+> [!NOTE]
+> **Proposed interaction prototype; not enabled in the application.**
+> Prove bounded row rendering with the existing virtualizer and drag controls.
+> Default rollout requires the manual screen-reader checks below.
+
+#### Scope and activation
+
+The complete queue remains the source of truth for playback, shuffle, repeat,
+duration, persistence, and move destinations. Only rendered rows are windowed.
+An explicit `windowed` input on `QueuePanel`, off by default, enables the
+prototype in a synthetic browser harness. Existing application callers do not
+enable it. No hidden URL flag, saved preference, schema, or dependency is added.
+
+In the prototype, **Show all** switches to the complete rendered list and
+**Show fewer** returns to windowing. This setting is local to that panel
+instance. It does not change the queue or expose another account's state.
+One button keeps focus as its label changes. It is disabled during a drag.
+Switching modes cancels pending focus work and closes row menus.
+Browser Find and assistive-technology browsing can reach only mounted rows
+while windowed; Show all restores the complete list.
+
+#### Rendering and identity
+
+`QueueWindow` uses the existing TanStack element virtualizer against the
+panel's scroll container, not the document. Flattened display rows contain
+ordinary entries and split-file group headings. Group headings are not
+draggable; move positions still count every upcoming entry, including folded
+songs. Row identities use entry keys, not Track ids or array positions.
+
+The mounted set contains visible rows, four overscan rows on either side,
+first and last rows for native keyboard entry, and rows retained for focus,
+an open menu, or a drag. An active drag also retains its current target and
+the neighboring entries. A retained song keeps its group heading available.
+The list reports display-row positions and total size through ARIA; these
+positions are distinct from spoken song move positions.
+
+Typed display-row descriptors are selected before React creates their row
+components. Flat primitive window props keep row memoization effective.
+Rows use absolute positioning with inline insets, preserving album indentation
+without overflowing. Their top is the virtual start minus the measured list
+offset inside the scroll panel. Drag transforms remain separate.
+
+Height measurements include vertical margins. Observe the list's offset,
+panel width, and text size. Before removal, folding, resizing, or switching
+rendering modes, preserve the first visible row's key and offset inside the
+panel. Restore them after measurement; use the nearest surviving row or its
+group heading if it disappears. A panel at its top stays at the top. A failed
+anchor case is an explicit prototype blocker, not an accepted jump.
+
+#### Interaction proof
+
+Keep the current Radix menu and memoized row body. An open menu pins its
+trigger row until it closes. A focus request pins its destination before
+focusing; Tab must continue to the next logical control rather than jumping
+across an unmounted interval. Intentional focus outside the queue cancels a
+pending request. Removed entries must not regain focus.
+Retained indices are deduplicated and sorted in display order. Intercept Tab
+only when crossing from the last control to an unmounted next row, or from
+the first control to an unmounted previous row. Do not intercept while dragging.
+Post-move focus uses the same pin-before-focus path. Position and set-size
+attributes belong on list items, not the list.
+
+Use dnd-kit's existing vertical strategy and pointer, touch, and keyboard
+sensors. Keep the complete shown entry order in `SortableContext`. Retain
+the active row and portal a noninteractive `DragOverlay` to the document body
+or the supplied modal container. Dedicated overlay styling must not create
+another scroll panel or sortable item. Keep the overlay component mounted,
+disable its drop animation, and constrain it to the first scroll ancestor.
+The original windowed row stays an absolute-positioned placeholder without
+a floating shadow. A drag can scroll beyond the initial mounted range; neither
+dropping nor Escape may change the queue more than once.
+
+Pinned rows outside the visible, overscan, and active drag-neighbor ranges
+are not drop targets. This prevents a distant first, last, focused, or menu row
+from becoming the closest target across an unmounted gap. The active row
+remains a target.
+
+Keyboard dragging must move to the adjacent shown entry, including across
+virtual boundaries and album headings. Retained neighbors allow the existing
+keyboard coordinate getter to find the next target. If the dependency cannot
+provide this behavior reliably, report the failing case before introducing
+a custom keyboard sensor. Rapid keys and reduced motion must be checked
+against the dependency's default smooth keyboard scrolling.
+
+Snapshot the active key, title, and queue revision at pickup. Queue mutation
+invalidates the gesture: hide the overlay, disable sorting transforms, stop
+over-target announcements, cancel the drop, and guard the move command.
+Cancellation names the original title. Do not remount `DndContext` or send
+synthetic Escape: this dependency detaches sensor listeners only on release
+or actual cancellation. An invalid gesture remains inert until that happens.
+
+#### Prototype gates
+
+- [ ] A large queue mounts a bounded number of rows, and Show all restores
+  every unfolded row without changing playback or queue order.
+- [ ] Native Tab and Shift+Tab reach each control across virtual boundaries
+  and leave the list at its true ends.
+- [ ] Mouse, touch, and keyboard dragging cross the initial mounted range;
+  Escape cancels, focus returns, and move announcements name the true position.
+- [ ] Open menus remain attached to their trigger; live menu moves, duplicate
+  Tracks, folded groups, and removed rows keep their semantics.
+- [ ] Scrolling and row measurements remain stable at desktop and phone
+  widths, in both themes, with larger text and reduced motion.
+- [ ] Clicking a visible entry invokes the exact key immediately; queue
+  rendering remains bounded after Next and a far selection.
+- [ ] Neon reviews the interaction evidence and identifies any remaining
+  default-rollout blockers.
+- [ ] A human completes VoiceOver with Safari and NVDA with Chrome or Edge
+  checks before this mode becomes the application default.
+
+Use focused unit tests for the retained set and logical control navigation,
+then headless, muted browser tests against a disposable synthetic queue.
+The harness uses the real queue reducer and shared row components, not a
+second implementation of playback ordering. It must never contact the
+household server or an outside provider.
+
+This prototype establishes interaction feasibility, not a latency percentage
+or accessibility conformance claim. A production retention run and rollout
+decision follow only after its interaction gates are met.
+
 ### Playing-badge rendering
 
 > [!NOTE]

@@ -93,7 +93,9 @@ ignore = [
 "os.pread".msg = "Use medleyplay.host_os.files.read_at."
 "os.O_NOFOLLOW".msg = "Use medleyplay.host_os.files.OPEN_NOFOLLOW."
 "os.O_NONBLOCK".msg = "Use medleyplay.host_os.files.OPEN_NONBLOCK."
-"os.O_DIRECTORY".msg = "Use medleyplay.host_os.files.OPEN_FOLDER or sync_folder."
+"os.O_DIRECTORY".msg = "Use medleyplay.host_os.files.open_folder or sync_folder."
+"os.link".msg = "Use medleyplay.host_os.files.Folder.link."
+"os.replace".msg = "Use medleyplay.host_os.files.replace, which Windows retries."
 "os.killpg".msg = "Use medleyplay.host_os.processes.ChildTree or end_own_tree."
 "os.getpgrp".msg = "Use medleyplay.host_os.processes.end_own_tree."
 

@@ -22,7 +22,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
-from medleyplay.host_os.files import OPEN_BINARY, OPEN_NOFOLLOW, OPEN_NONBLOCK
+from medleyplay.host_os.files import open_read
 from medleyplay.plugin_api import MAX_COVER_BYTES, LibraryFile, LibraryRoot, Tags, is_cover_image
 from medleyplay.plugin_host.job import JobContext, PluginCallFailedError
 from medleyplay.programs.library_files import (
@@ -37,7 +37,6 @@ COVER_EXTENSIONS: Final = ("jpg", "jpeg", "png", "webp")
 """The extensions of an image beside a file, in the order the first one found is the cover."""
 COPIES_FOLDER: Final = "covers"
 """Where the Job keeps its copies of the images it reads, in its working folder."""
-_OPEN_FLAGS: Final = os.O_RDONLY | OPEN_BINARY | OPEN_NOFOLLOW | OPEN_NONBLOCK
 
 
 class _Model(BaseModel):
@@ -174,7 +173,7 @@ def copy_written(folder: Path, name: str, work_dir: Path) -> CoverFile | None:
     if PurePosixPath(name).name != name or name in {".", ".."} or "\\" in name:
         return None
     try:
-        descriptor = os.open(folder / name, _OPEN_FLAGS)
+        descriptor = open_read(folder / name)
     except OSError:
         return None
     if not stat.S_ISREG(os.fstat(descriptor).st_mode):

@@ -13,7 +13,7 @@ import typer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from medleyplay.console_client import folder_for_server_id
-from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, remove, replace
 from medleyplay.local_runtime import LocalControlError, canonical_folder, runtime_lock
 
 InstanceName = Annotated[str | None, typer.Option(help="Select a named instance.")]
@@ -149,6 +149,6 @@ def _write(file: Path, record: _Names) -> None:
             stream.write(contents)
             stream.flush()
             os.fsync(stream.fileno())
-            temporary.replace(file)
+            replace(temporary, file)
         finally:
-            temporary.unlink(missing_ok=True)
+            remove(temporary, missing_ok=True)

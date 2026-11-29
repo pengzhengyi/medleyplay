@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Final
 
-from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, sync_folder
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, remove, replace, sync_folder
 from medleyplay.host_os.locations import canonical_folder as canonical_spelling
 from medleyplay.host_os.locations import runtime_prefix, runtime_root, spelling_key, user_home
 from medleyplay.host_os.locks import LockBusyError, lock, unlock
@@ -133,9 +133,9 @@ def allocate_server_id() -> int:
                 stream.write(f"{identifier + 1}\n".encode())
                 stream.flush()
                 os.fsync(stream.fileno())
-                temporary.replace(path)
+                replace(temporary, path)
             finally:
-                temporary.unlink(missing_ok=True)
+                remove(temporary, missing_ok=True)
         sync_folder(directory)
         sync_folder(directory.parent)
         return identifier

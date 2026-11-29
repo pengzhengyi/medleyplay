@@ -45,9 +45,9 @@ console command says the console is unavailable on this system.
       own. Killing one ends every process it started, and a server that dies
       takes its children with it.
 - [x] A Job's lock tells a restarted server whether the Job is still running.
-- [ ] Files that another process may be reading can still be replaced, renamed
+- [x] Files that another process may be reading can still be replaced, renamed
       and deleted.
-- [ ] Downloads publish durably, playback streams, covers and thumbnails are
+- [x] Downloads publish durably, playback streams, covers and thumbnails are
       written.
 - [ ] Joined album downloads keep their size limit.
 - [ ] The full test suite runs on `windows-latest`; tests of a POSIX-only
@@ -64,7 +64,7 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 
 | Module | Gives | POSIX | Windows |
 | --- | --- | --- | --- |
-| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_BINARY`, `OPEN_FOLDER`; `open_read(path)`, `open_new_private(path)`; `read_at(fd, size, offset)`; `sync_file(path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)` | the real flags; `os.open` with them; `os.pread`; `fsync`; `os.replace`, `os.unlink` | flags that don't exist are `0`, `OPEN_BINARY` is `O_BINARY`, and a folder can't be opened; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers`; nothing for a folder; a bounded retry on a sharing violation |
+| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_BINARY`; `open_read(path)`; `read_at(fd, size, offset)`; `sync_file(fd, path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)`; `open_folder(path)` giving a `Folder` that lists, describes, opens, links and removes its files, opens the folders in it and syncs | the real flags; `os.open` refusing a link; `os.pread`; `fsync` of the descriptor; `os.replace`, `os.unlink`; a folder pinned by a descriptor, each entry reached through it | flags that don't exist are `0`, and `OPEN_BINARY` is `O_BINARY`; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers` on the path; nothing for a folder; a retry for up to a second while the file is busy; a folder reached by its path |
 | `locks` | `lock(fd, shared=False, wait=False)` raising `LockBusyError`; `unlock(fd)`; `is_locked(path)` | `fcntl.flock` | `LockFileEx` and `UnlockFileEx`, shared or exclusive |
 | `processes` | `NEW_SESSION` and `CREATION_FLAGS` for `Popen`; `ChildTree(process)` with `kill()` and `close()`; `HANDS_DOWN_DESCRIPTORS`; `end_stale(pid, still_running)`; `end_own_tree()` | a new session; `os.killpg`; descriptors handed down | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject`; a stale child waited for, never killed by id |
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
@@ -72,9 +72,11 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 | `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `runtime_root()`, `runtime_prefix()` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; `/tmp` and `medleyplay-<uid>-` | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay\run` and `medleyplay-` |
 | `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; a protected owner-only access list set with `icacls`; false |
 
-Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread` and the
-`os.O_NOFOLLOW` family outside `host_os`, so a caller can't bypass it. Each later
-step bans what it moves, such as `os.killpg`.
+Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread`, the
+`os.O_NOFOLLOW` family, `os.killpg`, `os.link` and `os.replace` outside
+`host_os`, so a caller can't bypass it. `Path.replace` and `Path.unlink` can't be
+banned this way; a file the server may be reading elsewhere is replaced and
+removed through `host_os.files`.
 
 ## Decisions
 
@@ -207,9 +209,11 @@ Each step is one pull request that keeps macOS and Linux green.
    `owned_privately`; the default data folder; the console off on Windows;
    `--stop-on-stdin-close`; the Job lock order; a Windows start-and-stop smoke
    test that the Windows job requires.
-3. **Files and secrets.** Shared opens, syncing, publishing, the sweeps,
-   replacing and removing, the joined album limit, private data folders
+3. **Files.** Shared opens, syncing, publishing, the sweeps, and replacing and
+   removing; the publishing tests join the required Windows tests, and the
+   whole-suite report lists each result and keeps its log.
+4. **Secrets and paths.** The joined album limit, private data folders
    (`make_private_folder`), split secrets, and the `:` check.
-4. **The whole suite.** Markers for POSIX-only tests, the known-failure list
+5. **The whole suite.** Markers for POSIX-only tests, the known-failure list
    empty, the Windows job required, and the related notes updated
    ([Jobs](Jobs.md), [Architecture](Architecture.md)).

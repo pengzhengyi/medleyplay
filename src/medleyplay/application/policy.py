@@ -43,6 +43,7 @@ from medleyplay.domain.policy import (
     plan,
     removable,
 )
+from medleyplay.host_os.files import remove
 from medleyplay.persistence.schema import DownloadRow
 
 DELAY: Final = timedelta(seconds=5)
@@ -285,7 +286,7 @@ class PolicyService:
         for each in planned.removals:
             if isinstance(each, RemoveCache):
                 try:
-                    (cache / each.name).unlink(missing_ok=True)
+                    remove(cache / each.name, missing_ok=True)
                 except OSError as error:
                     failed.append(f"Removing a cache copy: {type(error).__name__}.")
                 else:

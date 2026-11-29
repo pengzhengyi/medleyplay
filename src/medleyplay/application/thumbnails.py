@@ -32,6 +32,7 @@ from medleyplay.application.plugins import PluginService
 from medleyplay.domain.covers import THUMBNAIL_RECIPE, CoverType, ThumbnailSize, cover_type
 from medleyplay.domain.covers import is_cover_id as _is_cover_id
 from medleyplay.domain.jobs import Job
+from medleyplay.host_os.files import remove, replace
 from medleyplay.plugin_api import THUMBNAILER, ThumbnailStatus
 from medleyplay.plugin_api import ThumbnailSize as SizeAsked
 from medleyplay.programs.make_thumbnails import (
@@ -181,7 +182,7 @@ class ThumbnailService:
             return False
         if self._clock() - since < NO_TOOL_PAUSE:
             return True
-        mark.unlink(missing_ok=True)
+        remove(mark, missing_ok=True)
         return False
 
 
@@ -201,7 +202,7 @@ def _complete(
                 made = [work / f"{image.name}-{label}" for label in image.made]
                 if all(_is_thumbnail(path) for path in made):
                     for path in made:
-                        path.replace(folder / path.name)
+                        replace(path, folder / path.name)
                     _mark(folder / f"{image.name}{_MADE}")
                 else:
                     _mark(folder / f"{image.name}{_UNREADABLE}")
@@ -249,4 +250,4 @@ def _remove(path: Path) -> None:
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
         else:
-            path.unlink()
+            remove(path)

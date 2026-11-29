@@ -16,11 +16,13 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from starlette.types import Receive, Scope, Send
+from fastapi.testclient import TestClient
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from medleyplay.__main__ import SHUTDOWN_GRACE_SECONDS, main, server_config
 from medleyplay.application.devices import Visit
 from medleyplay.domain.devices import Admission
+from medleyplay.lan_sharing import ShareControl
 from medleyplay.server import (
     Settings,
     build_app,
@@ -116,6 +118,25 @@ def test_the_share_pilot_keeps_uvicorn_on_loopback(tmp_path: Path) -> None:
     assert exit_code == 0
     [(settings, host)] = started
     assert (settings.share_app, host) == (bundle, "127.0.0.1")
+
+
+def test_an_unavailable_share_helper_keeps_the_managed_host_on_loopback(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started: list[tuple[str, bool]] = []
+
+    def observe(config: uvicorn.Config, app: ASGIApp, control: ShareControl, port: int) -> None:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            assert client.get("/api/setup").json()["set_up"] is False
+            started.append((config.host, control.available))
+
+    monkeypatch.setattr("medleyplay.lan_sharing.run_managed", observe)
+
+    exit_code = main(["serve", "--share-app", str(data_dir / "missing.app")], platform="darwin")
+
+    assert exit_code == 0
+    assert started == [("127.0.0.1", False)]
+    assert "LAN sharing is unavailable" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("data_dir")

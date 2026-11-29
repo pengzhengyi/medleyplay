@@ -64,7 +64,9 @@ describe("the device window", () => {
     render(<App />);
     const dialog = await openDevices("Listen on another device");
     const user = userEvent.setup();
-    expect(await dialog.findByText("LAN sharing is off. Start it from Terminal.")).toBeVisible();
+    expect(
+      await dialog.findByText("LAN sharing is off. An admin can start it in Network settings."),
+    ).toBeVisible();
     expect(await dialog.findByText("4821")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Allow" }));
 

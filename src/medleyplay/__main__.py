@@ -213,8 +213,14 @@ def _run_managed(
         signed_executable,
     )
 
-    executable = signed_executable(share_app)
-    control = ShareControl(settings.data_dir, executable, settings.allowed_hosts)
+    try:
+        executable = signed_executable(share_app)
+    except ConfigError as error:
+        sys.stderr.write(f"LAN sharing is unavailable: {error}\n")
+        executable = None
+    control = ShareControl(
+        settings.data_dir, executable, settings.allowed_hosts, port=port, bundle=share_app
+    )
     app = build_app(settings, sharing=control)
     run_managed(server_config(app, host, port), app, control, port)
 

@@ -225,6 +225,7 @@ test(
     await expect(queue.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "500");
     await expect.poll(() => queue.getByRole("listitem").count()).toBeLessThan(40);
     await queue.getByRole("button", { name: "Reorder Long queue 001", exact: true }).focus();
+    await expect(page.locator('.control-hint[data-state="closed"]')).toHaveCount(0);
     await scan(page, "Windowed queue in Library", info);
     await page.keyboard.press("Space");
     for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");
@@ -241,6 +242,7 @@ test(
       .getByRole("button", { name: /^Reorder / })
       .first()
       .focus();
+    await expect(page.locator('.control-hint[data-state="closed"]')).toHaveCount(0);
     await scan(page, "Windowed queue in Now Playing", info);
     await modalQueue.getByRole("button", { name: "Show all", exact: true }).press("Enter");
     await expect(modalQueue.getByRole("listitem")).toHaveCount(500);

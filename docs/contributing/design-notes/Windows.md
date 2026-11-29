@@ -2,8 +2,8 @@
 
 > [!IMPORTANT]
 > **Status: in progress.** This note describes how the server runs on Windows as
-> well as on macOS and Linux. The core imports on Windows; the rest is being
-> built in the order under [Delivery](#delivery).
+> well as on macOS and Linux. The server starts, runs its children and stops on
+> Windows; the rest is being built in the order under [Delivery](#delivery).
 
 ## Contents
 
@@ -33,17 +33,18 @@ console command says the console is unavailable on this system.
 ## What works on Windows
 
 - [x] Every module of the core, the plugin host and the Job programs imports.
-- [ ] `medleyplay server run` starts, serves the player over HTTP, and refuses a
+- [x] `medleyplay server run` starts, serves the player over HTTP, and refuses a
       second server on the same data folder.
-- [ ] A parent process stops the server gracefully by closing its standard input.
-- [ ] The data folder defaults to `%LOCALAPPDATA%\medleyplay`, readable by its
-      owner alone.
+- [x] A parent process stops the server gracefully by closing its standard input.
+- [x] The data folder defaults to `%LOCALAPPDATA%\medleyplay\data`, beside the
+      runtime folder `%LOCALAPPDATA%\medleyplay\run`.
+- [ ] A data folder created elsewhere is readable by its owner alone.
 - [ ] Secrets, including linked-account logins longer than one credential holds,
       are kept in the Windows Credential Manager.
-- [ ] The plugin host and each Job run in a child process with no console of its
+- [x] The plugin host and each Job run in a child process with no console of its
       own. Killing one ends every process it started, and a server that dies
       takes its children with it.
-- [ ] A Job's lock tells a restarted server whether the Job is still running.
+- [x] A Job's lock tells a restarted server whether the Job is still running.
 - [ ] Files that another process may be reading can still be replaced, renamed
       and deleted.
 - [ ] Downloads publish durably, playback streams, covers and thumbnails are
@@ -65,11 +66,11 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 | --- | --- | --- | --- |
 | `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_BINARY`, `OPEN_FOLDER`; `open_read(path)`, `open_new_private(path)`; `read_at(fd, size, offset)`; `sync_file(path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)` | the real flags; `os.open` with them; `os.pread`; `fsync`; `os.replace`, `os.unlink` | flags that don't exist are `0`, `OPEN_BINARY` is `O_BINARY`, and a folder can't be opened; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers`; nothing for a folder; a bounded retry on a sharing violation |
 | `locks` | `lock(fd, shared=False, wait=False)` raising `LockBusyError`; `unlock(fd)`; `is_locked(path)` | `fcntl.flock` | `LockFileEx` and `UnlockFileEx`, shared or exclusive |
-| `processes` | `ChildTree`: start a child with no console of its own, kill it and every process it started, wait for it | a new session; `os.killpg` | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject` |
+| `processes` | `NEW_SESSION` and `CREATION_FLAGS` for `Popen`; `ChildTree(process)` with `kill()` and `close()`; `HANDS_DOWN_DESCRIPTORS`; `end_stale(pid, still_running)`; `end_own_tree()` | a new session; `os.killpg`; descriptors handed down | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject`; a stale child waited for, never killed by id |
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
 | `limits` | `file_size_limit(max_bytes)` raising `FileTooLargeError`; `ENFORCES_FILE_SIZE` | `RLIMIT_FSIZE`, with `SIGXFSZ` ignored | no limit; the caller checks the size |
-| `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `default_data_dir()`, `runtime_root()` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; today's rules | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay` and `…\run` |
-| `privacy` | `make_private_folder(path)`, `check_private_folder(path)`, `check_private_file(fd, path)` | mode `0700`/`0600`, owner and mode checks | a protected owner-only access list set with `icacls`; checks read it back |
+| `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `runtime_root()`, `runtime_prefix()` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; `/tmp` and `medleyplay-<uid>-` | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay\run` and `medleyplay-` |
+| `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; a protected owner-only access list set with `icacls`; false |
 
 Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread` and the
 `os.O_NOFOLLOW` family outside `host_os`, so a caller can't bypass it. Each later
@@ -84,7 +85,8 @@ step bans what it moves, such as `os.killpg`.
 2. **A graceful stop through standard input.** `server run --stop-on-stdin-close`
    stops the server the way Ctrl+C does, finishing its Jobs without counting an
    interruption, once its standard input reaches end of file. A parent that quits
-   or crashes closes the pipe too. This is how the desktop app stops the server
+   or crashes closes the pipe too. A server with no standard input at all refuses
+   the option, and input already at its end stops the server at once. This is how the desktop app stops the server
    on every system; there is no extra endpoint to protect.
 3. **Children without a console.** A child shares no console with the server, so
    Ctrl+C reaches the server alone, which then stops its children in order. A
@@ -96,8 +98,9 @@ step bans what it moves, such as `os.killpg`.
 5. **A Job takes its own lock on Windows.** On POSIX the server locks the Job's
    lock file and hands the locked descriptor to the child. On Windows a lock
    taken with `LockFileEx` belongs to the process that took it, so the child
-   locks the file itself. See [Starting and stopping a Job](#starting-and-stopping-a-job)
-   for the order that leaves no gap.
+   locks the file itself as soon as it reads its start. See
+   [Starting and stopping a Job](#starting-and-stopping-a-job) for why that order
+   leaves no gap.
 6. **Files open shared.** The C runtime opens files without delete sharing, so on
    Windows a file being read can't be renamed or deleted. `host_os.files` opens
    every file the server reads with read, write and delete sharing. Antivirus and
@@ -116,7 +119,9 @@ step bans what it moves, such as `os.killpg`.
    junction inside the data folder is followed. Only its owner can create one
    there, so this is accepted.
 10. **The data folder is local and private.** `%LOCALAPPDATA%` is never synced by
-    OneDrive, which may redirect `Music`, and SQLite needs a local disk. A data
+    OneDrive, which may redirect `Music`, and SQLite needs a local disk. The data
+    sits in `medleyplay\data` beside the runtime folder `medleyplay\run`, so copying
+    or moving the data never carries a server's open lock files. A data
     folder created anywhere gets a protected access list for its owner, the
     system and administrators, so a folder on another drive doesn't inherit
     "Authenticated Users".
@@ -135,9 +140,10 @@ step bans what it moves, such as `os.killpg`.
 
 ## Starting and stopping a Job
 
-The child locks its file before it reads its start, and the server puts the
-child in its Job Object before it writes the start. A Job starts nothing until
-it reads its start, so nothing escapes the Job Object and no Job runs unlocked.
+The server puts the child in its Job Object before it writes the start, and the
+child locks its file as soon as it reads the start, before it runs anything. A
+Job starts nothing until then, so nothing escapes the Job Object and no Job runs
+unlocked. The start names the working folder, so no extra message is needed.
 
 ```mermaid
 sequenceDiagram
@@ -145,12 +151,15 @@ sequenceDiagram
     participant J as Job process
     S->>J: start (no console, own process group)
     S->>S: assign to a new Job Object
-    J->>J: lock its lock file
-    J-->>S: locked
     S->>J: JobStart
+    J->>J: lock its lock file
     J->>J: run, starting any downloader
     S->>S: on kill, TerminateJobObject
 ```
+
+The lock only answers a restarted server's question "is this Job still running?",
+and only one server runs on a data folder, so the moment between the child
+starting and locking is never seen.
 
 On recovery a server can't kill a stale Job by its process id on Windows, since
 the id may have been reused. It waits up to a few seconds for the lock to be
@@ -194,12 +203,13 @@ Each step is one pull request that keeps macOS and Linux green.
    and the import-linter contract; a Windows job that requires every module to
    import and the `host_os` tests to pass, and runs the rest of the suite as a
    report.
-2. **Starting and stopping.** `host_os.processes`, `locations` and `privacy`;
-   the console off on Windows; `--stop-on-stdin-close`; the Job lock order; a
-   Windows start-and-stop smoke test.
-3. **Files and secrets.** Shared opens, `read_at`, syncing, publishing, the
-   sweeps, replacing and removing, the joined album limit, split secrets, and
-   the `:` check.
+2. **Starting and stopping.** `host_os.processes`; the runtime folder and
+   `owned_privately`; the default data folder; the console off on Windows;
+   `--stop-on-stdin-close`; the Job lock order; a Windows start-and-stop smoke
+   test that the Windows job requires.
+3. **Files and secrets.** Shared opens, syncing, publishing, the sweeps,
+   replacing and removing, the joined album limit, private data folders
+   (`make_private_folder`), split secrets, and the `:` check.
 4. **The whole suite.** Markers for POSIX-only tests, the known-failure list
    empty, the Windows job required, and the related notes updated
    ([Jobs](Jobs.md), [Architecture](Architecture.md)).

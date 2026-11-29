@@ -5,12 +5,13 @@ import functools
 import os
 import socket
 import sys
-from collections.abc import AsyncIterator, Iterator, Mapping
+import threading
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import IO, TYPE_CHECKING, Final
 
 from fastapi import FastAPI
 from pwdlib import PasswordHash
@@ -92,6 +93,7 @@ from medleyplay.web.pages import CLIENT_DIR
 if TYPE_CHECKING:
     from medleyplay.lan_sharing import ShareControl
 
+_INPUT_CHUNK: Final = 4096
 DEFAULT_PORT: Final = 8000
 JOBS_FOLDER: Final = "jobs"
 INSTANCE_LOCK: Final = "server.lock"
@@ -114,6 +116,8 @@ class Settings:
     share_app: Path | None = None
     console: bool = False
     capture_log: bool = False
+    stop_on_stdin_close: bool = False
+    """Whether the server stops gracefully once its standard input closes, as a parent app wants."""
 
     @classmethod
     def from_environment(
@@ -148,11 +152,16 @@ _BUILT_IN_SOURCE: Final = PluginSource()
 def default_data_dir(environ: Mapping[str, str], platform: str = sys.platform) -> Path:
     """Return where medleyplay keeps its data unless told otherwise.
 
-    On a Mac, a folder of its own in the Music folder, beside the music it plays;
-    elsewhere, the platform's folder for an application's data.
+    On a Mac, a folder of its own in the Music folder, beside the music it plays; on
+    Windows, a folder in the account's local application data, which is never synced and
+    so suits the database, beside the runtime folder rather than holding it; elsewhere,
+    the platform's folder for an application's data.
     """
     if platform == "darwin":
         return Path.home() / "Music" / "medleyplay"
+    if platform == "win32":
+        local = environ.get("LOCALAPPDATA")
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / "medleyplay" / "data"
     xdg = environ.get("XDG_DATA_HOME")
     return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "medleyplay"
 
@@ -186,6 +195,29 @@ def _primary_address() -> set[str]:
         except OSError:
             return set()
         return {str(probe.getsockname()[0])}
+
+
+NO_STANDARD_INPUT: Final = (
+    "The server has no standard input to watch. Start it with a pipe as its input."
+)
+
+
+def stop_when_input_closes(stream: IO[bytes], stop: Callable[[], None]) -> threading.Thread:
+    """Call `stop` from a daemon thread once `stream` reaches its end or fails.
+
+    A parent process that starts the server stops it by closing the pipe, and a parent
+    that quits or crashes closes it too.
+    """
+
+    def watch() -> None:
+        with contextlib.suppress(OSError, ValueError):
+            while stream.read(_INPUT_CHUNK):
+                pass
+        stop()
+
+    watcher = threading.Thread(target=watch, name="stop-on-stdin-close", daemon=True)
+    watcher.start()
+    return watcher
 
 
 def utc_now() -> datetime:

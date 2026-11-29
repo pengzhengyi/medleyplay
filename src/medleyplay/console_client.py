@@ -27,9 +27,11 @@ from medleyplay.local_runtime import (
     runtime_directories,
 )
 from medleyplay.web.console_ingress import (
+    CONSOLE_UNAVAILABLE,
     GENERATION_HEADER,
     READY_PATH,
     STOP_PATH,
+    console_available,
     console_socket,
     socket_path,
 )
@@ -59,6 +61,8 @@ class _Connection(http.client.HTTPConnection):
 
     @override
     def connect(self) -> None:
+        if not console_available():
+            raise LocalControlError(CONSOLE_UNAVAILABLE)
         stream = socket.socket(socket.AF_UNIX)
         try:
             stream.settimeout(self.timeout)

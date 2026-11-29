@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from medleyplay import __version__
 from medleyplay.console_settings import CONFIG_PATH
+from medleyplay.host_os.privacy import PRIVATE_SOCKETS
 from medleyplay.local_runtime import (
     LocalControlError,
     canonical_folder,
@@ -63,6 +64,17 @@ def _check_socket(path: Path) -> None:
     if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         message = f"Will not use an unexpected console socket: {path}."
         raise LocalControlError(message)
+
+
+CONSOLE_UNAVAILABLE: Final = (
+    "The private console is unavailable on this system. "
+    "Start and stop the server from the app that launched it."
+)
+
+
+def console_available() -> bool:
+    """Return whether the private console's socket can be kept to this account here."""
+    return PRIVATE_SOCKETS
 
 
 @contextmanager

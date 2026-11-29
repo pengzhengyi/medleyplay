@@ -30,6 +30,7 @@ from medleyplay.local_runtime import LocalControlError, allocate_server_id, data
 from medleyplay.persistence.database import database_path
 from medleyplay.server import (
     DEFAULT_PORT,
+    NO_STANDARD_INPUT,
     AlreadyRunningError,
     Settings,
     build_app,
@@ -39,16 +40,20 @@ from medleyplay.server import (
     former_data_dir,
     hold_instance_lock,
     open_database,
+    stop_when_input_closes,
 )
 from medleyplay.web.console_ingress import (
     BACKGROUND_ENV,
+    CONSOLE_UNAVAILABLE,
     ConsoleIngress,
     ServerListener,
     bind_console,
+    console_available,
 )
 
 if TYPE_CHECKING:
     import uvicorn
+    from fastapi import FastAPI
     from starlette.types import ASGIApp
 
     from medleyplay.lan_sharing import ShareControl
@@ -193,6 +198,17 @@ def _add_server_commands(
         safe_mode: bool = False,
         console: Annotated[bool, typer.Option(help="Enable the private local console.")] = False,
         capture_log: Annotated[bool, typer.Option("--capture-log", hidden=True)] = False,
+        stop_on_stdin_close: Annotated[
+            bool,
+            typer.Option(
+                help=(
+                    "Stop gracefully once standard input ends, as when the app that "
+                    "started the server quits. Input that is already at its end stops "
+                    "the server at once; on a terminal, only end of input does (Ctrl+D, or "
+                    "Ctrl+Z then Enter on Windows)."
+                )
+            ),
+        ] = False,
         dry_run: DryRun = False,
     ) -> None:
         """Run the foreground server."""
@@ -203,8 +219,16 @@ def _add_server_commands(
         selected = settings(data_dir)
         if not selected.data_dir_chosen and selected.data_dir == former_data_dir(platform):
             typer.echo(f"Using {selected.data_dir}. See medleyplay migrate plan.", err=True)
+        if console and not console_available():
+            raise ConfigError(CONSOLE_UNAVAILABLE)
+        if stop_on_stdin_close and sys.stdin is None:
+            raise ConfigError(NO_STANDARD_INPUT)
         selected = dataclasses.replace(
-            selected, safe_mode=safe_mode, console=console, capture_log=capture_log
+            selected,
+            safe_mode=safe_mode,
+            console=console,
+            capture_log=capture_log,
+            stop_on_stdin_close=stop_on_stdin_close,
         )
         selected, listen = _listen_settings(selected, host, share_app, platform)
         if preview(
@@ -352,6 +376,7 @@ def server_config(
         app,
         host=host,
         port=port,
+        http="h11",
         proxy_headers=False,
         timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
         access_log=not captured,
@@ -360,30 +385,20 @@ def server_config(
 
 
 def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no cover
-    import uvicorn  # noqa: PLC0415 -- only the server needs Uvicorn
-
     with ExitStack() as stack:
+        if not console_available():
+            _run_without_console(settings, host, port, stack)
+            return
         listener, path = stack.enter_context(bind_console(settings.data_dir))
         server_id = allocate_server_id()
         if settings.capture_log:
             stack.enter_context(capture_logs(settings.data_dir))
         bundle = settings.share_app
         control = _share_control(settings, bundle, port) if bundle is not None else None
-        try:
-            app = build_app(settings, sharing=control)
-        except ConfigError:
-            if settings.capture_log:
-                logging.getLogger(__name__).error(  # noqa: TRY400 -- the traceback can echo config
-                    "Invalid %s. Open it to fix the settings.", CONFIG_FILE
-                )
-            raise
+        app = _build_reported_app(settings, control)
         config = server_config(app, host, port, captured=settings.capture_log)
         background = os.environ.get(BACKGROUND_ENV) == "1"
-        server = uvicorn.Server(config)
-
-        def stop() -> None:
-            server.should_exit = True
-
+        server, stop = _stoppable_server(settings, config)
         local = ConsoleIngress(
             app,
             path,
@@ -405,8 +420,50 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
             run_managed(server, local, control, port, console=listener)
         else:
             live = stack.enter_context(config.bind_socket())
-            config.http = "h11"
             server.run(sockets=[live, listener])
+
+
+def _run_without_console(
+    settings: Settings, host: str, port: int, stack: ExitStack
+) -> None:  # pragma: no cover -- runs where the console is off, which CI starts as a process
+    if settings.capture_log:
+        stack.enter_context(capture_logs(settings.data_dir))
+    app = _build_reported_app(settings, None)
+    server, _ = _stoppable_server(
+        settings, server_config(app, host, port, captured=settings.capture_log)
+    )
+    server.run()
+
+
+def _build_reported_app(
+    settings: Settings, sharing: "ShareControl | None"
+) -> "FastAPI":  # pragma: no cover -- part of starting the real server
+    try:
+        return build_app(settings, sharing=sharing)
+    except ConfigError:
+        if settings.capture_log:
+            logging.getLogger(__name__).error(  # noqa: TRY400 -- the traceback can echo config
+                "Invalid %s. Open it to fix the settings.", CONFIG_FILE
+            )
+        raise
+
+
+def _stoppable_server(
+    settings: Settings, config: "uvicorn.Config"
+) -> tuple[
+    "uvicorn.Server", Callable[[], None]
+]:  # pragma: no cover -- part of starting the real server
+    """Make the server, and stop it once its standard input ends if asked to."""
+    import uvicorn  # noqa: PLC0415 -- only the server needs Uvicorn
+
+    server = uvicorn.Server(config)
+
+    def stop() -> None:
+        server.should_exit = True
+
+    if settings.stop_on_stdin_close and sys.stdin is not None:
+        stop_when_input_closes(sys.stdin.buffer, stop)
+    return server, stop
 
 
 def _listen_settings(

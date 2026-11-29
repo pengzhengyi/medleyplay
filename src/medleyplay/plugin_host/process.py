@@ -1,9 +1,8 @@
-"""A child process of the server speaking JSON lines, read with timeouts and killed as a group."""
+"""A child process of the server speaking JSON lines, read with timeouts and killed as a tree."""
 
 import contextlib
 import os
 import queue
-import signal
 import subprocess  # nosec B404 -- starts only the core's own modules
 import sys
 import threading
@@ -13,6 +12,12 @@ from typing import IO, Final
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from medleyplay.host_os.processes import (
+    CREATION_FLAGS,
+    HANDS_DOWN_DESCRIPTORS,
+    NEW_SESSION,
+    ChildTree,
+)
 from medleyplay.plugin_host.wire import MAX_LINE
 
 _STOP_GRACE: Final = 2.0
@@ -37,7 +42,11 @@ class ChildExitedError(Exception):
 
 
 class ChildProcess[T]:
-    """A child in its own process group, with a thread reading its lines so reads can time out."""
+    """A child that ends with everything it starts, with a thread reading its lines.
+
+    `pass_fds` are handed to the child where the system allows it; see
+    `host_os.processes.HANDS_DOWN_DESCRIPTORS`.
+    """
 
     def __init__(
         self,
@@ -62,9 +71,16 @@ class ChildProcess[T]:
             text=True,
             encoding="utf-8",
             env=env,
-            start_new_session=True,
-            pass_fds=tuple(pass_fds),
+            start_new_session=NEW_SESSION,
+            creationflags=CREATION_FLAGS,
+            pass_fds=tuple(pass_fds) if HANDS_DOWN_DESCRIPTORS else (),
         )
+        try:
+            self._tree = ChildTree(self._popen)
+        except OSError:
+            self._popen.kill()
+            self._popen.wait()
+            raise
         self._lines: queue.Queue[str | None] = queue.Queue(
             _DOWNLOAD_BACKLOG if bounded_output else 0
         )
@@ -72,7 +88,7 @@ class ChildProcess[T]:
 
     @property
     def pid(self) -> int:
-        """Return the child's process id, which is also its process group's id."""
+        """Return the child's process id."""
         return self._popen.pid
 
     def _read(self, stdout: IO[str]) -> None:
@@ -134,22 +150,17 @@ class ChildProcess[T]:
         self.kill()
 
     def kill(self) -> None:
-        """Kill the child's whole process group, and reap the child."""
+        """Kill the child and everything it started, and reap the child."""
         self._closed.set()
         with contextlib.suppress(queue.Full):
             self._lines.put_nowait(None)
-        kill_group(self._popen.pid)
+        self._tree.kill()
         self._popen.wait()
+        self._tree.close()
         for pipe in (self._popen.stdin, self._popen.stdout):
             if pipe is not None:
                 with contextlib.suppress(OSError):
                     pipe.close()
-
-
-def kill_group(pid: int) -> None:
-    """Kill the process group `pid` leads, if it still exists."""
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, signal.SIGKILL)
 
 
 def _pipe(pipe: IO[str] | None) -> IO[str]:

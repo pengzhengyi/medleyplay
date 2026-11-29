@@ -204,6 +204,51 @@ test(
   },
 );
 
+test(
+  "a long windowed queue exposes list positions and reachable controls in both player layouts",
+  { tag: "@windowed-queue" },
+  async ({ page, request }, info) => {
+    const response = await request.get("/api/tracks");
+    const tracks = (await response.json()) as Track[];
+    const alpha = tracks.find((track) => track.title === "Alpha");
+    if (!alpha) throw new Error("Missing Alpha fixture.");
+    const queued = Array.from({ length: 500 }, (_, index) => ({
+      ...alpha,
+      id: 10_000 + index,
+      title: `Long queue ${String(index + 1).padStart(3, "0")}`,
+    }));
+    await page.route("**/api/tracks", (route) => route.fulfill({ json: [alpha, ...queued] }));
+    await page.goto("/");
+    await main(page).getByRole("button", { name: "Alpha", exact: true }).press("Enter");
+    await player(page).getByRole("button", { name: "Pause", exact: true }).press("Enter");
+    const queue = page.locator("#queue");
+    await expect(queue.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "500");
+    await expect.poll(() => queue.getByRole("listitem").count()).toBeLessThan(40);
+    await queue.getByRole("button", { name: "Reorder Long queue 001", exact: true }).focus();
+    await expect(page.locator('.control-hint[data-state="closed"]')).toHaveCount(0);
+    await scan(page, "Windowed queue in Library", info);
+    await page.keyboard.press("Space");
+    for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Space");
+    await expect(
+      queue.getByRole("button", { name: "Reorder Long queue 001", exact: true }),
+    ).toBeFocused();
+    await player(page).getByRole("button", { name: "Open Now Playing" }).press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Now Playing" });
+    await dialog.getByRole("button", { name: "Up next", exact: true }).press("Enter");
+    const modalQueue = dialog.locator("#now-playing-queue");
+    await expect(modalQueue.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "500");
+    await modalQueue
+      .getByRole("button", { name: /^Reorder / })
+      .first()
+      .focus();
+    await expect(page.locator('.control-hint[data-state="closed"]')).toHaveCount(0);
+    await scan(page, "Windowed queue in Now Playing", info);
+    await modalQueue.getByRole("button", { name: "Show all", exact: true }).press("Enter");
+    await expect(modalQueue.getByRole("listitem")).toHaveCount(500);
+  },
+);
+
 test.describe("coarse pointer", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

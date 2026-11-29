@@ -833,9 +833,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Albums stays more responsive during playback by reusing unchanged cards
   and their playback order. All albums and controls remain available.
-- Long **Up next** queues stay more responsive during playback and when switching,
-  queueing, or shuffling songs. Songs remain available, with the same playback,
-  folding, dragging, and menu controls.
+- Long **Up next** queues render the visible rows while keeping the complete
+  playback order. **Show all** restores the full list for browser Find and
+  screen-reader browsing. Small queues stay fully rendered.
 - Artist suggestions respond faster while typing in a large Library; search
   results and navigation stay the same.
 - Edit details has a compact cross beside the album fold arrow to mark a song

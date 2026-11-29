@@ -24,7 +24,11 @@ export default defineConfig({
     { name: "setup", testMatch: /setup\.ts/ },
     {
       name: "chromium",
-      testIgnore: [/\/accessibility\//, /(compatibility|manual-downloads|covers|songs)\.spec\.ts/],
+      testIgnore: [
+        /\/accessibility\//,
+        /\/queue-windowing\//,
+        /(compatibility|manual-downloads|covers|songs)\.spec\.ts/,
+      ],
       use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
       dependencies: ["setup"],
     },

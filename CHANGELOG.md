@@ -1037,6 +1037,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the **Up next** tabs and actions inset from the card edges. Compact
+  **Up next** puts the timer and **Clear Up next** in the header, leaving the
+  second row for the song and its actions.
 - The cover confirmation names the album instead of counting songs.
 - Album **Auto-Match lyrics** opens in the Songs window, with a scrollable
   list and a close button that stays in view.

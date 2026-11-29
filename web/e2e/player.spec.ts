@@ -215,6 +215,7 @@ const queueHeaderWords = {
     fold: "Collapse all",
     timer: "Sleep timer",
     clear: "Clear Up next",
+    minimize: "Minimize queue",
   },
   "zh-Hans": {
     next: "接下来播放",
@@ -222,6 +223,7 @@ const queueHeaderWords = {
     fold: "全部折叠",
     timer: "睡眠定时器",
     clear: "清空接下来播放的队列",
+    minimize: "最小化队列",
   },
 };
 
@@ -231,6 +233,7 @@ for (const language of ["en", "zh-Hans"] as const) {
     request,
   }) => {
     const words = queueHeaderWords[language];
+    await page.emulateMedia({ colorScheme: language === "en" ? "dark" : "light" });
     await page.setViewportSize({ width: 1280, height: 900 });
     const response = await request.get("/api/tracks");
     expect(response.ok()).toBe(true);
@@ -280,6 +283,7 @@ for (const language of ["en", "zh-Hans"] as const) {
     const fold = queue.getByRole("button", { name: words.fold });
     const timer = queue.getByRole("button", { name: words.timer });
     const clear = queue.getByRole("button", { name: words.clear, exact: true });
+    const minimize = queue.getByRole("button", { name: words.minimize, exact: true });
 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -293,15 +297,29 @@ for (const language of ["en", "zh-Hans"] as const) {
       const foldBox = await fold.boundingBox();
       const timerBox = await timer.boundingBox();
       const clearBox = await clear.boundingBox();
+      const minimizeBox = await minimize.boundingBox();
       const queueBox = await queue.boundingBox();
-      if (!tabBox || !historyBox || !foldBox || !timerBox || !clearBox || !queueBox) {
+      if (
+        !tabBox ||
+        !historyBox ||
+        !foldBox ||
+        !timerBox ||
+        !clearBox ||
+        !minimizeBox ||
+        !queueBox
+      ) {
         throw new Error("Queue header is not visible.");
       }
       expect(clearBox.y + clearBox.height / 2).toBeCloseTo(tabBox.y + tabBox.height / 2, 0);
       expect(historyBox.y).toBeCloseTo(tabBox.y, 0);
       expect(clearBox.width).toBe(foldBox.width);
       expect(clearBox.width).toBe(timerBox.width);
-      expect(clearBox.x + clearBox.width).toBeLessThan(queueBox.x + queueBox.width);
+      expect(minimizeBox.width).toBe(clearBox.width);
+      expect(clearBox.width).toBeGreaterThanOrEqual(24);
+      expect(tabBox.x - queueBox.x).toBeGreaterThanOrEqual(10);
+      expect(
+        queueBox.x + queueBox.width - (minimizeBox.x + minimizeBox.width),
+      ).toBeGreaterThanOrEqual(10);
     }
 
     await clear.hover();

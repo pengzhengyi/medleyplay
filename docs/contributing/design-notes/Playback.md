@@ -284,7 +284,7 @@ and the full views are in [Web client](Web%20client.md).
 - **In the full Up next list,** one icon expands or collapses every
   album group without changing playback. It appears only when the queue has
   an album group. If any group is collapsed, the icon expands all groups.
-  Beside it, the **Clear Up next** icon removes upcoming songs without
+  In both sizes, the **Clear Up next** icon removes upcoming songs without
   stopping the current song. The controls fit beside the tabs and wrap together
   if there is not enough room.
 - **Play modes** are two controls, as in most players: *Shuffle*, on or off,
@@ -331,8 +331,8 @@ and the full views are in [Web client](Web%20client.md).
   aside, as their *humanize* rounds to one unit (*2 hours* for 1 hr 42 min).
   `Intl.DurationFormat` is the one to take once the client speaks more
   languages than English.
-- **A sleep timer** sits in the *Up next* header or next to its compact row.
-  The moon offers *15 minutes*,
+- **A sleep timer** sits in the *Up next* header. When minimized, the header
+  holds the timer, **Clear Up next**, and **Expand queue**. The moon offers *15 minutes*,
   *30 minutes*, *45 minutes*, *1 hour*, or *2 hours*. Once set, the moon is filled.
   Its tooltip and menu show the time left against the chosen duration, as
   *28 min left of 30 min*. The menu offers *Turn off the timer*. When the time

@@ -6,6 +6,11 @@ import type { Account, LyricsMatch, Mode, Track } from "../src/api";
 
 const ALBUM = "Test album";
 const ARTIST = "Test artist";
+const TITLES = [
+  "First light",
+  "Last train",
+  ...Array.from({ length: 22 }, (_, index) => `Song ${String(index + 3)}`),
+];
 
 for (const width of [390, 1280]) {
   test(`album Auto-Match opens, reviews and saves at ${String(width)}px`, async ({
@@ -18,7 +23,7 @@ for (const width of [390, 1280]) {
     const response = await request.get("/api/tracks");
     const [file] = (await response.json()) as Track[];
     if (file === undefined) throw new Error("No synthetic tracks in the Library");
-    const tracks = ["First light", "Last train"].map((title, index): Track => ({
+    const tracks = TITLES.map((title, index): Track => ({
       ...file,
       id: 7000 + index,
       title,
@@ -58,7 +63,7 @@ for (const width of [390, 1280]) {
           starts += 1;
           expect(route.request().postDataJSON()).toEqual({
             account_id: me.id,
-            songs: [7000, 7001],
+            songs: tracks.map(({ id }) => id),
             confirmed: false,
           });
           statuses = [
@@ -93,11 +98,30 @@ for (const width of [390, 1280]) {
     await action.click();
     const dialog = page.getByRole("dialog", { name: "Match lyrics" });
     await expect(dialog.getByRole("button", { name: "Save ready lyrics" })).toBeVisible();
+    const card = dialog.locator(".songs-card");
+    await expect(card).toBeVisible();
+    await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(dialog.getByRole("list").getByRole("listitem")).toHaveCount(TITLES.length);
+    expect(await card.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+      true,
+    );
+    const close = dialog.getByRole("button", { name: "Close", exact: true });
+    await dialog.getByText("Song 24", { exact: true }).scrollIntoViewIfNeeded();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Add a song" })).toHaveCount(0);
+
     await dialog.getByRole("button", { name: "Lyrics for First light" }).click();
     await expect(page.getByText("A new day")).toBeVisible();
+    await expect(
+      page.getByRole("dialog", { name: "Review pick" }).locator(".songs-card"),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Match lyrics", exact: true }).click();
-    await dialog.getByRole("button", { name: "Save ready lyrics" }).click();
-    await expect(dialog.getByRole("button", { name: "Save ready lyrics" })).toBeHidden();
+    const save = dialog.getByRole("button", { name: "Save ready lyrics" });
+    await save.click();
+    await expect(save).toBeHidden();
     expect({ starts, saves }).toEqual({ starts: 1, saves: 1 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(action).toBeFocused();
   });
 }

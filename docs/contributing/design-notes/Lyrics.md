@@ -293,7 +293,8 @@ the household looks for the lyrics itself, by a title and artist of its own.
 > [!NOTE]
 > **Implemented.** The album page matches and saves lyrics without editing a song list.
 
-Select **Auto-Match lyrics** beside **Edit details** to open **Match lyrics**.
+Select **Auto-Match lyrics** beside **Edit details** to open **Match lyrics**
+in the Songs window. This view does not edit the album's song list.
 **Search directly** uses that opening click to start once;
 **Ask before searching** requires **Start matching**. A status refresh or pick
 review never submits work. Leaving before submission cancels the start. Jobs

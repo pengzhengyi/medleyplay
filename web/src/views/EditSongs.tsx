@@ -78,6 +78,7 @@ import { useAiSetUp } from "./aiSetUp";
 import { LazyPart } from "./LazyPart";
 import { Modal } from "./Modal";
 import { OriginTag } from "./OriginTag";
+import { SongsHeading } from "./SongsCard";
 import { ListEditor } from "./parts";
 import { SongsControlsContext } from "./songsControls";
 import { useReorderSensors } from "./useReorderSensors";
@@ -803,16 +804,17 @@ export function SongsEditor({
   );
   const listForm = (
     <form className="songs-panel" onSubmit={save}>
-      <header className="songs-heading">
-        <button type="button" className="songs-back" onClick={onBack} disabled={busy}>
-          <CaretLeftIcon weight="bold" aria-hidden />
-          {t("Details")}
-        </button>
-        <h2 id={headingId} className="songs-title" tabIndex={-1}>
-          {t(split ? "Songs" : "Split into songs")}
-        </h2>
-        <p className="edit-details-song">{album.title}</p>
-      </header>
+      <SongsHeading
+        id={headingId}
+        title={t(split ? "Songs" : "Split into songs")}
+        album={album.title}
+        back={
+          <button type="button" className="songs-back" onClick={onBack} disabled={busy}>
+            <CaretLeftIcon weight="bold" aria-hidden />
+            {t("Details")}
+          </button>
+        }
+      />
       {songs === undefined && error === "" && (
         <p className="empty" role="status">
           {t("Reading the songs…")}

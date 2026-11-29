@@ -13,6 +13,7 @@ import {
   ALICE,
   OTHER_JAY,
   type Routes,
+  albumCoversOf,
   artistIdOf,
   artistNameOf,
   detailsOf,
@@ -2150,6 +2151,27 @@ describe("editing an album from its page", () => {
     });
   });
 
+  it("uses a suggested cover on all album songs and names the album in the confirmation", async () => {
+    const sent: unknown[] = [];
+    open(hrefOf({ view: "album", artist: "ryo", name: "Supercell" }), {
+      ...signedIn(LIBRARY),
+      "GET /api/album-covers?album=Supercell&artist=ryo": {
+        body: albumCoversOf(["suggested-cover"], { suggested: "suggested-cover" }),
+      },
+      "POST /api/tracks/details": (body) => {
+        sent.push(body);
+        return { body: { changed: 2 } };
+      },
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use the suggested cover of Supercell" }),
+    );
+
+    expect(await screen.findByText("Used the cover for “Supercell”.")).toBeVisible();
+    expect(sent).toEqual([{ track_ids: [1, 2], values: { cover: "suggested-cover" } }]);
+  });
+
   it("targets the current album when replacing a cover after saving track details", async () => {
     const song = trackOf(1, "Night Drive", { artist: "Trio", album: "Old Album" });
     const stayed = trackOf(2, "Old Song", { artist: "Trio", album: "Old Album" });
@@ -2365,7 +2387,7 @@ describe("editing an album from its page", () => {
     });
   });
 
-  it("gives a cover from the page of an album that is one split file to that file", async () => {
+  it("uploads a cover to one split file and names the album in the confirmation", async () => {
     const sent: unknown[] = [];
     const jay = [
       trackOf(9, "Jay", { artist: "周杰伦", album: "Original title", kind: "album", split: true }),
@@ -2390,9 +2412,8 @@ describe("editing an album from its page", () => {
     );
     await userEvent.click(await editor.findByRole("button", { name: "Use this cover" }));
 
-    await waitFor(() => {
-      expect(sent).toEqual([{ track_ids: [9], values: { cover: "jay-cover" } }]);
-    });
+    expect(await screen.findByText("Used the cover for “Jay”.")).toBeVisible();
+    expect(sent).toEqual([{ track_ids: [9], values: { cover: "jay-cover" } }]);
   });
 
   it("edits an album that is one split file as that file, in Edit details", async () => {

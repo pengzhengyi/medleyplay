@@ -100,7 +100,7 @@ class MacService:
         self.data_dir = canonical_folder(data_dir)
         self.plan = ServicePlan(self.data_dir, python or Path(sys.executable).absolute())
         self.path = Path.home() / "Library" / "LaunchAgents" / f"{self.plan.label}.plist"
-        self._domain = f"gui/{os.getuid()}"
+        self._domain = f"gui/{os.getuid()}"  # noqa: TID251 -- launchd runs on macOS alone
         self._target = f"{self._domain}/{self.plan.label}"
 
     def state(self) -> ServiceState:
@@ -415,7 +415,7 @@ def _require_unused(data_dir: Path) -> None:
 
 def _check_directory(path: Path) -> None:
     info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:  # noqa: TID251 -- launchd runs on macOS alone
         message = f"Will not use an unexpected LaunchAgents directory: {path}."
         raise LocalControlError(message)
 
@@ -500,7 +500,7 @@ def _manifest(path: Path) -> object:
         info = os.fstat(descriptor)
         if (
             not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
+            or info.st_uid != os.getuid()  # noqa: TID251 -- launchd runs on macOS alone
             or info.st_mode & 0o022
             or info.st_nlink != 1
         ):

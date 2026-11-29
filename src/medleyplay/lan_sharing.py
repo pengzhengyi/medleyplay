@@ -246,18 +246,18 @@ class ShareControl:
 
 def _control_socket(data_dir: Path) -> Path:
     key = hashlib.sha256(os.fsencode(data_dir.resolve())).hexdigest()[:20]
-    return _RUNTIME_ROOT / f"medleyplay-share-{os.getuid()}-{key}" / "control.sock"
+    return _RUNTIME_ROOT / f"medleyplay-share-{os.getuid()}-{key}" / "control.sock"  # noqa: TID251 -- LAN sharing runs on macOS alone
 
 
 def _prepare_control_socket(path: Path) -> None:
     path.parent.mkdir(mode=0o700, exist_ok=True)
     info = path.parent.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:  # noqa: TID251 -- LAN sharing runs on macOS alone
         message = f"LAN sharing requires a private control directory: {path.parent}"
         raise ConfigError(message)
     with contextlib.suppress(FileNotFoundError):
         info = path.lstat()
-        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():  # noqa: TID251 -- LAN sharing runs on macOS alone
             message = f"LAN sharing will not replace {path}."
             raise ConfigError(message)
         path.unlink()

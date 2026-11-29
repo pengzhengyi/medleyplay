@@ -98,6 +98,7 @@ ignore = [
 "os.replace".msg = "Use medleyplay.host_os.files.replace, which Windows retries."
 "os.killpg".msg = "Use medleyplay.host_os.processes.ChildTree or end_own_tree."
 "os.getpgrp".msg = "Use medleyplay.host_os.processes.end_own_tree."
+"os.getuid".msg = "Use medleyplay.host_os.privacy.owned_privately; Windows has no getuid."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

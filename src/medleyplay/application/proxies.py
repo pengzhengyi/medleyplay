@@ -19,7 +19,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
-from medleyplay.application.secrets import Secrets
+from medleyplay.application.secrets import SECRET_STORE, Secrets
 from medleyplay.domain.accounts import Account
 from medleyplay.domain.errors import ForbiddenError, KeychainUnavailableError
 from medleyplay.domain.proxies import (
@@ -128,7 +128,7 @@ class ProxyService:
                 raise KeychainUnavailableError(message)
         url = self._secrets.get(proxy_secret_name(site))
         if url is None:
-            message = f"The {site} proxy is no longer in the Keychain; set it again."
+            message = f"The {site} proxy is no longer in {SECRET_STORE}; set it again."
             raise KeychainUnavailableError(message)
         return url
 

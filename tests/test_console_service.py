@@ -64,7 +64,7 @@ def test_restart_only_signals_the_owned_service_and_waits_for_new_readiness(
         return
     result = service.act("restart")
 
-    target = f"gui/{os.getuid()}/{service.plan.label}"
+    target = f"gui/{os.getuid()}/{service.plan.label}"  # noqa: TID251 -- launchd runs on macOS alone
     assert calls == [("kill", "SIGTERM", target), ("kickstart", target)]
     assert result.pid == 23
 

@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from medleyplay import __version__
 from medleyplay.application.lan_sharing import LanSharing
+from medleyplay.console_settings import CONFIG_PATH
 from medleyplay.domain.errors import (
     BusyError,
     ConflictError,
@@ -39,6 +40,7 @@ from medleyplay.web import (
     artist_splits,
     artists,
     catalog,
+    console_config,
     covers,
     details,
     devices,
@@ -100,6 +102,7 @@ ROUTERS: Final = (
     addresses.router,
     lan_sharing.router,
     catalog.router,
+    console_config.router,
     downloads.router,
     downloads.under_way_router,
     plugins.router,
@@ -141,7 +144,7 @@ ROUTERS: Final = (
 
 
 def create_app(
-    services: Services,
+    services: Services | None,
     allowed_hosts: Iterable[str],
     *,
     lifespan: Lifespan | None = None,
@@ -161,8 +164,7 @@ def create_app(
     app.state.services = services
     app.state.allowed_hosts = hosts
     if lan is not None:
-        app.state.share_address = lan.address
-        app.state.lan_sharing = lan
+        set_lan_sharing(app, lan)
     for router in ROUTERS:
         app.include_router(router)
     app.mount("/", client_app(client_dir))
@@ -173,6 +175,12 @@ def create_app(
     app.middleware("http")(devices.admit_devices)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
     return app
+
+
+def set_lan_sharing(app: FastAPI, lan: LanSharing) -> None:
+    """Expose the active LAN sharing policy to the API."""
+    app.state.share_address = lan.address
+    app.state.lan_sharing = lan
 
 
 def _handle_domain_error(_: Request, error: MedleyplayError) -> JSONResponse:
@@ -195,6 +203,9 @@ async def _handle_invalid_request(request: Request, error: RequestValidationErro
     """
     if request.url.path.startswith(PROXIES_PATH):
         detail = 'The body must be JSON like {"url": "socks5h://127.0.0.1:7890"}.'
+        return JSONResponse({"detail": detail}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+    if request.url.path.startswith(f"{CONFIG_PATH}/"):
+        detail = "Use a supported console key, a valid value, and the revision you read."
         return JSONResponse({"detail": detail}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
     if (
         request.url.path.startswith(AI_PATH)

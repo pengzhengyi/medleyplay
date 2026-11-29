@@ -277,23 +277,27 @@ def share_command(data_dir: Path, request: ShareRequest) -> ShareReply:
         raise ConfigError(message) from error
 
 
-def run_managed(config: uvicorn.Config, app: ASGIApp, control: ShareControl, port: int) -> None:
+def run_managed(
+    server: uvicorn.Server,
+    app: ASGIApp,
+    control: ShareControl,
+    port: int,
+    *,
+    console: socket.socket | None = None,
+) -> None:
     """Run one Uvicorn instance on loopback and on the authenticated helper socket."""
 
     class PrivateProtocol(H11Protocol):
         @override
         def connection_made(self, transport: asyncio.BaseTransport) -> None:
             super().connection_made(cast("asyncio.Transport", transport))
-            raw = cast("socket.socket | None", transport.get_extra_info("socket"))
-            if (
-                raw is not None
-                and raw.family == socket.AF_UNIX
-                and not control.owns_peer(transport)
-            ):
+            if self.server == (path, None) and not control.owns_peer(transport):
                 transport.close()
 
     with control.bind(port) as (local, private, path):
+        config = server.config
         config.app = ShareIngress(app, path)
         config.http = PrivateProtocol
         config.ws = "none"
-        uvicorn.Server(config).run(sockets=[local, private])
+        sockets = [local, private] if console is None else [local, private, console]
+        server.run(sockets=sockets)

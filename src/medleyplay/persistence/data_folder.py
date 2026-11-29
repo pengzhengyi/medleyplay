@@ -16,6 +16,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from medleyplay.persistence.database import database_path
 
@@ -40,8 +41,9 @@ def move_data_folder(
     *,
     leave: Collection[str] = (),
     copy_file: CopyFile = shutil.copy2,
+    retain_source: bool = False,
 ) -> Moved:
-    """Move the data folder `source` to `target`, a new or empty folder, and delete `source`.
+    """Move `source` to a new or empty `target`, optionally keeping the source for rollback.
 
     The files named in `leave`, at the top of `source`, aren't carried, such as the
     server's lock. Every file is copied to a folder beside `target` and checked, its
@@ -52,10 +54,9 @@ def move_data_folder(
     source, target = source.resolve(), target.resolve()
     _check_move(source, target)
     _settle_database(source)
-    staging = target.with_name(f".{target.name}.moving")
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.parent.mkdir(parents=True, exist_ok=True)
-    try:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".medleyplay-moving-", dir=target.parent) as work:
+        staging = Path(work) / "data"
         shutil.copytree(
             source,
             staging,
@@ -63,14 +64,12 @@ def move_data_folder(
             copy_function=copy_file,
         )
         moved = _check_copy(source, staging, leave)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    if target.exists():
-        target.rmdir()
-    staging.rename(target)
-    _rename_in_jobs(target, source, target)
-    shutil.rmtree(source)
+        _rename_in_jobs(staging, source, target)
+        if target.exists():
+            target.rmdir()
+        staging.rename(target)
+    if not retain_source:
+        shutil.rmtree(source)
     return moved
 
 

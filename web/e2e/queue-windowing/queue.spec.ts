@@ -173,10 +173,13 @@ test("preserves a visible row across Next, fallback mode, and larger text", asyn
 test("a queue mutation makes an active drag inert without leaking a stale move", async ({
   page,
 }) => {
-  await page.getByRole("button", { name: "Next shortly" }).click();
   await page.getByRole("button", { name: "Reorder Song 0002", exact: true }).focus();
   await page.keyboard.press("Space");
   await expect(page.getByText("Picked up Song 0002.", { exact: true })).toBeAttached();
+  // Advance after pickup without a pointer event canceling the move first.
+  await page.getByRole("button", { name: "Next", exact: true }).evaluate((button) => {
+    (button as HTMLButtonElement).click();
+  });
   await expect(page.getByTestId("current")).toHaveText("entry:2");
   await expect(page.locator(".queue-drag-preview")).toHaveCount(0);
   await page.keyboard.press("ArrowDown");
@@ -204,6 +207,208 @@ test("rapid keyboard steps respect reduced motion without skipping to pinned end
 
   await expect(page.getByTestId("action")).toHaveText("move:entry:2:40");
   await expect(page.getByTestId("moves")).toHaveText("1");
+});
+
+test("rapid reverse keys and immediate drop use the latest logical destination", async ({
+  page,
+}) => {
+  const source = page.getByRole("button", { name: "Reorder Song 0002", exact: true });
+  await source.focus();
+  const original = await page.getByTestId("queue").textContent();
+  await page.keyboard.press("Space");
+  await expect(source).toHaveAttribute("aria-pressed", "true");
+  for (let index = 0; index < 35; index++) await page.keyboard.press("ArrowDown");
+  for (let index = 0; index < 13; index++) await page.keyboard.press("ArrowUp");
+  expect(await page.getByTestId("queue").textContent()).toBe(original);
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByTestId("action")).toHaveText("move:entry:2:22");
+  await expect(page.getByTestId("moves")).toHaveText("1");
+  await expect(source).toBeFocused();
+  await expect(page.getByText("Song 0002 plays at place 23.", { exact: true })).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.locator("#queue").evaluate((pane) => {
+        const bounds = pane.getBoundingClientRect();
+        const source = pane.querySelector('[data-queue-row="entry:2"]');
+        if (!source) return false;
+        const box = source.getBoundingClientRect();
+        return box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+      }),
+    )
+    .toBe(true);
+});
+
+test("holding the pickup key does not drop and boundaries discard excess direction keys", async ({
+  page,
+}) => {
+  const source = page.getByRole("button", { name: "Reorder Song 0002", exact: true });
+  await source.focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await expect(source).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.up("Space");
+  for (let index = 0; index < 12; index++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+
+  await expect(page.getByTestId("action")).toHaveText("move:entry:2:1");
+  await expect(page.getByTestId("moves")).toHaveText("1");
+  await source.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("moves")).toHaveText("1");
+});
+
+test("clamps at the far boundary and reverses immediately", async ({ page }) => {
+  await page.getByRole("button", { name: "Reorder Song 0500", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  for (let index = 0; index < 8; index++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Space");
+
+  await expect(page.getByTestId("action")).toHaveText("move:entry:500:497");
+  await expect(page.getByRole("button", { name: "Reorder Song 0500", exact: true })).toBeFocused();
+});
+
+test("Escape cancels without propagating to the enclosing page and restores the source", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") document.body.dataset.escapeReceived = "true";
+    });
+  });
+  const source = page.getByRole("button", { name: "Reorder Song 0002", exact: true });
+  await source.focus();
+  const original = await page.getByTestId("queue").textContent();
+  await page.keyboard.press("Space");
+  for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+
+  await expect(source).toBeFocused();
+  await expect(page.getByTestId("moves")).toHaveText("0");
+  expect(await page.getByTestId("queue").textContent()).toBe(original);
+  expect(await page.locator("body").getAttribute("data-escape-received")).toBeNull();
+  await expect(page.getByRole("button", { name: "Show all", exact: true })).toBeEnabled();
+});
+
+for (const key of ["Tab", "Shift+Tab"]) {
+  test(`${key} cancels keyboard movement and continues native focus navigation`, async ({
+    page,
+  }) => {
+    const source = page.getByRole("button", { name: "Reorder Song 0002", exact: true });
+    await source.focus();
+    await page.keyboard.press("Space");
+    for (let index = 0; index < 20; index++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press(key);
+
+    await expect(page.getByTestId("moves")).toHaveText("0");
+    await expect(source).not.toBeFocused();
+    await expect(
+      page.getByRole("button", {
+        name: key === "Tab" ? "Play Song 0002 now" : "Show all",
+        exact: true,
+      }),
+    ).toBeFocused();
+  });
+}
+
+test("keyboard moves across a folded group use full queue positions", async ({ page }) => {
+  await settleScroll(page, 1000);
+  await page.getByRole("button", { name: "Hide the songs of Group of ten" }).click();
+  await page.getByRole("button", { name: "Reorder Song 0020", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByText("Song 0020 would play at place 30.", { exact: true })).toBeAttached();
+  await page.keyboard.press("Space");
+
+  await expect(page.getByTestId("action")).toHaveText("move:entry:20:29");
+  await expect(page.getByTestId("moves")).toHaveText("1");
+  await expect(page.getByRole("button", { name: "Reorder Song 0020", exact: true })).toBeFocused();
+});
+
+test("pointer interaction cancels keyboard movement before opening the source menu", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Reorder Song 0002", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Up next actions for Song 0002", exact: true }).click();
+
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByTestId("moves")).toHaveText("0");
+  await expect(page.locator("[data-keyboard-source]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
+test("title and menu keyboard activation remain separate from dragging", async ({ page }) => {
+  await page.getByRole("button", { name: "Up next actions for Song 0002", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.locator("[data-keyboard-source]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Play Song 0002 now", exact: true }).focus();
+  await page.keyboard.press("Space");
+
+  await expect(page.getByTestId("current")).toHaveText("entry:2");
+  await expect(page.getByTestId("moves")).toHaveText("0");
+});
+
+test("Show all keeps the same logical keyboard behavior", async ({ page }) => {
+  await page.getByRole("button", { name: "Show all", exact: true }).click();
+  await page.getByRole("button", { name: "Reorder Song 0002", exact: true }).focus();
+  await page.keyboard.press("Space");
+  for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+
+  await expect(page.getByTestId("action")).toHaveText("move:entry:2:40");
+  await expect(page.getByRole("button", { name: "Reorder Song 0002", exact: true })).toBeFocused();
+  await expect(page.locator("#queue ol > li")).toHaveCount(500);
+});
+
+test("Shift+Tab cancellation keeps the logical predecessor after scrolling", async ({ page }) => {
+  await settleScroll(page, 3000);
+  const source = page.getByRole("button", { name: "Reorder Song 0050", exact: true });
+  await source.focus();
+  await page.keyboard.press("Space");
+  for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("button", { name: "Up next actions for Song 0049", exact: true }),
+  ).toHaveCount(1);
+  await page.keyboard.press("Shift+Tab");
+
+  await expect(
+    page.getByRole("button", { name: "Up next actions for Song 0049", exact: true }),
+  ).toBeFocused();
+  await expect(page.getByTestId("moves")).toHaveText("0");
+});
+
+test("focusing another control cancels keyboard movement without intercepting its activation", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Reorder Song 0002", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Play Song 0003 now", exact: true }).focus();
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByTestId("current")).toHaveText("entry:3");
+  await expect(page.getByTestId("moves")).toHaveText("0");
+  await expect(page.locator("[data-keyboard-source]")).toHaveCount(0);
+});
+
+test("a consumed focus request does not keep the old source mounted", async ({ page }) => {
+  await settleScroll(page, 3000);
+  await page.getByRole("button", { name: "Reorder Song 0050", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Reorder Song 0050", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Reorder Song 0051", exact: true }).focus();
+  await settleScroll(page, 15_000);
+
+  await expect(page.getByRole("button", { name: "Reorder Song 0050", exact: true })).toHaveCount(0);
 });
 
 async function dragNearBottom(page: Page, handle: Locator, touch: boolean) {

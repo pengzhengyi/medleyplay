@@ -100,15 +100,6 @@ export function Prototype() {
         <button onClick={player.next}>Next</button>
         <button
           onClick={() => {
-            setTimeout(() => {
-              dispatch({ type: "next" });
-            }, 500);
-          }}
-        >
-          Next shortly
-        </button>
-        <button
-          onClick={() => {
             document.documentElement.style.fontSize = document.documentElement.style.fontSize
               ? ""
               : "24px";

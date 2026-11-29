@@ -9,7 +9,7 @@ export default defineConfig({
   timeout: 30_000,
   use: {
     baseURL: "http://127.0.0.1:4498",
-    channel: "chrome",
+    ...(process.env.CI ? {} : { channel: "chrome" }),
     headless: true,
     launchOptions: { args: ["--mute-audio"] },
     viewport: { width: 1280, height: 900 },

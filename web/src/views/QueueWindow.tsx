@@ -24,6 +24,7 @@ import {
   retainedQueueRows,
   type QueueWindowRow,
 } from "./queueWindowRows";
+import { useQueueKeyboardMove, type QueueKeyboardCommands } from "./useQueueKeyboardMove";
 
 export interface QueueWindowItemProps {
   readonly windowTop?: number | undefined;
@@ -33,6 +34,8 @@ export interface QueueWindowItemProps {
   readonly measureRef?: ((node: HTMLLIElement | null) => void) | undefined;
   readonly droppableDisabled?: boolean | undefined;
   readonly sortingDisabled?: boolean | undefined;
+  readonly keyboardSource?: boolean | undefined;
+  readonly keyboardTarget?: boolean | undefined;
   readonly onMenuOpenChange?: ((key: string, open: boolean) => void) | undefined;
 }
 
@@ -61,6 +64,7 @@ export function QueueWindow({
   overlayTitle,
   invalidated,
   container,
+  keyboardCommands,
 }: {
   readonly rows: readonly QueueWindowRow[];
   readonly renderRow: (index: number, props: QueueWindowItemProps) => ReactNode;
@@ -69,6 +73,7 @@ export function QueueWindow({
   readonly overlayTitle: string | undefined;
   readonly invalidated: boolean;
   readonly container: HTMLElement | null | undefined;
+  readonly keyboardCommands: QueueKeyboardCommands;
 }) {
   const words = useWords();
   const { active, over } = useDndContext();
@@ -87,6 +92,8 @@ export function QueueWindow({
   const restorationFrame = useRef<number | undefined>(undefined);
   const probe = useRef<HTMLSpanElement>(null);
   const consumedFocus = useRef(focusRequest);
+  const consumedKeyboardFocus = useRef<object | undefined>(undefined);
+  const selfKeyboardDrop = useRef<readonly string[] | undefined>(undefined);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const activeKey = typeof active?.id === "string" ? active.id : undefined;
   const overKey = typeof over?.id === "string" ? over.id : activeKey;
@@ -94,8 +101,44 @@ export function QueueWindow({
     ? []
     : [activeKey, overKey].filter((key): key is string => key !== undefined);
   const indexed = useMemo(() => indexQueueRows(rows), [rows]);
+  const keyboardKeys = useMemo(
+    () => indexed.entries.flatMap((index) => rows[index]?.entryKey ?? []),
+    [rows, indexed],
+  );
+  const keyboard = useQueueKeyboardMove(
+    keyboardKeys,
+    {
+      ...keyboardCommands,
+      commit: (source, target, revision) => {
+        const expected = [...keyboardKeys];
+        const from = expected.indexOf(source);
+        const to = expected.indexOf(target);
+        if (from >= 0 && to >= 0) {
+          expected.splice(from, 1);
+          expected.splice(to, 0, source);
+          selfKeyboardDrop.current = expected;
+        }
+        if (restorationFrame.current !== undefined) {
+          cancelAnimationFrame(restorationFrame.current);
+          restorationFrame.current = undefined;
+        }
+        const moved = keyboardCommands.commit(source, target, revision);
+        if (!moved) selfKeyboardDrop.current = undefined;
+        return moved;
+      },
+    },
+    listRef,
+    active !== null,
+  );
+  const logicalKeys = keyboard.destination
+    ? [keyboard.destination.source, keyboard.destination.target]
+    : [];
+  const cancelKeyboardMove = keyboard.cancel;
+  const keyboardFocus = keyboard.onFocus;
+  const clearKeyboardFocusRequest = keyboard.clearFocusRequest;
+  dragKeys.push(...logicalKeys);
   const dragRows = queueDragRows(rows, dragKeys, indexed);
-  const pins = [...menus, focused, pending?.key, restoreKey].filter(
+  const pins = [...menus, focused, pending?.key, restoreKey, keyboard.focusRequest?.key].filter(
     (key): key is string => key !== undefined,
   );
   const virtualizer = useVirtualizer({
@@ -181,6 +224,17 @@ export function QueueWindow({
     if (previousRows.current !== rows) {
       anchorPending.current = true;
       previousRows.current = rows;
+      const expected = selfKeyboardDrop.current;
+      selfKeyboardDrop.current = undefined;
+      if (
+        expected?.length === keyboardKeys.length &&
+        expected.every((key, index) => key === keyboardKeys[index])
+      ) {
+        anchorPending.current = false;
+        anchor.current = undefined;
+        setRestoreKey(undefined);
+        return;
+      }
     }
     if (!anchorPending.current || !pane) return;
     const saved = anchor.current;
@@ -226,7 +280,7 @@ export function QueueWindow({
       return;
     }
     anchorPending.current = false;
-  }, [rows, pane, listRef, all, virtualizer, geometryRevision]);
+  }, [rows, pane, listRef, all, virtualizer, geometryRevision, keyboardKeys]);
   useEffect(
     () => () => {
       if (restorationFrame.current !== undefined) cancelAnimationFrame(restorationFrame.current);
@@ -243,20 +297,34 @@ export function QueueWindow({
   }, [pane, recordAnchor]);
 
   useEffect(() => {
+    if (!pane) return;
+    const cancel = () => {
+      selfKeyboardDrop.current = undefined;
+      cancelKeyboardMove(false);
+    };
+    pane.addEventListener("pointerdown", cancel, true);
+    return () => {
+      pane.removeEventListener("pointerdown", cancel, true);
+    };
+  }, [pane, cancelKeyboardMove]);
+
+  useEffect(() => {
     const focus = (event: FocusEvent) => {
       if (!(event.target instanceof Element)) return;
+      keyboardFocus(event.target);
       const row = event.target.closest<HTMLElement>("[data-queue-row]");
       if (row && listRef.current?.contains(row)) setFocused(row.dataset.queueRow);
       else if (!event.target.closest("[data-queue-menu]")) {
         setFocused(undefined);
         setPending(undefined);
+        cancelKeyboardMove(false);
       }
     };
     document.addEventListener("focusin", focus);
     return () => {
       document.removeEventListener("focusin", focus);
     };
-  }, [listRef]);
+  }, [listRef, cancelKeyboardMove, keyboardFocus]);
 
   useLayoutEffect(() => {
     const request = pending;
@@ -291,7 +359,42 @@ export function QueueWindow({
     if (row) setPending({ key: row.key, last: true });
   }, [focusRequest, rows]);
 
+  useLayoutEffect(() => {
+    const request = keyboard.focusRequest;
+    if (!request || consumedKeyboardFocus.current === request) return;
+    consumedKeyboardFocus.current = request;
+    clearKeyboardFocusRequest();
+    const activeElement = document.activeElement;
+    const sourceRow =
+      activeElement instanceof Element
+        ? activeElement.closest<HTMLElement>("[data-queue-row]")
+        : null;
+    if (activeElement === document.body || sourceRow?.dataset.queueRow === request.key) {
+      setPending({ key: request.key, last: false });
+    }
+  }, [keyboard.focusRequest, clearKeyboardFocusRequest]);
+
+  useLayoutEffect(() => {
+    const target = keyboard.destination?.target;
+    if (!target || !pane) return;
+    const index = indexed.byKey.get(target);
+    if (index === undefined) return;
+    if (!all) virtualizer.scrollToIndex(index, { align: "auto", behavior: "auto" });
+    else {
+      const element = [
+        ...(listRef.current?.querySelectorAll<HTMLElement>("[data-queue-row]") ?? []),
+      ].find((row) => row.dataset.queueRow === target);
+      if (!element) return;
+      const box = element.getBoundingClientRect();
+      const bounds = pane.getBoundingClientRect();
+      if (box.top < bounds.top) pane.scrollTop += box.top - bounds.top;
+      else if (box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
+    }
+  }, [keyboard.destination, pane, all, indexed, virtualizer, listRef]);
+
   const onKeyDown = (event: KeyboardEvent<HTMLOListElement>) => {
+    const cancelingKeyboardMove = event.key === "Tab" && keyboard.destination !== undefined;
+    if (keyboard.onKeyDown(event)) return;
     if (event.key !== "Tab" || active || all || !(event.target instanceof Element)) return;
     const element = event.target.closest<HTMLElement>("[data-queue-row]");
     if (!element) return;
@@ -303,7 +406,7 @@ export function QueueWindow({
     const mounted = [
       ...(listRef.current?.querySelectorAll<HTMLElement>("[data-queue-row]") ?? []),
     ].some((row) => row.dataset.queueRow === next.key);
-    if (mounted) return;
+    if (mounted && !cancelingKeyboardMove) return;
     event.preventDefault();
     setPending({ key: next.key, last: event.shiftKey });
   };
@@ -331,7 +434,7 @@ export function QueueWindow({
         type="button"
         className="queue-window-toggle"
         aria-pressed={all}
-        disabled={active !== null}
+        disabled={active !== null || keyboard.destination !== undefined}
         onClick={() => {
           recordAnchor();
           anchorPending.current = true;
@@ -362,10 +465,15 @@ export function QueueWindow({
               !dragRows.includes(item.index) &&
               (item.index < visibleStart - 4 || item.index > visibleEnd + 4),
             sortingDisabled: invalidated,
+            keyboardSource: keyboard.destination?.source === rows[item.index]?.entryKey,
+            keyboardTarget: keyboard.destination?.target === rows[item.index]?.entryKey,
             onMenuOpenChange,
           }),
         )}
       </ol>
+      <span className="visually-hidden" role="status" aria-live="polite">
+        {keyboard.announcement}
+      </span>
       {createPortal(
         <DragOverlay dropAnimation={null} modifiers={OVERLAY_MODIFIERS}>
           {active && !invalidated ? (

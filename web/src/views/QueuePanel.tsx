@@ -313,10 +313,24 @@ const QueueContents = memo(function QueueContents({
     readonly key: string;
     readonly arrived: { readonly entry: Entry | undefined; readonly place: number } | undefined;
   }>();
-  const commands = useRef({ playAt, move, remove, places });
+  const keyboardRevision = useMemo(() => ({ entries, folded }), [entries, folded]);
+  const commands = useRef({ playAt, move, remove, places, keyboardRevision });
   useLayoutEffect(() => {
-    commands.current = { playAt, move, remove, places };
-  }, [playAt, move, remove, places]);
+    commands.current = { playAt, move, remove, places, keyboardRevision };
+  }, [playAt, move, remove, places, keyboardRevision]);
+  const keyboardMove = useCallback((source: string, target: string, revision: object) => {
+    const current = commands.current;
+    const to = current.places.get(target);
+    if (
+      current.keyboardRevision !== revision ||
+      to === undefined ||
+      !current.places.has(source) ||
+      source === target
+    )
+      return false;
+    current.move(source, to);
+    return true;
+  }, []);
   const playEntry = useCallback<Player["playAt"]>((key, seconds) => {
     commands.current.playAt(key, seconds);
   }, []);
@@ -368,7 +382,7 @@ const QueueContents = memo(function QueueContents({
     [rows, folded],
   );
   const sortableKeys = useMemo(() => shown.map((entry) => entry.key), [shown]);
-  const sensors = useReorderSensors(windowed);
+  const sensors = useReorderSensors(!windowed);
   const titleOf = (entry: Entry | undefined) =>
     entry === undefined
       ? words("A Track")
@@ -515,6 +529,12 @@ const QueueContents = memo(function QueueContents({
               overlayTitle={drag?.title}
               invalidated={invalidated}
               container={announceIn}
+              keyboardCommands={{
+                revision: keyboardRevision,
+                titleOf: (key) => titleOf(entries[placeOf(key)]),
+                positionOf: (key) => ordinal(placeOf(key), words),
+                commit: keyboardMove,
+              }}
             />
           ) : (
             <ol ref={list}>{displayRows.map((_, index) => renderRow(index))}</ol>
@@ -671,6 +691,8 @@ const QueueItem = memo(function QueueItem({
   droppableDisabled,
   sortingDisabled,
   onMenuOpenChange,
+  keyboardSource,
+  keyboardTarget,
 }: {
   readonly entry: Entry;
   readonly track: Track | undefined;
@@ -710,6 +732,8 @@ const QueueItem = memo(function QueueItem({
       ref={rowRef}
       data-index={windowIndex}
       data-queue-row={windowKey}
+      data-keyboard-source={keyboardSource ? true : undefined}
+      data-keyboard-target={keyboardTarget ? true : undefined}
       aria-posinset={windowIndex === undefined ? undefined : windowIndex + 1}
       aria-setsize={windowSetSize}
       className={
@@ -738,6 +762,7 @@ const QueueItem = memo(function QueueItem({
         title={labels.dragToReorder}
         {...attributes}
         {...listeners}
+        aria-pressed={keyboardSource ? true : attributes["aria-pressed"]}
         data-sortable-handle=""
         aria-roledescription={labels.sortable}
       >

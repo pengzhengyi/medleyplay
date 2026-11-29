@@ -18,7 +18,7 @@
     "fcntl",
     "filelock",
     "FSIZE",
-        "getrlimit",
+    "getrlimit",
     "grimp",
     "lanczos",
     "LOCALAPPDATA",

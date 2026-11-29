@@ -41,7 +41,8 @@ stateDiagram-v2
   compare-and-set: a running Job moves on only while its row still says
   *running*. So when a cancel and a completion arrive together, whichever commits
   first wins, and the other changes nothing.
-- **A running Job has a process** in its own process group, a working folder
+- **A running Job has a process** in its own process group (on Windows, its own
+  Job Object), a working folder
   `jobs/<id>` in the data folder, and progress the runner keeps in memory: a
   restart loses progress, never state.
 - **Finished Jobs stay** in the table with their outcome. A successful Job's
@@ -108,9 +109,10 @@ ECHO = JobKind(
   past 2 GiB is killed the same way.
 - **The Job process ends with the server.** When the pipe from the server
   closes, the process kills its own process group, ending any program it
-  started, such as a downloader.
+  started, such as a downloader. On Windows it exits, and its Job Object, which
+  the server holds, ends what it started.
 - **Cancelling** marks the Job *cancelled* first, then kills a running Job's
-  process group.
+  process group or Job Object.
 - **Shutting down** stops starting Jobs, ends the running ones, waits for their
   supervisors, and puts them back in the queue without counting an attempt.
 - **One server per data folder.** A server holds a lock on `server.lock` in the
@@ -151,7 +153,8 @@ server that stopped.
   releases it. The lock tells the runner whether the process is still alive
   without trusting a process id that may have been reused.
 - **At startup**, the runner kills the process group of each running Job whose
-  lock is still held, puts each running Job back in the queue, and removes every
+  lock is still held (on Windows it waits for the lock's release instead, since
+  a process id may name another process by then), puts each running Job back in the queue, and removes every
   working folder, including any login copies a Job had there.
 - **A Job interrupted by three restarts fails**, so a Job that keeps bringing the
   server down can't loop forever.

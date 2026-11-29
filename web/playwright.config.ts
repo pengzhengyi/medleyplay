@@ -40,8 +40,19 @@ export default defineConfig({
     {
       name: "tube",
       testMatch: /(manual-downloads|covers)\.spec\.ts/,
+      grepInvert: /@catalog-removal/u,
       use: { ...devices["Desktop Chrome"], baseURL: TUBE_URL, storageState: SIGNED_IN_TUBE },
       dependencies: ["tube-setup"],
+    },
+    // Removing a Track changes the rows that the other fake-provider tests use.
+    {
+      name: "tube-after",
+      testMatch: /manual-downloads\.spec\.ts/,
+      grep: /@catalog-removal/u,
+      fullyParallel: false,
+      workers: 1,
+      use: { ...devices["Desktop Chrome"], baseURL: TUBE_URL, storageState: SIGNED_IN_TUBE },
+      dependencies: ["tube"],
     },
   ],
   webServer: [

@@ -57,6 +57,7 @@ export function NowPlaying({
   queueOpen,
   onToggleQueue,
   onClose,
+  windowedQueue = true,
 }: {
   readonly player: Player;
   /** The sleep timer, set from Up next. */
@@ -79,6 +80,7 @@ export function NowPlaying({
   readonly queueOpen: boolean;
   readonly onToggleQueue: () => void;
   readonly onClose: () => void;
+  readonly windowedQueue?: boolean;
 }) {
   const t = useWords();
   const ref = useRef<HTMLDialogElement>(null);
@@ -313,6 +315,7 @@ export function NowPlaying({
                     tracks={tracks}
                     announceIn={inside}
                     showFoldAll
+                    windowed={windowedQueue}
                   />
                 </div>
               )}

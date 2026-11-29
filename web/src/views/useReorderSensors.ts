@@ -18,10 +18,11 @@ class NonTouchPointerSensor extends PointerSensor {
 }
 
 /** A finger can scroll from the handle or hold it for 300 ms to start dragging. */
-export function useReorderSensors() {
+export function useReorderSensors(includeKeyboard = true) {
+  const keyboard = useSensor(KeyboardSensor, KEYBOARD_OPTIONS);
   return useSensors(
     useSensor(NonTouchPointerSensor, POINTER_OPTIONS),
     useSensor(TouchSensor, TOUCH_OPTIONS),
-    useSensor(KeyboardSensor, KEYBOARD_OPTIONS),
+    includeKeyboard ? keyboard : undefined,
   );
 }

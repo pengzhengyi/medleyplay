@@ -45,6 +45,71 @@ it("keeps the compact sleep timer usable when playback reaches the last song", a
 });
 
 describe("queue updates during playback", () => {
+  it("keeps small opted-in queues complete without a windowing toggle", () => {
+    const player = playerOf();
+    const tracks = new Map([[2, trackOf(2, "Long Road")]]);
+
+    render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} windowed />);
+
+    expect(upNext()).toEqual(["Long Road"]);
+    expect(screen.queryByRole("button", { name: "Show all" })).not.toBeInTheDocument();
+  });
+
+  it("renders the initial range of a large queue before scroll geometry is observed", () => {
+    const entries = Array.from({ length: 100 }, (_, index) => ({
+      key: `entry:${String(index)}`,
+      trackId: index,
+    }));
+    const player = playerOf({ queue: { ...EMPTY, entries } });
+    const tracks = new Map(
+      entries.map((entry) => [
+        entry.trackId,
+        trackOf(entry.trackId, `Song ${String(entry.trackId)}`),
+      ]),
+    );
+
+    render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} windowed />);
+
+    expect(screen.getByRole("button", { name: "Play Song 1 now" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show all" })).toBeInTheDocument();
+    expect(upNext().length).toBeLessThan(40);
+  });
+
+  it("keeps a surviving row menu open when playback crosses the small-queue threshold", async () => {
+    const entries = Array.from({ length: 52 }, (_, index) => ({
+      key: `entry:${String(index)}`,
+      trackId: index,
+    }));
+    const player = playerOf({ queue: { ...EMPTY, entries } });
+    const tracks = new Map(
+      entries.map((entry) => [
+        entry.trackId,
+        trackOf(entry.trackId, `Song ${String(entry.trackId)}`),
+      ]),
+    );
+    const sleep = sleepTimerOf();
+    const { rerender } = render(
+      <QueuePanel player={player} tracks={tracks} sleep={sleep} windowed />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Up next actions for Song 2" }));
+
+    rerender(
+      <QueuePanel
+        player={{ ...player, queue: { ...player.queue, position: 1 } }}
+        tracks={tracks}
+        sleep={sleep}
+        windowed
+      />,
+    );
+
+    expect(screen.getByRole("menu")).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(upNext()).toHaveLength(50);
+  });
+
   it("opens row actions without revisiting queued Track data", async () => {
     const player = playerOf({
       queue: {

@@ -1,0 +1,7 @@
+OOjs UI icon LC-zh.svg
+Author: Chiefwei
+Source: https://commons.wikimedia.org/wiki/File:OOjs_UI_icon_LC-zh.svg
+License: Creative Commons Attribution-ShareAlike 4.0 International
+License terms: https://creativecommons.org/licenses/by-sa/4.0/
+
+The SVG is distributed unchanged as icons/chinese-conversion-han.svg.

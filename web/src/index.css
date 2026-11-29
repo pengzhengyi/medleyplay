@@ -7369,6 +7369,58 @@ button.song-handle {
   gap: 0.4rem;
 }
 
+.lyrics-editor-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lyrics-editor-tools .icon {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+
+.lyrics-editor-tools .lyrics-instrumental {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: auto;
+  padding-inline: 0.5rem;
+  line-height: 1;
+}
+
+.lyrics-instrumental-label {
+  font-size: 0.85rem;
+}
+
+.lyrics-editor-tools button.icon[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (any-pointer: coarse) {
+  .lyrics-editor-tools .icon {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+.lyrics-conversion-mark {
+  width: 1em;
+  height: 1em;
+  background: currentcolor;
+  mask: url("/icons/chinese-conversion-han.svg") center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .lyrics-conversion-mark {
+    background: buttontext;
+    forced-color-adjust: none;
+  }
+}
+
 .lyrics-editor-label {
   color: var(--muted);
   font-size: 0.8rem;
@@ -7519,13 +7571,6 @@ button.song-handle {
     grid-column: 1 / -1;
     height: 2.25rem;
   }
-}
-
-.lyrics-editor-instrumental {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.9rem;
 }
 
 .lyrics-sync:focus {

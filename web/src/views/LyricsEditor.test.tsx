@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Lyrics } from "../api";
 import type { ComponentProps } from "react";
+import * as simplification from "../lyricsSimplification";
 import { lyricsFoundOf, lyricsOf, lyricsOptionOf, serve, trackOf } from "../testing/server";
 import { LyricsEditor, type SyncPlayer } from "./LyricsEditor";
 import { LanguageSelect } from "./LanguageSelect";
@@ -197,12 +198,30 @@ describe("editing a song's lyrics", () => {
     expect(controls.onDone).toHaveBeenCalledOnce();
   });
 
-  it("says a song is instrumental, with no text", async () => {
+  it("marks a song instrumental without erasing the unsaved draft", async () => {
     const { region, save } = editing(PLAIN);
-    await within(region()).findByText("Found on LRCLIB");
+    const panel = within(region());
+    await panel.findByText("Found on LRCLIB");
+    const instrumental = panel.getByRole("button", { name: "Instrumental" });
+    expect(instrumental).toHaveTextContent(/^Instrumental$/u);
+    const field = panel.getByRole("textbox");
+    const user = userEvent.setup();
 
-    await userEvent.click(within(region()).getByRole("checkbox", { name: /^Instrumental/u }));
-    await userEvent.click(within(region()).getByRole("button", { name: "Save lyrics" }));
+    await user.hover(instrumental);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Mark this song as instrumental");
+    expect(instrumental).toHaveAttribute("aria-pressed", "false");
+    await user.click(instrumental);
+
+    expect(instrumental).toHaveAttribute("aria-pressed", "true");
+    expect(field).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+    await user.click(instrumental);
+    expect(instrumental).toHaveAttribute("aria-pressed", "false");
+    expect(field).toBeEnabled();
+    expect(field).toHaveValue(PLAIN.text);
+
+    await user.click(instrumental);
+    await user.click(panel.getByRole("button", { name: "Save lyrics" }));
 
     expect(save).toHaveBeenCalledWith("", true);
   });
@@ -300,6 +319,147 @@ describe("syncing lyrics to the song", () => {
   });
 });
 
+describe("simplifying a lyrics draft", () => {
+  const CONVERT = "Convert to Simplified Chinese";
+  const UNDO = "Undo conversion";
+
+  it("converts pasted text without saving and restores the exact draft on undo", async () => {
+    const { region, save } = editing(null);
+    await within(region()).findByText("None yet");
+    const area = within(region()).getByRole("textbox");
+    const user = userEvent.setup();
+    const original = "[00:01.25] 春風吹過  \n[00:02.30] Hello🙂\n";
+    expect(within(region()).queryByRole("button", { name: CONVERT })).not.toBeInTheDocument();
+
+    await user.click(area);
+    await user.paste(original);
+    const convert = await within(region()).findByRole("button", { name: CONVERT });
+    await user.hover(convert);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(CONVERT);
+    await user.click(convert);
+
+    expect(area).toHaveValue("[00:01.25] 春风吹过  \n[00:02.30] Hello🙂\n");
+    expect(save).not.toHaveBeenCalled();
+    expect(within(region()).getByRole("button", { name: UNDO })).toHaveFocus();
+    await user.click(within(region()).getByRole("button", { name: UNDO }));
+
+    expect(area).toHaveValue(original);
+    expect(within(region()).getByText("Unsaved draft")).toBeVisible();
+    await user.click(await within(region()).findByRole("button", { name: CONVERT }));
+    await user.click(within(region()).getByRole("button", { name: "Save lyrics" }));
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      "[00:01.25] 春风吹过  \n[00:02.30] Hello🙂\n",
+      false,
+    );
+  });
+
+  it.each(["before", "after"] as const)(
+    "keeps the original draft when a different saved source arrives %s undo",
+    async (when) => {
+      const { region, refresh } = editing(lyricsOf({ origin: "sidecar", text: "春風" }));
+      const panel = within(region());
+      await userEvent.click(await panel.findByRole("button", { name: CONVERT }));
+      let finishRead: (lyrics: Lyrics) => void = () => undefined;
+      const response = new Promise<Lyrics>((resolve) => {
+        finishRead = resolve;
+      });
+      refresh(() => response);
+      const finish = async () => {
+        await act(async () => {
+          finishRead(lyricsOf({ origin: "household", text: "New saved lyrics" }));
+          await response;
+        });
+      };
+
+      if (when === "before") await finish();
+      await userEvent.click(panel.getByRole("button", { name: UNDO }));
+      if (when === "after") {
+        expect(panel.getByText("From the .lrc file beside it")).toBeVisible();
+        await finish();
+      }
+
+      expect(panel.getByRole("textbox")).toHaveValue("春風");
+      expect(panel.getByText("Unsaved draft")).toBeVisible();
+    },
+  );
+
+  it("keeps undo across a tab change but does not let it overwrite a sync edit", async () => {
+    const { region } = editing(lyricsOf({ text: "[00:01.25]春風" }), playingAt(2));
+    const panel = within(region());
+    await userEvent.click(await panel.findByRole("button", { name: CONVERT }));
+
+    await userEvent.click(panel.getByRole("button", { name: "Sync to the song" }));
+    await userEvent.click(panel.getByRole("button", { name: "Text" }));
+    expect(panel.getByRole("button", { name: UNDO })).toBeVisible();
+    await userEvent.click(panel.getByRole("button", { name: "Sync to the song" }));
+    await userEvent.click(panel.getByRole("button", { name: "Stamp" }));
+    await userEvent.click(panel.getByRole("button", { name: "Text" }));
+
+    expect(panel.getByRole("textbox")).toHaveValue("[00:02.00]春风\n");
+    expect(panel.queryByRole("button", { name: UNDO })).not.toBeInTheDocument();
+  });
+
+  it.each(["composition", "sync", "instrumental"] as const)(
+    "does not apply pending detection during %s",
+    async (change) => {
+      let finishDetection: (text: string) => void = () => undefined;
+      const pending = new Promise<string>((resolve) => {
+        finishDetection = resolve;
+      });
+      const inspect = vi.spyOn(simplification, "simplifyLyrics").mockReturnValueOnce(pending);
+      try {
+        const { region, save } = editing(lyricsOf({ text: "春風" }));
+        const panel = within(region());
+        const area = await panel.findByRole("textbox");
+        await waitFor(() => {
+          expect(inspect).toHaveBeenCalledWith("春風");
+        });
+
+        switch (change) {
+          case "composition":
+            fireEvent.compositionStart(area);
+            break;
+          case "sync":
+            await userEvent.click(panel.getByRole("button", { name: "Sync to the song" }));
+            break;
+          case "instrumental":
+            await userEvent.click(panel.getByRole("button", { name: "Instrumental" }));
+            break;
+        }
+        await act(async () => {
+          finishDetection("春风");
+          await pending;
+        });
+
+        expect(panel.queryByRole("button", { name: CONVERT })).not.toBeInTheDocument();
+        expect(save).not.toHaveBeenCalled();
+      } finally {
+        inspect.mockRestore();
+      }
+    },
+  );
+
+  it("leaves lyrics savable when the converter cannot load", async () => {
+    const inspect = vi
+      .spyOn(simplification, "simplifyLyrics")
+      .mockRejectedValueOnce(new Error("Chunk unavailable"));
+    try {
+      const { region, save } = editing(lyricsOf({ text: "春風" }));
+      const panel = within(region());
+      expect(await panel.findByRole("alert")).toHaveTextContent(
+        "Could not load Chinese conversion. The draft is unchanged.",
+      );
+      expect(panel.getByRole("textbox")).toHaveValue("春風");
+
+      await userEvent.click(panel.getByRole("button", { name: "Save lyrics" }));
+
+      expect(save).toHaveBeenCalledExactlyOnceWith("春風", false);
+    } finally {
+      inspect.mockRestore();
+    }
+  });
+});
+
 describe("finding lyrics", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -319,6 +479,24 @@ describe("finding lyrics", () => {
     expect(region()).toHaveTextContent("From “Melt” on LRCLIB. Save to keep them.");
     await userEvent.click(within(region()).getByRole("button", { name: "Save lyrics" }));
     expect(save).toHaveBeenCalledWith(lyricsOptionOf().text, false);
+  });
+
+  it("offers simplification for lyrics taken from a match without changing their attribution", async () => {
+    const option = lyricsOptionOf({ title: "Wind", text: "[00:01.25]春風吹過" });
+    serve({ "GET /api/tracks/7/lyrics/found": { body: lyricsFoundOf([option]) } });
+    const { save, region } = editing(null, playingAt(0), trackOf(7, "Wind", { artist: "ryo" }));
+    const panel = within(region());
+    await userEvent.click(await panel.findByRole("button", { name: "Find" }));
+    const found = await panel.findByRole("listitem", { name: /^Wind/u });
+    await userEvent.click(within(found).getByRole("button", { name: "Use" }));
+
+    await userEvent.click(
+      await panel.findByRole("button", { name: "Convert to Simplified Chinese" }),
+    );
+
+    expect(panel.getByRole("textbox")).toHaveValue("[00:01.25]春风吹过");
+    expect(panel.getByText("From “Wind” on LRCLIB. Save to keep them.")).toBeVisible();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("offers no finding for lyrics with no song to find them for", async () => {

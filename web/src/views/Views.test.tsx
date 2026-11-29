@@ -2233,6 +2233,84 @@ describe("editing an album from its page", () => {
     expect(sent).toEqual([{ track_ids: [1, 2], values: { cover: "suggested-cover" } }]);
   });
 
+  it("shows the disc field for the selected release and not another release with the same name", async () => {
+    const song = trackOf(1, "Opening", { artist: "Singer", album_artist: "Trio", album: "Live" });
+    const later = trackOf(2, "Encore", {
+      artist: "Guest",
+      album_artist: "Trio",
+      album: "Live",
+      disc_number: 2,
+    });
+    open("#/library", {
+      ...signedIn([song, later]),
+      "GET /api/tracks/1/details": {
+        body: detailsOf(1, { title: song.title, album: "Live", album_artist: "Trio" }),
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await details.findByText("Album", { selector: ".detail-fold-title" }));
+    expect(details.getByRole("spinbutton", { name: "Disc number" })).toHaveValue(null);
+    const artist = details.getByRole("textbox", { name: "Album artist" });
+    await user.clear(artist);
+    await user.type(artist, "Other artist");
+
+    expect(details.queryByRole("spinbutton", { name: "Disc number" })).not.toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Add disc number" })).toBeVisible();
+  });
+
+  it("does not use the song's saved disc after a draft album edit hides it", async () => {
+    const song = trackOf(1, "Opening", { artist: "Trio", album: "live", disc_number: 2 });
+    open("#/library", {
+      ...signedIn([song]),
+      "GET /api/tracks/1/details": {
+        body: detailsOf(
+          1,
+          {},
+          { files: { title: "Opening", artist: "Trio", album: "live", disc_number: 2 } },
+        ),
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await details.findByText("Album", { selector: ".detail-fold-title" }));
+    expect(details.getByRole("spinbutton", { name: "Disc number" })).toHaveValue(2);
+    const album = details.getByRole("textbox", { name: "Album" });
+    await user.clear(album);
+    await user.type(album, "Live");
+
+    expect(details.queryByRole("spinbutton", { name: "Disc number" })).not.toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Add disc number" })).toBeVisible();
+  });
+
+  it("uses the draft artist credits for disc evidence when no album artist is set", async () => {
+    const song = trackOf(1, "Opening", { artist: "Trio", album: "Live" });
+    const later = trackOf(2, "Encore", { artist: "Trio & Guest", album: "Live", disc_number: 2 });
+    open("#/library", {
+      ...signedIn([song, later]),
+      "GET /api/tracks/1/details": {
+        body: detailsOf(1, { title: song.title, album: song.album, artist: song.artist }),
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await details.findByText("Album", { selector: ".detail-fold-title" }));
+    expect(details.getByRole("button", { name: "Add disc number" })).toBeVisible();
+    await user.click(details.getByRole("button", { name: "More artists" }));
+    await user.type(details.getByRole("textbox", { name: "Artists" }), "Guest{Enter}");
+
+    expect(details.getByRole("spinbutton", { name: "Disc number" })).toHaveValue(null);
+  });
+
   it("targets the current album when replacing a cover after saving track details", async () => {
     const song = trackOf(1, "Night Drive", { artist: "Trio", album: "Old Album" });
     const stayed = trackOf(2, "Old Song", { artist: "Trio", album: "Old Album" });

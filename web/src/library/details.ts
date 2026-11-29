@@ -26,8 +26,8 @@ export const DETAIL_FIELDS: readonly DetailField[] = [
   { name: "genre", label: "Genre", kind: "text", group: "song" },
   { name: "album", label: "Album", kind: "text", group: "album" },
   { name: "album_artist", label: "Album artist", kind: "text", group: "album" },
-  { name: "track_number", label: "Track", kind: "number", group: "album" },
-  { name: "disc_number", label: "Disc", kind: "number", group: "album" },
+  { name: "track_number", label: "Track number", kind: "number", group: "album" },
+  { name: "disc_number", label: "Disc number", kind: "number", group: "album" },
   { name: "year", label: "Year", kind: "number", group: "album" },
 ];
 

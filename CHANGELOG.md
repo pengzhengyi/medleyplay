@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `medleyplay` opens an interactive command shell for status, storage,
-  downloads, and macOS service control. The shell shares the scriptable
-  commands, including help and dry runs for changes.
+  downloads, and macOS service control. Scripts use the same commands,
+  including help and dry runs for changes.
 - Manage running servers under `server` and macOS registrations under `service`.
   Name a Library locally, watch captured logs with `server log --watch`, or
   inspect, update, and reset supported settings under `config`.

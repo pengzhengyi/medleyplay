@@ -31,8 +31,10 @@ def instance_key(data_dir: Path) -> str:
 def canonical_folder(folder: Path) -> Path:
     """Resolve the existing path spelling and preserve any not-yet-created suffix."""
     resolved = folder.resolve()
-    if sys.platform != "darwin":
-        return resolved
+    return _mac_path(resolved) if sys.platform == "darwin" else resolved
+
+
+def _mac_path(resolved: Path) -> Path:
     existing = resolved
     while not existing.exists() and existing != existing.parent:
         existing = existing.parent

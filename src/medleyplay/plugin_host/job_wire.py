@@ -20,6 +20,8 @@ from medleyplay.download_receipts import DownloadStage
 from medleyplay.plugin_api import AiEndpoint, DownloadBackend, PartNumber, VideoId
 
 RESULT_FILE: Final = "result.json"
+LOCK_FILE: Final = "lock"
+"""The file in the working folder whose lock is held while the Job's process runs."""
 
 type JobFailureKind = Literal[
     "network",

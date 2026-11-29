@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -61,12 +62,14 @@ from medleyplay.download_receipts import (
 from medleyplay.host_os.files import OPEN_NOFOLLOW
 from medleyplay.host_os.locks import is_locked
 from medleyplay.host_os.locks import lock as lock_file
+from medleyplay.host_os.processes import HANDS_DOWN_DESCRIPTORS, end_stale
 from medleyplay.persistence.schema import JobRow, ProviderDispatchRow
 from medleyplay.plugin_api import API_VERSION, AiEndpoint
 from medleyplay.plugin_api.image_search import TAVILY
 from medleyplay.plugin_api.progress import MAX_MESSAGE as MAX_PROGRESS_MESSAGE
 from medleyplay.plugin_host.job_wire import (
     FROM_JOB,
+    LOCK_FILE,
     RESULT_FILE,
     DownloadProgress,
     FromJob,
@@ -83,7 +86,6 @@ from medleyplay.plugin_host.process import (
     ChildProcess,
     ChildTimeoutError,
     HostCommand,
-    kill_group,
 )
 from medleyplay.proxy_redaction import redact_proxy
 
@@ -95,7 +97,6 @@ NETWORK_RETRY: Final = timedelta(minutes=1)
 MAX_INTERRUPTIONS: Final = 3
 RECEIPT_SWEEP_INTERVAL: Final = timedelta(hours=1)
 JOB_MEMORY_LIMIT: Final = 2 * 1024**3
-LOCK_FILE: Final = "lock"
 LOGIN_FILE: Final = "login.txt"
 _NEW_PRIVATE: Final = os.O_CREAT | os.O_EXCL | os.O_WRONLY | OPEN_NOFOLLOW
 
@@ -325,8 +326,9 @@ class JobRunner:
         for job_id, pid, _ in stale:
             if job_id in dispatched:
                 continue
-            if pid is not None and is_locked(self._jobs_dir / str(job_id) / LOCK_FILE):
-                kill_group(pid)
+            lock = self._jobs_dir / str(job_id) / LOCK_FILE
+            if pid is not None and is_locked(lock):
+                end_stale(pid, partial(is_locked, lock))
         with self._units.begin() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             self._recover_provider_in(db, stopped)
@@ -687,6 +689,11 @@ class JobRunner:
         return _Login(account_id, kind.login_site, lent)
 
     def _spawn(self, work_dir: Path, *, bounded_output: bool = False) -> ChildProcess[FromJob]:
+        if not HANDS_DOWN_DESCRIPTORS:
+            # The Job locks the file itself as soon as it reads its start.
+            return ChildProcess(
+                self._processes.command, FROM_JOB, args=("job",), bounded_output=bounded_output
+            )
         # The lock is taken before the process starts and handed to it, so it is
         # held from the first instant the process exists until its last copy closes.
         lock = os.open(work_dir / LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)

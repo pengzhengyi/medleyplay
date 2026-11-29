@@ -1,0 +1,39 @@
+"""Where things are on macOS and Linux."""
+
+import fcntl
+import os
+import pwd
+import sys
+from pathlib import Path
+from typing import Final
+
+assert sys.platform != "win32"  # noqa: S101  # nosec B101 -- mypy checks this module as POSIX only
+
+_GET_MAC_FILE_PATH: Final = 50
+_MAC_PATH_MAX: Final = 1024
+
+
+def user_home() -> Path:
+    """Return the account's home folder from the system, whatever `HOME` says."""
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def canonical_folder(folder: Path) -> Path:
+    """Resolve the existing path's spelling and keep any part not yet created."""
+    resolved = folder.resolve()
+    return _mac_path(resolved) if sys.platform == "darwin" else resolved
+
+
+def _mac_path(resolved: Path) -> Path:
+    existing = resolved
+    while not existing.exists() and existing != existing.parent:
+        existing = existing.parent
+    try:
+        descriptor = os.open(existing, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            found = fcntl.fcntl(descriptor, _GET_MAC_FILE_PATH, b"\0" * _MAC_PATH_MAX)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        return resolved
+    return Path(os.fsdecode(found.split(b"\0", 1)[0])) / resolved.relative_to(existing)

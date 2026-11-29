@@ -58,11 +58,19 @@ def capture_logs(folder: Path) -> Iterator[None]:
 
 
 def read_server_log(
-    folder: Path, lines: int, write: Callable[[bytes], None], *, watch: bool = False
+    folder: Path,
+    lines: int,
+    write: Callable[[bytes], None],
+    *,
+    watch: bool = False,
+    server_id: int | None = None,
 ) -> None:
     """Print the log tail and optionally watch this server until it stops."""
-    client = ConsoleClient(folder)
+    client = ConsoleClient(folder, server_id=server_id)
     ready = _try_ready(client)
+    if server_id is not None and ready is None:
+        message = f"Server ID {server_id} is no longer live. Run medleyplay server list."
+        raise LocalControlError(message)
     if ready is not None and not (ready.captured or ready.background):
         message = "This server has no captured log. Check its original terminal or launcher."
         raise LocalControlError(message)

@@ -53,6 +53,7 @@ def test_background_server_is_found_and_stopped_by_a_different_invocation(tmp_pa
         listing = _command("server", "list", "--json")
         listed = json.loads(listing.stdout)["servers"]
         [instance] = [row for row in listed if row["data_dir"] == str(data)]
+        _assert_info_by_id(str(instance["id"]), ready.pid)
         assert (instance["pid"], instance["background"], instance["port"]) == (
             ready.pid,
             True,
@@ -83,6 +84,12 @@ def test_background_server_is_found_and_stopped_by_a_different_invocation(tmp_pa
             assert stopped.returncode == 0, stopped.stderr
     listed_after = json.loads(_command("server", "list", "--json").stdout)["servers"]
     assert [row for row in listed_after if row["data_dir"] == str(data)] == []
+
+
+def _assert_info_by_id(server_id: str, expected_pid: int) -> None:
+    addressed = _command("server", "info", "--id", server_id, "--json")
+    assert addressed.returncode == 0, addressed.stderr
+    assert json.loads(addressed.stdout)["pid"] == expected_pid
 
 
 @pytest.mark.parametrize("exit_status", [None, 17], ids=["unconfirmed", "exited"])

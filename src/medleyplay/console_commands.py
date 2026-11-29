@@ -15,12 +15,12 @@ from typing import Annotated
 import typer
 from pydantic import JsonValue
 from rich.console import Console
-from rich.pretty import Pretty
 from rich.text import Text
 
 from medleyplay.config import CONFIG_FILE, ConfigError, load_config
-from medleyplay.console_client import ConsoleClient, observe, safe_text
-from medleyplay.console_names import InstanceName, names_by_folder, select_folder
+from medleyplay.console_client import ConsoleClient, ConsoleSessionExpiredError, observe, safe_text
+from medleyplay.console_names import InstanceName, ServerId, names_by_folder, select_folder
+from medleyplay.console_presentation import print_details, print_storage
 from medleyplay.console_preview import DryRun, dry_run_requested, preview
 from medleyplay.console_service import MacService
 from medleyplay.local_runtime import (
@@ -68,18 +68,51 @@ class _Target:
     username: str | None
     password_stdin: bool
     machine: bool
+    server_id: int | None = None
+
+    def client(self) -> ConsoleClient:
+        return ConsoleClient(self.directory, server_id=self.server_id)
+
+    def login(self) -> None:
+        self._shell_sessions()
+        with self.connect(fresh=True):
+            pass
+
+    def logout(self) -> bool:
+        sessions = self._shell_sessions()
+        if self.server_id is not None:
+            self.client().ready()
+        saved = sessions.pop(self.directory, None)
+        if saved is not None:
+            saved[1].close()
+        return saved is not None
+
+    @staticmethod
+    def _shell_sessions() -> Sessions:
+        sessions = _SHELL_SESSIONS.get()
+        if sessions is None:
+            message = "Start medleyplay without arguments to sign in or out of a shell session."
+            raise LocalControlError(message)
+        return sessions
 
     @contextmanager
-    def connect(self) -> Iterator[ConsoleClient]:
-        client = ConsoleClient(self.directory)
+    def connect(self, *, fresh: bool = False) -> Iterator[ConsoleClient]:
+        client = self.client()
         sessions = _SHELL_SESSIONS.get()
         if sessions is not None:
             if self.password_stdin:
                 message = "Use --password-stdin for one-shot commands, not inside the shell."
                 raise LocalControlError(message)
             saved = sessions.get(client.data_dir)
-            if saved is not None and self.username in {None, saved[0]}:
-                yield saved[1]
+            if not fresh and saved is not None and self.username in {None, saved[0]}:
+                if self.server_id is not None:
+                    client.ready()
+                try:
+                    yield saved[1]
+                except ConsoleSessionExpiredError as error:
+                    sessions.pop(client.data_dir)[1].close()
+                    message = "Sign-in expired or the server restarted. Run server login again."
+                    raise LocalControlError(message) from error
                 return
         username = self._sign_in(client)
         if sessions is not None:
@@ -150,6 +183,7 @@ def add_console_commands(
         *,
         data_dir: DataDir = None,
         name: InstanceName = None,
+        server_id: ServerId = None,
         machine: JsonFlag = False,
         require_ready: bool = False,
         username: UserName = None,
@@ -157,15 +191,16 @@ def add_console_commands(
         dry_run: DryRun = False,
     ) -> None:
         """Check readiness. Example: medleyplay status --json."""
-        folder = select_folder(context, locate, data_dir, name)
-        reply = status_of(folder)
+        folder = select_folder(context, locate, data_dir, name, server_id)
+        target = _Target(folder, username, password_stdin, machine, server_id)
+        reply = status_of(folder, server_id=server_id)
         reply["name"] = names_by_folder().get(folder)
         if (
             (username is not None or password_stdin)
             and reply["state"] == "ready"
             and not dry_run_requested(context, dry_run=dry_run)
         ):
-            with _Target(folder, username, password_stdin, machine).connect() as client:
+            with target.connect() as client:
                 reply["mode"] = client.call("GET", "/api/mode")
                 jobs = client.call("GET", "/api/jobs")
                 if isinstance(jobs, list):
@@ -194,9 +229,9 @@ def add_console_commands(
     _add_move_data(app, locate, default_data)
 
 
-def status_of(folder: Path) -> dict[str, JsonValue]:
+def status_of(folder: Path, *, server_id: int | None = None) -> dict[str, JsonValue]:
     """Report transport readiness and separately identify a stopped managed service."""
-    reply = observe(ConsoleClient(folder))
+    reply = observe(ConsoleClient(folder, server_id=server_id))
     if sys.platform == "darwin":
         with suppress(LocalControlError):
             manager = MacService(folder)
@@ -217,16 +252,24 @@ def _add_storage(app: typer.Typer, locate: Locate) -> None:
         context: typer.Context,
         *,
         data_dir: DataDir = None,
+        name: InstanceName = None,
+        server_id: ServerId = None,
         machine: JsonFlag = False,
         username: UserName = None,
         password_stdin: ReadPassword = False,
         _dry_run: DryRun = False,
     ) -> None:
-        context.obj = _Target(locate(data_dir), username, password_stdin, machine)
+        folder = select_folder(context, locate, data_dir, name, server_id)
+        context.obj = _Target(folder, username, password_stdin, machine, server_id)
         if context.invoked_subcommand is None:
             target: _Target = context.obj
             if not target.preview(context, "storage", "Read the storage and policy summary."):
-                target.call("GET", "/api/storage")
+                with target.connect() as client:
+                    reply = client.call("GET", "/api/storage")
+                if machine:
+                    _print(reply, machine=True)
+                else:
+                    print_storage(reply)
 
     @group.command("inspect")
     def inspect(context: typer.Context, *, dry_run: DryRun = False) -> None:
@@ -252,12 +295,15 @@ def _add_downloads(app: typer.Typer, locate: Locate) -> None:
         context: typer.Context,
         *,
         data_dir: DataDir = None,
+        name: InstanceName = None,
+        server_id: ServerId = None,
         machine: JsonFlag = False,
         username: UserName = None,
         password_stdin: ReadPassword = False,
         _dry_run: DryRun = False,
     ) -> None:
-        context.obj = _Target(locate(data_dir), username, password_stdin, machine)
+        folder = select_folder(context, locate, data_dir, name, server_id)
+        context.obj = _Target(folder, username, password_stdin, machine, server_id)
 
     @group.command("list")
     def listing(context: typer.Context, *, dry_run: DryRun = False) -> None:
@@ -583,4 +629,4 @@ def _print(reply: JsonValue, *, machine: bool, error: bool = False) -> None:
     if machine:
         typer.echo(json.dumps(reply, ensure_ascii=False), err=error)
     else:
-        Console(stderr=error).print(Pretty(reply, expand_all=True))
+        print_details(reply, error=error)

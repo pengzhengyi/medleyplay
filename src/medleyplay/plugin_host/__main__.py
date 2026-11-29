@@ -10,4 +10,5 @@ if sys.argv[1:] == ["job"]:
 else:
     from medleyplay.plugin_host.host import main
 
-raise SystemExit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())

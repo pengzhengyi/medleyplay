@@ -151,25 +151,6 @@ source_modules = ["medleyplay.application", "medleyplay.persistence"]
 forbidden_modules = ["fastapi", "starlette", "uvicorn"]
 
 [[tool.importlinter.contracts]]
-name = "host_os stands alone: what differs between systems, and nothing of the core"
-type = "forbidden"
-source_modules = ["medleyplay.host_os"]
-forbidden_modules = [
-    "medleyplay.__main__",
-    "medleyplay.server",
-    "medleyplay.config",
-    "medleyplay.web",
-    "medleyplay.application",
-    "medleyplay.persistence",
-    "medleyplay.domain",
-    "medleyplay.plugin_api",
-    "medleyplay.plugin_host",
-    "medleyplay.programs",
-    "medleyplay.plugins",
-    "medleyplay.local_runtime",
-]
-
-[[tool.importlinter.contracts]]
 name = "The plugin API stands alone: a plugin importing it gets nothing of the core"
 type = "forbidden"
 source_modules = ["medleyplay.plugin_api"]
@@ -270,7 +251,7 @@ source = ["medleyplay"]
 # Plugin hosts run in their own processes; measure them too, including those that
 # end with `os._exit`.
 patch = ["subprocess", "_exit"]
-# Windows' implementations run, and are measured, only on Windows.
+# Windows' implementations run only on Windows, whose job checks them by its tests.
 omit = ["*/medleyplay/host_os/_windows/*"]
 
 [tool.coverage.report]
@@ -279,5 +260,7 @@ exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
     "@overload",
+    # host_os picks Windows' implementation here; coverage is measured on Linux.
+    'if sys.platform == "win32":',
     "\\.\\.\\.$",
 ]

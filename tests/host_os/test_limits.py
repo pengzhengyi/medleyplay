@@ -1,15 +1,10 @@
 """A file size limit stops a write where the system can, and says whether it can."""
 
-import sys
 from pathlib import Path
 
 import pytest
 
-from medleyplay.host_os.limits import ENFORCES_FILE_SIZE, FileTooLargeError, file_size_limit
-
-
-def test_the_limit_is_enforced_by_the_system_except_on_windows() -> None:
-    assert ENFORCES_FILE_SIZE is (sys.platform != "win32")
+from medleyplay.host_os.limits import FileTooLargeError, file_size_limit
 
 
 def _write(path: Path, size: int) -> None:

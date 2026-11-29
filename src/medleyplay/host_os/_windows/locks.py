@@ -41,6 +41,15 @@ _lock_file_ex.argtypes = (
     ctypes.POINTER(_Overlapped),
 )
 _lock_file_ex.restype = wintypes.BOOL
+_unlock_file_ex = _kernel32.UnlockFileEx
+_unlock_file_ex.argtypes = (
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.POINTER(_Overlapped),
+)
+_unlock_file_ex.restype = wintypes.BOOL
 
 
 def lock(descriptor: int, *, shared: bool = False, wait: bool = False) -> None:
@@ -54,3 +63,11 @@ def lock(descriptor: int, *, shared: bool = False, wait: bool = False) -> None:
     if code == _LOCK_VIOLATION:
         raise LockBusyError
     raise ctypes.WinError(code)
+
+
+def unlock(descriptor: int) -> None:
+    """Release the lock this descriptor holds, before it closes, as Windows advises."""
+    overlapped = _Overlapped()
+    handle = msvcrt.get_osfhandle(descriptor)
+    if not _unlock_file_ex(handle, 0, _WHOLE_FILE, _WHOLE_FILE, ctypes.byref(overlapped)):
+        raise ctypes.WinError(ctypes.get_last_error())

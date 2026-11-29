@@ -4,6 +4,7 @@ import fcntl
 import os
 import pwd
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Final
 
@@ -22,6 +23,15 @@ def canonical_folder(folder: Path) -> Path:
     """Resolve the existing path's spelling and keep any part not yet created."""
     resolved = folder.resolve()
     return _mac_path(resolved) if sys.platform == "darwin" else resolved
+
+
+def spelling_key(folder: Path) -> str:
+    """Return one name for every spelling of the folder the file system treats as the same.
+
+    A Mac's file system ignores case and Unicode normalization; Linux's ignores neither.
+    """
+    name = str(canonical_folder(folder))
+    return unicodedata.normalize("NFD", name).casefold() if sys.platform == "darwin" else name
 
 
 def _mac_path(resolved: Path) -> Path:

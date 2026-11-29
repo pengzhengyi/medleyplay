@@ -1,13 +1,16 @@
 """Opening, reading and syncing files the same way on every system.
 
-`OPEN_NOFOLLOW` and `OPEN_NONBLOCK` are `0` where the system has no such flag, so
-a caller can always combine them with `os.open`'s other flags.
+`OPEN_NOFOLLOW`, `OPEN_NONBLOCK` and `OPEN_BINARY` are `0` where the system has no
+such flag, so a caller can always combine them with `os.open`'s other flags. Every
+file read as bytes is opened with `OPEN_BINARY`. `OPEN_FOLDER` opens a folder on
+POSIX; Windows can't open a folder this way.
 """
 
 import sys
 
 if sys.platform == "win32":
     from medleyplay.host_os._windows.files import (
+        OPEN_BINARY,
         OPEN_FOLDER,
         OPEN_NOFOLLOW,
         OPEN_NONBLOCK,
@@ -16,6 +19,7 @@ if sys.platform == "win32":
     )
 else:
     from medleyplay.host_os._posix.files import (
+        OPEN_BINARY,
         OPEN_FOLDER,
         OPEN_NOFOLLOW,
         OPEN_NONBLOCK,
@@ -23,4 +27,4 @@ else:
         sync_folder,
     )
 
-__all__ = ["OPEN_FOLDER", "OPEN_NOFOLLOW", "OPEN_NONBLOCK", "read_at", "sync_folder"]
+__all__ = ["OPEN_BINARY", "OPEN_FOLDER", "OPEN_NOFOLLOW", "OPEN_NONBLOCK", "read_at", "sync_folder"]

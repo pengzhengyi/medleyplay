@@ -3,8 +3,6 @@
 import os
 import re
 import stat
-import sys
-import unicodedata
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
@@ -14,8 +12,8 @@ from typing import Final
 
 from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, sync_folder
 from medleyplay.host_os.locations import canonical_folder as canonical_spelling
-from medleyplay.host_os.locations import user_home
-from medleyplay.host_os.locks import LockBusyError, lock
+from medleyplay.host_os.locations import spelling_key, user_home
+from medleyplay.host_os.locks import LockBusyError, lock, unlock
 
 # The short path fits macOS Unix sockets, and every per-user directory is checked.
 _ROOT: Final = Path("/tmp")  # noqa: S108  # nosec B108
@@ -42,11 +40,8 @@ def _key(path: Path) -> str:
 
 
 def _migration_key(data_dir: Path) -> str:
-    name = str(canonical_folder(data_dir))
-    if sys.platform == "darwin":
-        # A destination can be absent when locked and later opened with another spelling.
-        name = unicodedata.normalize("NFD", name).casefold()
-    return _key(Path(name))
+    # A destination can be absent when locked and later opened with another spelling.
+    return _key(Path(spelling_key(data_dir)))
 
 
 def _directory_for(key: str) -> Path:
@@ -92,20 +87,19 @@ def runtime_lock(data_dir: Path, name: str, *, shared: bool = False) -> Iterator
         _directory_for(_migration_key(data_dir)) if name == "data.lock" else runtime_dir(data_dir)
     )
     path = _private_directory(directory, create=True) / name
-    with _file_lock(path, shared=shared, busy_target=data_dir):
+    with _file_lock(path, shared=shared, wait=False, busy_target=data_dir):
         yield
 
 
 @contextmanager
 def _file_lock(
-    path: Path, *, shared: bool = False, busy_target: Path | None = None
+    path: Path, *, shared: bool = False, wait: bool, busy_target: Path | None = None
 ) -> Iterator[None]:
-    # Without a busy target, the lock waits for its holder instead of refusing.
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR | OPEN_NOFOLLOW | OPEN_NONBLOCK, 0o600)
     try:
         _check_private_file(descriptor, path)
         try:
-            lock(descriptor, shared=shared, wait=busy_target is None)
+            lock(descriptor, shared=shared, wait=wait)
         except LockBusyError as error:
             message = (
                 f"Another operation is using {busy_target}. Stop it first or wait for it to finish."
@@ -134,7 +128,7 @@ def allocate_server_id() -> int:
     state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = _private_directory(state, create=True)
     path = directory / "next-server-id"
-    with _file_lock(directory / "server-id.lock"):
+    with _file_lock(directory / "server-id.lock", wait=True):
         identifier = _next_id(path)
         with NamedTemporaryFile(dir=directory, prefix=".next-id-", delete=False) as stream:
             temporary = Path(stream.name)
@@ -185,6 +179,7 @@ def console_running(data_dir: Path) -> bool:
             lock(descriptor, shared=True)
         except LockBusyError:
             return True
+        unlock(descriptor)
         return False
     finally:
         os.close(descriptor)

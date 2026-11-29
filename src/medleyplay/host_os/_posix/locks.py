@@ -15,3 +15,8 @@ def lock(descriptor: int, *, shared: bool = False, wait: bool = False) -> None:
         fcntl.flock(descriptor, mode)
     except BlockingIOError as error:
         raise LockBusyError from error
+
+
+def unlock(descriptor: int) -> None:
+    """Release the lock this descriptor holds, before it closes."""
+    fcntl.flock(descriptor, fcntl.LOCK_UN)

@@ -55,7 +55,7 @@ from medleyplay.domain.playback import (
     source_version,
 )
 from medleyplay.domain.segments import SEGMENT_SOURCE, parse_segment_locator
-from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
+from medleyplay.host_os.files import OPEN_BINARY, OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.persistence.schema import DownloadRow, LibraryRow, SegmentRow, SourceRow, TrackRow
 from medleyplay.plugin_api import (
     LIBRARY_BACKEND,
@@ -67,7 +67,7 @@ from medleyplay.plugin_api import (
 from medleyplay.programs.cache_source import CachedSource, CacheSource
 
 CACHE_KIND: Final = "cache_source"
-_OPEN_FLAGS: Final = os.O_RDONLY | OPEN_NOFOLLOW | OPEN_NONBLOCK
+_OPEN_FLAGS: Final = os.O_RDONLY | OPEN_BINARY | OPEN_NOFOLLOW | OPEN_NONBLOCK
 
 type CacheKind = JobKind[CacheSource, CachedSource]
 

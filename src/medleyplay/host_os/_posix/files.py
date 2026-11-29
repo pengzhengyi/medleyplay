@@ -9,6 +9,7 @@ assert sys.platform != "win32"  # noqa: S101  # nosec B101 -- mypy checks this m
 
 OPEN_NOFOLLOW: Final = os.O_NOFOLLOW
 OPEN_NONBLOCK: Final = os.O_NONBLOCK
+OPEN_BINARY: Final = 0
 OPEN_FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 

@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, read_at, sync_folder
+from medleyplay.host_os.files import OPEN_BINARY, OPEN_NOFOLLOW, OPEN_NONBLOCK, read_at, sync_folder
 
 
 def _opened(path: Path) -> int:
-    return os.open(path, os.O_RDONLY | OPEN_NOFOLLOW | OPEN_NONBLOCK)
+    return os.open(path, os.O_RDONLY | OPEN_BINARY | OPEN_NOFOLLOW | OPEN_NONBLOCK)
 
 
 def test_a_regular_file_opens_with_the_portable_flags(tmp_path: Path) -> None:
@@ -36,6 +36,17 @@ def test_reading_at_an_offset_gives_the_bytes_there(tmp_path: Path) -> None:
         os.close(descriptor)
 
     assert read == (b"456", b"012", b"89")
+
+
+def test_bytes_read_are_the_bytes_written_even_where_text_would_differ(tmp_path: Path) -> None:
+    song = tmp_path / "song.mp3"
+    song.write_bytes(b"ID3\r\n\x1a\x00\xff")
+    descriptor = _opened(song)
+
+    try:
+        assert read_at(descriptor, 16, 0) == b"ID3\r\n\x1a\x00\xff"
+    finally:
+        os.close(descriptor)
 
 
 def test_reading_past_the_end_gives_nothing(tmp_path: Path) -> None:
@@ -75,7 +86,7 @@ def test_a_link_is_refused_on_posix(tmp_path: Path) -> None:
     assert refused.value.errno == errno.ELOOP
 
 
-def test_syncing_a_folder_keeps_its_entries(tmp_path: Path) -> None:
+def test_syncing_a_folder_succeeds_and_keeps_its_entries(tmp_path: Path) -> None:
     (tmp_path / "next-server-id").write_text("2\n")
 
     sync_folder(tmp_path)

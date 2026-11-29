@@ -10,11 +10,11 @@ from pathlib import Path
 from medleyplay.host_os.lock_errors import LockBusyError
 
 if sys.platform == "win32":
-    from medleyplay.host_os._windows.locks import lock
+    from medleyplay.host_os._windows.locks import lock, unlock
 else:
-    from medleyplay.host_os._posix.locks import lock
+    from medleyplay.host_os._posix.locks import lock, unlock
 
-__all__ = ["LockBusyError", "is_locked", "lock"]
+__all__ = ["LockBusyError", "is_locked", "lock", "unlock"]
 
 
 def is_locked(path: Path) -> bool:
@@ -27,6 +27,8 @@ def is_locked(path: Path) -> bool:
         lock(descriptor)
     except LockBusyError:
         return True
+    else:
+        unlock(descriptor)
     finally:
         os.close(descriptor)
     return False

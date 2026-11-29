@@ -14,3 +14,8 @@ def user_home() -> Path:
 def canonical_folder(folder: Path) -> Path:
     """Resolve the path, which on Windows also gives each existing part its stored case."""
     return folder.resolve()
+
+
+def spelling_key(folder: Path) -> str:
+    """Return one name for every spelling of the folder; NTFS ignores case."""
+    return str(canonical_folder(folder)).casefold()

@@ -10,6 +10,9 @@ assert sys.platform == "win32"  # noqa: S101  # nosec B101 -- mypy checks this m
 # Windows has no flag to refuse a link, and every open is already non-blocking.
 OPEN_NOFOLLOW: Final = 0
 OPEN_NONBLOCK: Final = 0
+# Without it, the C runtime reads in text mode: it turns CR LF into LF and stops at 0x1A.
+OPEN_BINARY: Final = os.O_BINARY
+# Windows can't open a folder as a file; opening one with this fails with EACCES.
 OPEN_FOLDER: Final = os.O_RDONLY
 
 

@@ -56,23 +56,24 @@ console command says the console is unavailable on this system.
 
 Every platform difference lives in `medleyplay.host_os`, beside
 `local_runtime`, outside the layers. The server, the plugin host and the Job
-programs may import it; it imports nothing else of medleyplay, and an
-import-linter contract says so. It uses the standard library, and `ctypes` for
+programs may import it; it imports nothing else of medleyplay, and a test of the
+import graph says so. It uses the standard library, and `ctypes` for
 the Windows calls the standard library lacks. Each module picks a `_posix` or a
 `_windows` implementation once, at import.
 
 | Module | Gives | POSIX | Windows |
 | --- | --- | --- | --- |
-| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_FOLDER`; `open_read(path)`, `open_new_private(path)`; `read_at(fd, size, offset)`; `sync_file(path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)` | the real flags; `os.open` with them; `os.pread`; `fsync`; `os.replace`, `os.unlink` | flags that don't exist are `0`; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers`; nothing for a folder; a bounded retry on a sharing violation |
-| `locks` | `try_lock(fd, shared=False)` raising `LockBusyError`; `is_locked(path)` | `fcntl.flock` | `LockFileEx`, fail-immediately, shared or exclusive |
+| `files` | `OPEN_NOFOLLOW`, `OPEN_NONBLOCK`, `OPEN_BINARY`, `OPEN_FOLDER`; `open_read(path)`, `open_new_private(path)`; `read_at(fd, size, offset)`; `sync_file(path)`; `sync_folder(path)`; `replace(source, target)` and `remove(path)` | the real flags; `os.open` with them; `os.pread`; `fsync`; `os.replace`, `os.unlink` | flags that don't exist are `0`, `OPEN_BINARY` is `O_BINARY`, and a folder can't be opened; `CreateFileW` sharing read, write and delete, as a CRT descriptor in binary mode; seek and read; a write handle's `FlushFileBuffers`; nothing for a folder; a bounded retry on a sharing violation |
+| `locks` | `lock(fd, shared=False, wait=False)` raising `LockBusyError`; `unlock(fd)`; `is_locked(path)` | `fcntl.flock` | `LockFileEx` and `UnlockFileEx`, shared or exclusive |
 | `processes` | `ChildTree`: start a child with no console of its own, kill it and every process it started, wait for it | a new session; `os.killpg` | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject` |
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
 | `limits` | `file_size_limit(max_bytes)` raising `FileTooLargeError`; `ENFORCES_FILE_SIZE` | `RLIMIT_FSIZE`, with `SIGXFSZ` ignored | no limit; the caller checks the size |
-| `locations` | `user_home()`, `canonical_folder(path)`, `default_data_dir()`, `runtime_root()` | the account's home from `pwd`; the stored spelling on a Mac; today's rules | the profile; `resolve`; `%LOCALAPPDATA%\medleyplay` and `…\run` |
+| `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `default_data_dir()`, `runtime_root()` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; today's rules | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay` and `…\run` |
 | `privacy` | `make_private_folder(path)`, `check_private_folder(path)`, `check_private_file(fd, path)` | mode `0700`/`0600`, owner and mode checks | a protected owner-only access list set with `icacls`; checks read it back |
 
-Ruff's banned-API rule forbids `fcntl`, `resource`, `os.pread`, `os.killpg`
-and the `os.O_NOFOLLOW` family outside `host_os`, so a caller can't bypass it.
+Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread` and the
+`os.O_NOFOLLOW` family outside `host_os`, so a caller can't bypass it. Each later
+step bans what it moves, such as `os.killpg`.
 
 ## Decisions
 

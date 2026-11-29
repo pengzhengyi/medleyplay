@@ -649,8 +649,8 @@ before changing the mounted list.
 > [!NOTE]
 > **Partially proved interaction prototype; not enabled in the application.**
 > Prove bounded row rendering with the existing virtualizer and drag controls.
-> Rapid keyboard dragging is blocked. Default rollout also requires the
-> manual screen-reader checks below.
+> Logical keyboard movement counts rapid inputs. Default rollout still
+> requires the remaining interaction and manual screen-reader checks below.
 
 #### Scope and activation
 
@@ -709,9 +709,9 @@ the first control to an unmounted previous row. Do not intercept while dragging.
 Post-move focus uses the same pin-before-focus path. Position and set-size
 attributes belong on list items, not the list.
 
-Use dnd-kit's existing vertical strategy and pointer, touch, and keyboard
-sensors. Only the windowed prototype requests immediate keyboard scrolling;
-the other callers keep their existing options. Keep the complete shown entry
+Use dnd-kit's existing vertical strategy and pointer and touch sensors.
+The prototype owns keyboard movement by logical entry position, as described
+below; other callers keep dnd-kit's keyboard sensor. Keep the complete shown entry
 order in `SortableContext`. Retain
 the active row and portal a noninteractive `DragOverlay` to the document body
 or the supplied modal container. Dedicated overlay styling must not create
@@ -726,14 +726,11 @@ are not drop targets. This prevents a distant first, last, focused, or menu row
 from becoming the closest target across an unmounted gap. The active row
 remains a target.
 
-Keyboard dragging must move to the adjacent shown entry, including across
-virtual boundaries and album headings. Retained neighbors allow the existing
-keyboard coordinate getter to find the next target. If the dependency cannot
-provide this behavior reliably, report the failing case before introducing
-a custom keyboard sensor. The immediate-scroll option avoids smooth-scroll
-lag but does not guarantee that rapid key presses each advance one entry.
+Keyboard movement advances through shown entries, including across virtual
+boundaries and album headings, independently of measured drop targets.
+Retained neighbors keep the logical destination available for presentation.
 
-Snapshot the active key, title, and queue revision at pickup. Queue mutation
+For a pointer or touch drag, snapshot the active key, title, and queue revision at pickup. Queue mutation
 invalidates the gesture: hide the overlay, disable sorting transforms, stop
 over-target announcements, cancel the drop, and guard the move command.
 Cancellation names the original title. Do not remount `DndContext` or send
@@ -788,27 +785,23 @@ mutation during a drag, and mouse/touch scrolling beyond the initial window.
 It also checks preserving an entry's viewport offset through Next, switching
 rendering modes, and larger text. These cases pass in the current prototype.
 
-One blocking test deliberately remains failing: forty consecutive Down presses
-under reduced motion move the entry thirty-two places in the initial
-immediate-scroll experiment and thirty-nine in the corrected checkpoint.
-Thirty-five paced presses reach thirty-five places. The existing keyboard
-sensor waits for asynchronous scrolling and collision updates; it does not
-reliably account for every rapid input.
-The test is not weakened or skipped, and this result blocks default rollout.
+The forty-key reproduction under reduced motion reaches the fortieth
+destination and commits once. Reverse inputs, boundary clamping, repeated
+pickup keys, immediate drop or cancellation, folded song positions, and
+focus return have dedicated checks. A batched-input test sends all directions
+and the drop before React renders again, verifying that rendering cannot
+lose the destination.
 
-The next keyboard design must decide how pending movement is represented and
-how dropping or cancelling resolves it. A custom sensor is not implemented.
 Modal positioning, simultaneous panels, browser-level anchoring across album
 folding and duplicate-Track rows, and manual screen-reader behavior remain
-additional verification work. Immediate sensor-listener detachment during
-a queue mutation is also unproved; release or Escape still ends the gesture.
-The checkpoint passes twelve of thirteen browser cases and retains the failing
-rapid-keyboard case unchanged.
+additional verification work. Immediate pointer/touch sensor-listener
+detachment during a queue mutation is also unproved; release or Escape still
+ends those gestures.
 
 #### Logical keyboard movement
 
 > [!NOTE]
-> **Proposed for the prototype.** Track keyboard movement by entry identity
+> **Implemented in the prototype.** Track keyboard movement by entry identity
 > rather than treating the next measured DOM rectangle as the destination.
 > Pointer and touch dragging keep the existing dnd-kit path.
 
@@ -830,7 +823,8 @@ No queue mutation happens until drop. Space or Enter ends the session and
 invokes the existing key-based move command once; dropping at the starting
 position is a no-op. Escape cancels, suppresses propagation to an enclosing
 dialog, and returns focus to the source handle. Tab or Shift+Tab cancels and
-allows normal focus navigation without pulling focus back. Repeated
+allows normal focus navigation, including mounting an unrendered neighbor,
+without pulling focus back. Repeated
 Space or Enter events cannot accidentally finish the gesture.
 
 Only the active source, logical target, and their neighbors are additionally
@@ -843,10 +837,12 @@ After drop or Escape, pin and focus the source handle when it still exists
 and focus has not moved intentionally elsewhere. Its pressed state is applied
 after dnd-kit's attributes. A logical drop uses the raw move command rather
 than the menu-move helper, avoiding duplicate announcements and menu focus.
-The window skips anchor restoration for its own drop, so restoring the old
-scroll position cannot fight bringing the moved handle into view.
+The window skips anchor restoration only when the committed shown-entry
+order matches its own drop, so restoring the old scroll position cannot fight
+bringing the moved handle into view. The one-shot focus request is released
+after it is handed to the window; it does not retain the source forever.
 
-An entry-order change, a fold change, lost focus outside the queue, or pointer
+An entry-order change, a fold change, focus leaving the source handle, or pointer
 interaction inside the queue cancels the keyboard session. Starting a pointer
 drag also cancels it; Show all is disabled during either kind of drag.
 Drop checks the latest committed queue revision again, independently of the
@@ -861,7 +857,7 @@ application queues and other sensor callers keep their existing behavior.
 The adapter does not enable the prototype in any application caller.
 
 Pure tests specify rapid, reverse, clamped, canceled, and repeated completion
-inputs. Browser tests keep the failing forty-key reproduction unchanged and
+inputs. Browser tests keep the forty-key reproduction unchanged and
 add reversal, boundary, immediate drop/cancel, folded positions, focus, and
 queue-mutation cases. Pointer/touch and Tab-navigation proof must stay green.
 Neon reviews this design before implementation and the evidence afterward.

@@ -833,6 +833,11 @@ def test_the_server_runs_and_stops_once_its_input_closes(tmp_path: Path) -> None
         shutil.rmtree(runtime, ignore_errors=True)
 
 
+# On Windows a virtual environment's python.exe is a launcher that runs the real
+# interpreter as its child, so the server's own process ID differs from the one started.
+_BEHIND_A_LAUNCHER: Final = sys.platform == "win32" and sys.prefix != sys.base_prefix
+
+
 class _ScratchRuntime:
     """Runtime folders for real servers a test starts, apart from the account's own."""
 
@@ -933,7 +938,7 @@ def test_a_server_started_by_an_app_says_once_it_is_ready(
     assert ready == {
         "ready": True,
         "port": port,
-        "pid": server.pid,
+        "pid": ready["pid"] if _BEHIND_A_LAUNCHER else server.pid,
         "data_dir": str(data),
         "version": version("medleyplay"),
     }

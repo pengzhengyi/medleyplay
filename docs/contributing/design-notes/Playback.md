@@ -647,9 +647,10 @@ before changing the mounted list.
 ### Windowed queue prototype
 
 > [!NOTE]
-> **Proposed interaction prototype; not enabled in the application.**
+> **Partially proved interaction prototype; not enabled in the application.**
 > Prove bounded row rendering with the existing virtualizer and drag controls.
-> Default rollout requires the manual screen-reader checks below.
+> Rapid keyboard dragging is blocked. Default rollout also requires the
+> manual screen-reader checks below.
 
 #### Scope and activation
 
@@ -709,7 +710,9 @@ Post-move focus uses the same pin-before-focus path. Position and set-size
 attributes belong on list items, not the list.
 
 Use dnd-kit's existing vertical strategy and pointer, touch, and keyboard
-sensors. Keep the complete shown entry order in `SortableContext`. Retain
+sensors. Only the windowed prototype requests immediate keyboard scrolling;
+the other callers keep their existing options. Keep the complete shown entry
+order in `SortableContext`. Retain
 the active row and portal a noninteractive `DragOverlay` to the document body
 or the supplied modal container. Dedicated overlay styling must not create
 another scroll panel or sortable item. Keep the overlay component mounted,
@@ -727,8 +730,8 @@ Keyboard dragging must move to the adjacent shown entry, including across
 virtual boundaries and album headings. Retained neighbors allow the existing
 keyboard coordinate getter to find the next target. If the dependency cannot
 provide this behavior reliably, report the failing case before introducing
-a custom keyboard sensor. Rapid keys and reduced motion must be checked
-against the dependency's default smooth keyboard scrolling.
+a custom keyboard sensor. The immediate-scroll option avoids smooth-scroll
+lag but does not guarantee that rapid key presses each advance one entry.
 
 Snapshot the active key, title, and queue revision at pickup. Queue mutation
 invalidates the gesture: hide the overlay, disable sorting transforms, stop
@@ -739,9 +742,9 @@ or actual cancellation. An invalid gesture remains inert until that happens.
 
 #### Prototype gates
 
-- [ ] A large queue mounts a bounded number of rows, and Show all restores
+- [x] A large queue mounts a bounded number of rows, and Show all restores
   every unfolded row without changing playback or queue order.
-- [ ] Native Tab and Shift+Tab reach each control across virtual boundaries
+- [x] Native Tab and Shift+Tab reach each control across virtual boundaries
   and leave the list at its true ends.
 - [ ] Mouse, touch, and keyboard dragging cross the initial mounted range;
   Escape cancels, focus returns, and move announcements name the true position.
@@ -749,9 +752,9 @@ or actual cancellation. An invalid gesture remains inert until that happens.
   Tracks, folded groups, and removed rows keep their semantics.
 - [ ] Scrolling and row measurements remain stable at desktop and phone
   widths, in both themes, with larger text and reduced motion.
-- [ ] Clicking a visible entry invokes the exact key immediately; queue
+- [x] Clicking a visible entry invokes the exact key immediately; queue
   rendering remains bounded after Next and a far selection.
-- [ ] Neon reviews the interaction evidence and identifies any remaining
+- [x] Neon reviews the interaction evidence and identifies any remaining
   default-rollout blockers.
 - [ ] A human completes VoiceOver with Safari and NVDA with Chrome or Edge
   checks before this mode becomes the application default.
@@ -765,6 +768,42 @@ household server or an outside provider.
 This prototype establishes interaction feasibility, not a latency percentage
 or accessibility conformance claim. A production retention run and rollout
 decision follow only after its interaction gates are met.
+
+#### Reproducing the interaction proof
+
+From `web/`, run:
+
+```bash
+npx --no-install playwright test --config playwright.queue-windowing.config.ts
+```
+
+This builds `queue-windowing.html` into an isolated output directory and serves
+it on loopback port 4498. It runs the real row components and queue reducer
+against synthetic data, with headless, muted Chromium. The default application
+entry does not include the harness. No audio server is started.
+
+The proof covers bounded rendering with 500 and 7,000 songs, Show all, forward
+and backward Tab, native list exit, open-menu pinning, move-to-end focus,
+mutation during a drag, and mouse/touch scrolling beyond the initial window.
+It also checks preserving an entry's viewport offset through Next, switching
+rendering modes, and larger text. These cases pass in the current prototype.
+
+One blocking test deliberately remains failing: forty consecutive Down presses
+under reduced motion move the entry thirty-two places in the initial
+immediate-scroll experiment and thirty-nine in the corrected checkpoint.
+Thirty-five paced presses reach thirty-five places. The existing keyboard
+sensor waits for asynchronous scrolling and collision updates; it does not
+reliably account for every rapid input.
+The test is not weakened or skipped, and this result blocks default rollout.
+
+The next keyboard design must decide how pending movement is represented and
+how dropping or cancelling resolves it. A custom sensor is not implemented.
+Modal positioning, simultaneous panels, browser-level anchoring across album
+folding and duplicate-Track rows, and manual screen-reader behavior remain
+additional verification work. Immediate sensor-listener detachment during
+a queue mutation is also unproved; release or Escape still ends the gesture.
+The checkpoint passes twelve of thirteen browser cases and retains the failing
+rapid-keyboard case unchanged.
 
 ### Playing-badge rendering
 

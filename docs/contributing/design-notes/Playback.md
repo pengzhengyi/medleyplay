@@ -805,6 +805,67 @@ a queue mutation is also unproved; release or Escape still ends the gesture.
 The checkpoint passes twelve of thirteen browser cases and retains the failing
 rapid-keyboard case unchanged.
 
+#### Logical keyboard movement
+
+> [!NOTE]
+> **Proposed for the prototype.** Track keyboard movement by entry identity
+> rather than treating the next measured DOM rectangle as the destination.
+> Pointer and touch dragging keep the existing dnd-kit path.
+
+A windowed queue handle starts a local keyboard move with Space or Enter.
+Windowed queues register only pointer and touch sensors with dnd-kit, so
+there is one owner of keyboard movement. Other controls, such as song titles
+and menus, never start a keyboard move. Handled keys suppress native button
+clicks and scrolling.
+Up and Down move one place through the complete shown-entry sequence, skipping
+group headings and folded songs. Each received key updates a synchronous
+session before any rendering work, including repeated keydown events.
+The position is clamped at both ends; opposite inputs reverse immediately.
+
+The session owns a source entry key, a target entry key, and the queue revision
+at pickup. React state mirrors its latest target for presentation but is not
+the source of truth for the next input. Forty Down presses followed by Space
+therefore commit the fortieth destination even when scrolling has not settled.
+No queue mutation happens until drop. Space or Enter ends the session and
+invokes the existing key-based move command once; dropping at the starting
+position is a no-op. Escape cancels, suppresses propagation to an enclosing
+dialog, and returns focus to the source handle. Tab or Shift+Tab cancels and
+allows normal focus navigation without pulling focus back. Repeated
+Space or Enter events cannot accidentally finish the gesture.
+
+Only the active source, logical target, and their neighbors are additionally
+retained. The target scrolls into view within the queue pane after layout;
+several inputs may share one visual update without losing their movement.
+A destination outline shows the current target. The focused source handle
+reports its pressed state, and a local live region announces the source and
+its destination using the full queue's song positions, including folded songs.
+After drop or Escape, pin and focus the source handle when it still exists
+and focus has not moved intentionally elsewhere. Its pressed state is applied
+after dnd-kit's attributes. A logical drop uses the raw move command rather
+than the menu-move helper, avoiding duplicate announcements and menu focus.
+The window skips anchor restoration for its own drop, so restoring the old
+scroll position cannot fight bringing the moved handle into view.
+
+An entry-order change, a fold change, lost focus outside the queue, or pointer
+interaction inside the queue cancels the keyboard session. Starting a pointer
+drag also cancels it; Show all is disabled during either kind of drag.
+Drop checks the latest committed queue revision again, independently of the
+last painted target. The session closes before dispatching a move, so
+re-entrant input cannot send a second command. Cancellation uses the source
+title captured at pickup, even when that entry has been removed.
+Unmounting the window discards it. This adapter installs no sensor-owned
+document listeners and does not send synthetic keys or remount `DndContext`.
+
+The full-list mode within this prototype uses the same keyboard path. Normal
+application queues and other sensor callers keep their existing behavior.
+The adapter does not enable the prototype in any application caller.
+
+Pure tests specify rapid, reverse, clamped, canceled, and repeated completion
+inputs. Browser tests keep the failing forty-key reproduction unchanged and
+add reversal, boundary, immediate drop/cancel, folded positions, focus, and
+queue-mutation cases. Pointer/touch and Tab-navigation proof must stay green.
+Neon reviews this design before implementation and the evidence afterward.
+
 ### Playing-badge rendering
 
 > [!NOTE]

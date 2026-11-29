@@ -412,6 +412,238 @@ and the full views are in [Web client](Web%20client.md).
   restored position is applied, paused, once the Track's metadata loads; when the
   browser can't save, or has cleared it, the page starts with an empty queue.
 
+### Queue rendering
+
+> [!NOTE]
+> **Implemented.** Reuse unchanged Up next row content to let queue changes
+> reach the player sooner. The complete queue and every unfolded row remain present.
+
+#### Goal and scope
+
+Queue updates keep sortable positions current while reusing the content of
+entries that remain queued. Switching songs does not require repeating their
+translation, menu, and visual work. Generating the shuffle order is small
+compared with mounting and updating a large list of sortable rows.
+
+The renderer does not change queue generation,
+shuffle, repeat, persistence, device handoff, playback loading, or dependencies.
+It does not postpone the queue update or show stale interactive rows. Browser
+Find, screen-reader navigation, folding, and dragging keep the complete list.
+
+#### Components and updates
+
+| Component | Responsibility |
+| --- | --- |
+| `QueueContents` | Own shared translations, stable commands, sortable identities, and current entry positions. |
+| `QueueItem` | Keep the sortable hook, row click, drag handle, and transform current. |
+| `QueueItemBody` | Reuse the cover, kind mark, title, artist, and menu while their inputs are unchanged. |
+| `QueueItemMenu` | Own local open state and keep the Radix root and trigger. |
+| `QueueItemMenuContent` | Read current positions from a private context only while the menu is open. |
+| `AlbumRow` | Keep its grouping and controls, using the shared translator. |
+| `useReorderSensors` | Keep configuration and descriptors stable without sharing active sensor instances between lists. |
+
+`QueueItemBody` uses the default `React.memo` comparison. The sortable hook
+stays outside that body: changes to `SortableContext` still update its consumers
+even when their component is wrapped in `React.memo`. No additional DOM wrapper
+changes the row's grid or accessible structure.
+
+`QueueContents` reads the translator once. Static labels are computed once per
+translator; labels containing a Track title are computed again only when that
+title or translator changes. `KindMarkWithWords` uses the shared translator
+and receives the availability of lyrics through its existing context. A language
+or metadata change still updates the row immediately.
+
+The player's `playAt` function changes when the current entry changes. To keep
+that change from invalidating every row, `QueueContents` keeps its latest
+commands and positions in a ref updated by `useLayoutEffect`. Stable handlers
+read that ref only when invoked. They forward the entry key to the current
+player and record moves from the current position map. They neither capture an
+old player nor change the player's own loading logic. No ref is updated during
+render, and no effect-only callback is used as an event handler.
+
+Sortable identifiers are reused while the shown entries are unchanged. Opening
+or closing a menu must not create a new sortable item array and repeat the
+per-row array work. Sensor options must also keep their identity:
+`useReorderSensors` supplies read-only configuration objects to each list's
+hooks. Stable item identifiers alone do not prevent drag-context updates when
+the sensor descriptors and their activation handlers change. The pointer,
+touch, and keyboard settings stay the same; active sensor instances remain
+owned by their list.
+
+```mermaid
+flowchart LR
+  Q["Complete upcoming entries"] --> S["Sortable row and handle"]
+  S --> B["Reused row content"]
+  C["Latest committed commands"] --> E["Entry-key event handlers"]
+  E --> B
+  Q --> M["Current entry positions"]
+  M --> O["Open menu content"]
+  B --> O
+  L["Language and Track metadata"] --> B
+```
+
+#### Menu state and boundaries
+
+Each menu owns its open state. Opening it does not trigger a render of
+`QueueContents` or read the other queued Tracks again. `QueuePlacesContext` provides the complete
+position map, including folded songs; only the open `QueueItemMenuContent`
+consumes it. The content derives its current position and final destination
+from that map. Closed menus do not subscribe to `QueuePlacesContext`.
+
+The Radix root and trigger stay mounted when the menu closes. Only the portal
+and its items depend on the local open state, preserving keyboard activation,
+Escape, focus return, and dismissal when another menu opens. Removing or
+folding away the row unmounts its menu, so bringing it back does not reopen it.
+Duplicate Tracks remain distinct: rows use entry keys, and commands receive
+those keys rather than Track identifiers. Existing move announcements and
+focus restoration remain owned by `QueueContents`.
+
+#### Acceptance and retention
+
+- [x] Unchanged row content is not recomputed when Next or an Up next click
+  changes its position; a newly queued row and changed metadata still render.
+- [x] Title and row-body clicks play the exact entry, including duplicate Tracks.
+- [x] A selected local or remote player's latest commands receive every action.
+- [x] Open-menu move destinations stay correct through queue changes; closed
+  menus do not build their items.
+- [x] Keyboard opening, Escape, focus return, move announcements, and pointer,
+  touch, and keyboard dragging keep their behavior.
+- [x] Language and lyrics updates remain live; split-file folding, removing a
+  group, missing metadata, and empty queues keep their behavior.
+- [x] Paired production measurements meet the retention gates below without
+  missing rows, page errors, or IndexedDB errors.
+
+Focused component tests cover these behaviors and instrument expensive child
+renders to check reuse without timing assertions. Browser checks exercise
+native clicks, menus, focus, and dragging at desktop and phone widths, in both
+themes. Existing queue and player tests remain the behavioral contract.
+
+Performance comparisons use separate baseline and candidate production builds
+on the same quiet hosted runner, with alternating orders and an unrecorded
+warmup pair. Measure five pairs per action with 1,906 Tracks and three with
+7,000. Cover nearby and far Up next clicks, Next with and without a ready
+prefetch, Play next, Shuffle all, the Shuffle toggle, and opening a queue menu.
+Preserve exact queue, media, scroll-settling, and prefetch assertions. Profiles run separately from
+timings; their nearest-frame and self-only totals are not added together.
+
+For nearby clicks, both Next cases, and Play next, require a median paired
+reduction of at least 40% in click-to-frame opportunity at 1,906 Tracks, and
+at least 35% in click-to-playing where the action starts audio. At 7,000 Tracks,
+require at least 40% in click-to-frame opportunity, except Play next's 30%.
+At this scale, nearby clicks and both Next cases must also reduce
+click-to-playing by at least 35%. Every primary-action pair must improve.
+Profiles must confirm reduced translation, menu, and React work.
+
+For far Up next selections, both Shuffle actions, and opening a queue menu,
+a median paired regression must stay within 5% or 15 ms, whichever is larger, in frame opportunity or
+click-to-playing. Timing runs report raw `heap_delta_mb` and post-action
+`after_heap_mb`. The post-action footprint must not regress by more than
+5% or 2 MiB, whichever is larger. Raw deltas are diagnostic: a smaller initial
+footprint can free fewer bytes while still finishing smaller, and a zero or
+negative delta cannot be a percentage baseline.
+
+Separate memory cohorts collect garbage before the action and after functional
+completion. Their post-action `retained_after_mb` must meet the same 5% or 2 MiB
+limit. For actions that do not shrink the queue, such as opening a menu,
+additional `retained_delta_mb` relative to baseline must stay within 5% of the
+baseline's retained post-action footprint or 2 MiB, whichever is larger.
+Forced garbage collection stays out of timing runs; memory-cohort timings are
+not performance evidence.
+
+A crossed bar requires a reviewed follow-up, not removing inconvenient samples.
+CPU steal must remain at or below 1%, and load must stay within the recorded runner limits.
+
+#### Measured behavior
+
+The full comparison uses flat-song queues in headless Chromium at 1280 by 844
+pixels on a four-CPU Linux runner. Each table cell gives the baseline and
+candidate medians, separated by `/`. These are not median paired reductions.
+Frame time is the first frame opportunity after the click, not an exact paint
+time. Audio time ends at the browser's `playing` event, not a hardware audio
+measurement. Memory is the browser's JavaScript heap in MiB (2^20 bytes),
+matching the captured `_mb` fields.
+Raw heap delta and final heap are measured without forcing garbage collection.
+
+##### 1,906 Tracks, five pairs per action
+
+| Action | Frame (ms) | Audio (ms) | Raw heap delta (MiB) | Final heap (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Shuffle all | 899.3 / 768.3 | 1,054.1 / 887.6 | 84.7 / 73.0 | 104.2 / 92.7 |
+| Next, ready prefetch | 750.4 / 234.6 | 809.3 / 312.8 | 87.9 / 15.8 | 190.2 / 113.1 |
+| Next, no ready prefetch | 708.3 / 208.1 | 846.2 / 304.5 | 88.9 / 19.3 | 195.3 / 115.1 |
+| Play next | 749.2 / 212.1 | n/a | 82.2 / 19.8 | 188.7 / 110.2 |
+| Shuffle toggle | 695.5 / 395.3 | n/a | 44.8 / 1.8 | 144.6 / 101.4 |
+| First upcoming song | 764.3 / 241.9 | 820.7 / 330.5 | 86.0 / 15.4 | 191.0 / 117.7 |
+| Song at 75% of the queue | 363.8 / 216.5 | 469.3 / 328.0 | 21.5 / 20.2 | 125.9 / 112.2 |
+| Open actions menu | 66.2 / 82.6 | n/a | 7.2 / 7.3 | 112.9 / 94.2 |
+
+##### 7,000 Tracks, three pairs per action
+
+| Action | Frame (ms) | Audio (ms) | Raw heap delta (MiB) | Final heap (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Shuffle all | 4,093.9 / 3,349.8 | 4,439.6 / 3,712.2 | 373.8 / 295.4 | 396.3 / 322.8 |
+| Next, ready prefetch | 2,742.2 / 1,144.8 | 2,854.6 / 1,260.1 | 333.8 / 151.3 | 740.2 / 469.2 |
+| Next, no ready prefetch | 3,119.8 / 1,199.7 | 3,311.3 / 1,515.7 | 338.7 / 156.3 | 747.8 / 472.3 |
+| Play next | 3,262.4 / 1,170.0 | n/a | 341.3 / 152.1 | 744.9 / 479.4 |
+| Shuffle toggle | 3,449.7 / 2,214.1 | n/a | 218.4 / 132.2 | 626.2 / 446.0 |
+| First upcoming song | 2,890.1 / 1,251.9 | 3,021.0 / 1,387.5 | 335.5 / 149.1 | 738.1 / 462.0 |
+| Song at 75% of the queue | 1,849.4 / 1,342.0 | 1,997.1 / 1,441.6 | 89.6 / 40.0 | 486.0 / 354.8 |
+| Open actions menu | 187.7 / 186.5 | n/a | 2.6 / 2.5 | 405.3 / 328.6 |
+
+All primary-action pairs improve. Median paired audio reductions for the first
+upcoming song and both Next cases are 59.9–62.1% at 1,906 Tracks and 54.1–57.6%
+at 7,000. Play next's median paired frame reductions are 71.0% and 61.3%.
+The runner's maximum CPU steal is 0.019%, and recorded load is 0.8–2.78.
+These synthetic local-file results do not predict a provider's network latency.
+
+##### Small-queue menu confirmation
+
+The full comparison's 1,906-Track menu case exceeds the frame regression bar
+by 1.7 ms. A preregistered seven-pair confirmation uses the same source and
+unchanged probe on another four-CPU runner. Its median paired penalty is
+3.4 ms (2.83%), within the bar. Both results are retained; absolute times from
+the two hosts are not compared.
+
+| Cohort | Frame (ms) | Paired penalty (ms) | Raw heap delta (MiB) | Final heap (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Full comparison, five pairs | 66.2 / 82.6 | 16.7 | 7.2 / 7.3 | 112.9 / 94.2 |
+| Confirmation, seven pairs | 120.3 / 126.8 | 3.4 | 7.3 / 7.4 | 113.9 / 94.2 |
+
+The confirmation has zero CPU steal and load of 1.27–1.65. Individual pairs
+range from a 9.4 ms saving to a 71.1 ms penalty; no sample is dropped.
+The result satisfies the median-based non-regression gate, not a claim that
+menus are faster. Frame scheduling is a possible source of variation, not a
+confirmed explanation.
+
+##### Retained memory, five separate pairs per case
+
+These cohorts force garbage collection before the action and after functional
+completion. Their timings are excluded from performance claims.
+
+| Case | Before action (MiB) | After action (MiB) | Net delta (MiB) |
+| --- | ---: | ---: | ---: |
+| 1,906 Tracks, far selection | 93.398 / 72.786 | 41.405 / 30.419 | -51.973 / -42.389 |
+| 7,000 Tracks, open menu | 380.652 / 304.666 | 380.625 / 304.641 | -0.049 / -0.024 |
+| 7,000 Tracks, first upcoming song | 380.637 / 304.992 | 499.737 / 338.334 | 119.099 / 33.356 |
+
+All retained-footprint and growth gates pass. A far selection frees fewer
+bytes in the candidate because it starts smaller; its final footprint remains
+lower. These measurements are not a general leak test. Manual screen-reader
+checks are not included in this evidence; the
+[release-time checks](Accessibility.md#manual-checks) still apply.
+
+#### Remaining limits
+
+Every unfolded row still mounts. Registering or removing sortable rows copies
+growing or shrinking maps; each sortable row also derives arrays from the full
+sortable order. Those costs can grow quadratically. Shuffle still moves the
+complete DOM list, and a far Up next click still removes many rows.
+
+Reusing row content does not remove these costs or promise instant playback
+for arbitrarily large queues. Windowing the queue is a separate design: it must
+resolve Find, screen-reader navigation, keyboard dragging, and drag overlays
+before changing the mounted list.
+
 ### Playing-badge rendering
 
 > [!NOTE]

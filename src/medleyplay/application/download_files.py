@@ -19,10 +19,11 @@ from medleyplay.domain.downloads import MANUAL_EXTENSIONS
 from medleyplay.domain.errors import InvalidInputError
 from medleyplay.domain.jobs import ACTIVE_STATES
 from medleyplay.domain.silences import FIND_SILENCES_KIND
+from medleyplay.host_os.files import OPEN_FOLDER, OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.persistence.schema import DownloadRow, JobRow, SilenceRow
 
-_OPEN_FILE: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-_OPEN_FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_OPEN_FILE: Final = os.O_RDONLY | OPEN_NOFOLLOW | OPEN_NONBLOCK
+_OPEN_FOLDER: Final = OPEN_FOLDER
 _PUBLISHED_STEM: Final = re.compile(r"[1-9][0-9]*(?:-[0-9a-f]{32})?")
 
 

@@ -2,7 +2,6 @@
 
 # cspell:ignore alac getrlimit NOFILE RLIMIT setrlimit
 
-import resource
 import shutil
 from pathlib import Path
 
@@ -13,7 +12,10 @@ from medleyplay.programs.joined_audio import join_audio, join_tools
 from tests.support.audio import m4a_tone
 
 
+@pytest.mark.posix_only
 def test_sixty_parts_join_with_fewer_than_sixty_available_file_descriptors(tmp_path: Path) -> None:
+    import resource  # noqa: PLC0415, TID251 -- the descriptor limit this test lowers is POSIX's
+
     tools = join_tools()
     if tools is None:
         pytest.skip("Synthetic concatenation requires FFmpeg and ffprobe.")

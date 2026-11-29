@@ -4,7 +4,6 @@ Downloads fail, finish, and are replaced through the test plugin `tube`; the fil
 added are small audio files the tests make.
 """
 
-import os
 import tempfile
 from collections.abc import Iterator
 from datetime import timedelta
@@ -44,6 +43,7 @@ from medleyplay.domain.errors import (
 )
 from medleyplay.domain.jobs import Job, JobState
 from medleyplay.domain.silences import FIND_SILENCES_KIND
+from medleyplay.host_os.files import read_at
 from medleyplay.persistence.schema import DownloadRow, JobRow, SourceRow, TrackRow
 from medleyplay.programs.find_silences import FindSilencesJob
 from tests.support.audio import Song, mp3_bytes, wav_bytes
@@ -478,7 +478,7 @@ def test_a_file_replaces_the_download_a_job_made_but_keeps_its_open_audio(
 
     try:
         _store(site.manual, track_id, "night.wav", _two_second_wav())
-        assert os.pread(opened.descriptor, opened.length, 0) == before
+        assert read_at(opened.descriptor, opened.length, 0) == before
     finally:
         opened.close()
 
@@ -521,7 +521,7 @@ def test_a_same_format_upload_keeps_the_saved_audio_if_the_commit_fails(
 
     audio = site.playback.open_audio(source_id)
     try:
-        assert os.pread(audio.descriptor, audio.length, 0) == original
+        assert read_at(audio.descriptor, audio.length, 0) == original
     finally:
         audio.close()
     with units() as db:
@@ -650,7 +650,7 @@ def test_runtime_cleanup_keeps_upload_staging_and_an_open_reader(
 
         assert not old.exists()
         assert site.saved_file(source).read_bytes() == replacement
-        assert os.pread(opened.descriptor, opened.length, 0) == original
+        assert read_at(opened.descriptor, opened.length, 0) == original
     finally:
         opened.close()
 

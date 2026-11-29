@@ -1,6 +1,5 @@
 """Jobs run in real Job processes: success, every way they fail, cancelling, and retrying."""
 
-import fcntl
 import os
 import signal
 import subprocess  # nosec B404 -- stand-in Job processes
@@ -24,6 +23,7 @@ from medleyplay.domain.errors import (
     NotFoundError,
 )
 from medleyplay.domain.jobs import JobId, JobState, Progress
+from medleyplay.host_os.locks import lock as lock_file
 from medleyplay.persistence.schema import JobRow
 from medleyplay.plugin_host.process import HostCommand
 from tests.support.echo import Say
@@ -438,7 +438,7 @@ def _sleeper(work_dir: Path | None) -> subprocess.Popen[bytes]:
         return subprocess.Popen(["sleep", "60"], start_new_session=True)  # noqa: S607 -- a stand-in Job process
     work_dir.mkdir(parents=True)
     lock = os.open(work_dir / "lock", os.O_CREAT | os.O_RDWR)
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    lock_file(lock, wait=True)
     try:
         return subprocess.Popen(["sleep", "60"], start_new_session=True, pass_fds=(lock,))  # noqa: S607 -- a stand-in Job process
     finally:

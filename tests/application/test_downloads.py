@@ -1,6 +1,5 @@
 """Downloading a Bilibili Source in a real Job, through the test plugin `tube`, and playing it."""
 
-import os
 import shutil
 import threading
 import time
@@ -26,6 +25,7 @@ from medleyplay.domain.jobs import JobId, JobState, JobView
 from medleyplay.domain.linked_accounts import LinkState
 from medleyplay.domain.plugins import PluginState
 from medleyplay.download_limits import MAX_DOWNLOAD_BYTES
+from medleyplay.host_os.files import read_at
 from medleyplay.persistence.schema import DownloadRow, JobRow, SourceRow
 from medleyplay.plugin_host.job_wire import JobFailed, JobFinished
 from medleyplay.programs.download_source import DownloadSource
@@ -274,7 +274,7 @@ def test_a_download_is_saved_under_an_owned_name_and_plays(
     assert site.playback.play(alice, added.track_id) == Ready(added.source_id, "audio/mp4")
     audio = site.playback.open_audio(added.source_id)
     try:
-        assert os.pread(audio.descriptor, audio.length, 0) == file.read_bytes()
+        assert read_at(audio.descriptor, audio.length, 0) == file.read_bytes()
     finally:
         audio.close()
 
@@ -320,7 +320,7 @@ def test_a_job_cannot_replace_the_saved_audio_if_the_commit_fails(
     assert failed.job.failure_kind == "attempt_uncertain"
     audio = site.playback.open_audio(added.source_id)
     try:
-        assert b"quality=30280" in os.pread(audio.descriptor, audio.length, 0)
+        assert b"quality=30280" in read_at(audio.descriptor, audio.length, 0)
     finally:
         audio.close()
 

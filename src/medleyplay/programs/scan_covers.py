@@ -22,6 +22,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.plugin_api import MAX_COVER_BYTES, LibraryFile, LibraryRoot, Tags, is_cover_image
 from medleyplay.plugin_host.job import JobContext, PluginCallFailedError
 from medleyplay.programs.library_files import (
@@ -36,7 +37,7 @@ COVER_EXTENSIONS: Final = ("jpg", "jpeg", "png", "webp")
 """The extensions of an image beside a file, in the order the first one found is the cover."""
 COPIES_FOLDER: Final = "covers"
 """Where the Job keeps its copies of the images it reads, in its working folder."""
-_OPEN_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+_OPEN_FLAGS: Final = os.O_RDONLY | OPEN_NOFOLLOW | OPEN_NONBLOCK
 
 
 class _Model(BaseModel):

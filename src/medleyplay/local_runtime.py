@@ -1,8 +1,6 @@
 """Private per-user paths and locks for a server's local controls."""
 
-import fcntl
 import os
-import pwd
 import re
 import stat
 import sys
@@ -14,10 +12,13 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Final
 
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, sync_folder
+from medleyplay.host_os.locations import canonical_folder as canonical_spelling
+from medleyplay.host_os.locations import user_home
+from medleyplay.host_os.locks import LockBusyError, lock
+
 # The short path fits macOS Unix sockets, and every per-user directory is checked.
 _ROOT: Final = Path("/tmp")  # noqa: S108  # nosec B108
-_GET_MAC_FILE_PATH: Final = 50
-_MAC_PATH_MAX: Final = 1024
 _INSTANCE_KEY: Final = re.compile(r"[0-9a-f]{24}")
 _SERVER_ID: Final = re.compile(rb"[1-9][0-9]{0,62}\n")
 
@@ -33,23 +34,7 @@ def instance_key(data_dir: Path) -> str:
 
 def canonical_folder(folder: Path) -> Path:
     """Resolve the existing path spelling and preserve any not-yet-created suffix."""
-    resolved = folder.resolve()
-    return _mac_path(resolved) if sys.platform == "darwin" else resolved
-
-
-def _mac_path(resolved: Path) -> Path:
-    existing = resolved
-    while not existing.exists() and existing != existing.parent:
-        existing = existing.parent
-    try:
-        descriptor = os.open(existing, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            found = fcntl.fcntl(descriptor, _GET_MAC_FILE_PATH, b"\0" * _MAC_PATH_MAX)
-        finally:
-            os.close(descriptor)
-    except OSError:
-        return resolved
-    return Path(os.fsdecode(found.split(b"\0", 1)[0])) / resolved.relative_to(existing)
+    return canonical_spelling(folder)
 
 
 def _key(path: Path) -> str:
@@ -107,19 +92,21 @@ def runtime_lock(data_dir: Path, name: str, *, shared: bool = False) -> Iterator
         _directory_for(_migration_key(data_dir)) if name == "data.lock" else runtime_dir(data_dir)
     )
     path = _private_directory(directory, create=True) / name
-    mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
-    with _file_lock(path, mode | fcntl.LOCK_NB, busy_target=data_dir):
+    with _file_lock(path, shared=shared, busy_target=data_dir):
         yield
 
 
 @contextmanager
-def _file_lock(path: Path, mode: int, *, busy_target: Path | None = None) -> Iterator[None]:
-    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+def _file_lock(
+    path: Path, *, shared: bool = False, busy_target: Path | None = None
+) -> Iterator[None]:
+    # Without a busy target, the lock waits for its holder instead of refusing.
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | OPEN_NOFOLLOW | OPEN_NONBLOCK, 0o600)
     try:
         _check_private_file(descriptor, path)
         try:
-            fcntl.flock(descriptor, mode)
-        except BlockingIOError as error:
+            lock(descriptor, shared=shared, wait=busy_target is None)
+        except LockBusyError as error:
             message = (
                 f"Another operation is using {busy_target}. Stop it first or wait for it to finish."
             )
@@ -147,7 +134,7 @@ def allocate_server_id() -> int:
     state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = _private_directory(state, create=True)
     path = directory / "next-server-id"
-    with _file_lock(directory / "server-id.lock", fcntl.LOCK_EX):
+    with _file_lock(directory / "server-id.lock"):
         identifier = _next_id(path)
         with NamedTemporaryFile(dir=directory, prefix=".next-id-", delete=False) as stream:
             temporary = Path(stream.name)
@@ -158,27 +145,19 @@ def allocate_server_id() -> int:
                 temporary.replace(path)
             finally:
                 temporary.unlink(missing_ok=True)
-        _sync_directory(directory)
-        _sync_directory(directory.parent)
+        sync_folder(directory)
+        sync_folder(directory.parent)
         return identifier
 
 
 def _id_state_folder() -> Path:
     # Foreground and launchd processes must use the same state, even with different environments.
-    return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "state" / "medleyplay"
-
-
-def _sync_directory(directory: Path) -> None:
-    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    return user_home() / ".local" / "state" / "medleyplay"
 
 
 def _next_id(path: Path) -> int:
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        descriptor = os.open(path, os.O_RDONLY | OPEN_NONBLOCK | OPEN_NOFOLLOW)
     except FileNotFoundError:
         return 1
     with os.fdopen(descriptor, "rb") as stream:
@@ -194,7 +173,7 @@ def console_running(data_dir: Path) -> bool:
     """Check whether the server still holds its console lock, including during shutdown."""
     try:
         path = private_runtime(data_dir) / "console.lock"
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        descriptor = os.open(path, os.O_RDONLY | OPEN_NOFOLLOW | OPEN_NONBLOCK)
     except FileNotFoundError:
         return False
     try:
@@ -203,8 +182,8 @@ def console_running(data_dir: Path) -> bool:
             message = f"Will not use an unexpected console lock: {path}."
             raise LocalControlError(message)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
+            lock(descriptor, shared=True)
+        except LockBusyError:
             return True
         return False
     finally:

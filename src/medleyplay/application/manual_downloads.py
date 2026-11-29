@@ -38,6 +38,7 @@ from medleyplay.domain.jobs import JobId, JobState, JobView
 from medleyplay.domain.links import PART_LINKS, part_link, video_selection
 from medleyplay.download_limits import MAX_DOWNLOAD_BYTES
 from medleyplay.download_receipts import DownloadReason, reason_for, reason_message
+from medleyplay.host_os.files import OPEN_NOFOLLOW
 from medleyplay.persistence.schema import DownloadRow, JobRow, SourceRow, TrackRow
 
 _UPLOAD_PREFIX: Final = ".upload-"
@@ -323,7 +324,7 @@ class Upload:
     def __enter__(self) -> Self:
         """Create the temporary file beside the Downloads."""
         self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | OPEN_NOFOLLOW
         self._descriptor = os.open(self._path, flags, 0o600)
         return self
 

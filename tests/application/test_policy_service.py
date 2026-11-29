@@ -45,6 +45,7 @@ from medleyplay.domain.segments import SongRow
 from medleyplay.domain.settings import Settings
 from medleyplay.domain.video_text import Song as ListedSong
 from medleyplay.download_limits import disk_floor
+from medleyplay.host_os.files import read_at
 from medleyplay.persistence.schema import DownloadRow, PlaylistRow, SourceRow
 from medleyplay.plugin_host.job_wire import SelectedDownloader
 from tests.support.audio import Song, wav_bytes
@@ -348,7 +349,7 @@ def test_eviction_does_not_spend_blocks_still_held_by_a_reader(
         assert (evaluation.removed, evaluation.started) == (1, 0)
         assert evaluation.shortfalls[wanted] == Shortfall.DISK_FULL
         assert not file.exists()
-        assert os.pread(opened.descriptor, opened.length, 0) == before
+        assert read_at(opened.descriptor, opened.length, 0) == before
     finally:
         opened.close()
 

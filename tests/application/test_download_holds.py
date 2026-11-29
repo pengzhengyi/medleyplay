@@ -1,6 +1,5 @@
 """Provider Holds follow the selection, not the Track or a visible Job."""
 
-import fcntl
 from pathlib import Path
 
 import pytest
@@ -12,6 +11,7 @@ from medleyplay.application.download_holds import hold_of, record_hold, reserve_
 from medleyplay.domain.download_holds import DownloadHoldKey, DownloadSelection, HoldReason
 from medleyplay.domain.errors import ConflictError
 from medleyplay.domain.jobs import JobId, JobState
+from medleyplay.host_os.locks import lock as lock_file
 from medleyplay.persistence.schema import JobRow
 from tests.support.factories import NewAccountFactory
 from tests.support.fakes import FakeClock, MemorySecrets
@@ -126,7 +126,7 @@ def test_recovery_keeps_the_provider_lane_until_the_previous_writer_stops(
     with (
         lock.open("w") as writer,
     ):
-        fcntl.flock(writer, fcntl.LOCK_EX)
+        lock_file(writer.fileno(), wait=True)
         with running_site(units, clock, folder, secrets) as site:
             assert site.jobs.get_job(job_id).job.failure_kind == HoldReason.UNCERTAIN
             with pytest.raises(ConflictError, match="busy"):

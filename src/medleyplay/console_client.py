@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from medleyplay.download_limits import MAX_DOWNLOAD_BYTES
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.local_runtime import (
     LocalControlError,
     canonical_folder,
@@ -187,7 +188,7 @@ class ConsoleClient:
 
     def import_audio(self, track: int, file: Path) -> JsonValue:
         """Stream a regular local file into the existing authorized upload route."""
-        descriptor = os.open(file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        descriptor = os.open(file, os.O_RDONLY | OPEN_NONBLOCK | OPEN_NOFOLLOW)
         with os.fdopen(descriptor, "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_DOWNLOAD_BYTES:

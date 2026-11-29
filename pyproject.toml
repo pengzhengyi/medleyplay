@@ -82,6 +82,18 @@ ignore = [
 "src/medleyplay/persistence/migrations/**" = ["INP001"]
 # The end-to-end server is a script Playwright runs by path, not a package.
 "web/e2e/**" = ["INP001"]
+# host_os is where the system-specific calls the rest of the core may not use live.
+"src/medleyplay/host_os/**" = ["TID251"]
+
+# System-specific calls go through medleyplay.host_os, which works on every system.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"fcntl".msg = "Use medleyplay.host_os.locks or host_os.locations."
+"resource".msg = "Use medleyplay.host_os.memory or host_os.limits."
+"pwd".msg = "Use medleyplay.host_os.locations.user_home."
+"os.pread".msg = "Use medleyplay.host_os.files.read_at."
+"os.O_NOFOLLOW".msg = "Use medleyplay.host_os.files.OPEN_NOFOLLOW."
+"os.O_NONBLOCK".msg = "Use medleyplay.host_os.files.OPEN_NONBLOCK."
+"os.O_DIRECTORY".msg = "Use medleyplay.host_os.files.OPEN_FOLDER or sync_folder."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -137,6 +149,25 @@ name = "Only the web layer and the composition root use the web framework"
 type = "forbidden"
 source_modules = ["medleyplay.application", "medleyplay.persistence"]
 forbidden_modules = ["fastapi", "starlette", "uvicorn"]
+
+[[tool.importlinter.contracts]]
+name = "host_os stands alone: what differs between systems, and nothing of the core"
+type = "forbidden"
+source_modules = ["medleyplay.host_os"]
+forbidden_modules = [
+    "medleyplay.__main__",
+    "medleyplay.server",
+    "medleyplay.config",
+    "medleyplay.web",
+    "medleyplay.application",
+    "medleyplay.persistence",
+    "medleyplay.domain",
+    "medleyplay.plugin_api",
+    "medleyplay.plugin_host",
+    "medleyplay.programs",
+    "medleyplay.plugins",
+    "medleyplay.local_runtime",
+]
 
 [[tool.importlinter.contracts]]
 name = "The plugin API stands alone: a plugin importing it gets nothing of the core"
@@ -223,6 +254,10 @@ exclude_dirs = ["tests"]
 testpaths = ["tests"]
 # Parallel by default: every test is independent and builds its own fixtures.
 addopts = ["-ra", "--strict-markers", "--strict-config", "-n", "auto"]
+markers = [
+    "posix_only: tests a feature of macOS and Linux; skipped on Windows",
+    "windows_only: tests the Windows implementation of medleyplay.host_os; skipped elsewhere",
+]
 xfail_strict = true
 filterwarnings = ["error"]
 
@@ -235,6 +270,8 @@ source = ["medleyplay"]
 # Plugin hosts run in their own processes; measure them too, including those that
 # end with `os._exit`.
 patch = ["subprocess", "_exit"]
+# Windows' implementations run, and are measured, only on Windows.
+omit = ["*/medleyplay/host_os/_windows/*"]
 
 [tool.coverage.report]
 show_missing = true

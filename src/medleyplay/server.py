@@ -1,7 +1,6 @@
 """The composition root: settings from the environment and the config file, and the app."""
 
 import contextlib
-import fcntl
 import functools
 import os
 import socket
@@ -79,6 +78,7 @@ from medleyplay.application.thumbnails import (
 )
 from medleyplay.application.video_lookups import LOOKUP_KIND, VideoLookups
 from medleyplay.config import CONFIG_FILE, Config, load_config
+from medleyplay.host_os.locks import LockBusyError, lock
 from medleyplay.local_runtime import data_access
 from medleyplay.persistence.database import database_url, make_engine, make_sessionmaker, migrate
 from medleyplay.persistence.revision import DatabaseRevision
@@ -534,10 +534,10 @@ class AlreadyRunningError(Exception):
 @contextmanager
 def hold_instance_lock(data_dir: Path) -> Iterator[None]:
     """Hold the data folder's server lock, so a second server can't run Jobs on it too."""
-    with (data_dir / INSTANCE_LOCK).open("a") as lock:
+    with (data_dir / INSTANCE_LOCK).open("a") as held:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            lock(held.fileno())
+        except LockBusyError:
             message = f"Another medleyplay server is using {data_dir}."
             raise AlreadyRunningError(message) from None
         yield

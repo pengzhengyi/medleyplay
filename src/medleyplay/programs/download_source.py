@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from medleyplay.download_limits import MAX_JOIN_INPUT_BYTES, disk_floor
 from medleyplay.download_receipts import DownloadReason, DownloadStage, reason_message
+from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK
 from medleyplay.plugin_api import DOWNLOAD_PART, DownloadPart, PartNumber, QualityId, VideoId
 from medleyplay.plugin_api.progress import ProgressSink
 from medleyplay.plugin_host.job import (
@@ -26,7 +27,7 @@ from medleyplay.plugin_host.job import (
 from medleyplay.programs.joined_audio import file_limit, join_audio, join_tools
 
 DOWNLOAD_FOLDER: Final = "download"
-_OPEN_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+_OPEN_FLAGS: Final = os.O_RDONLY | OPEN_NOFOLLOW | OPEN_NONBLOCK
 
 
 class _Model(BaseModel):

@@ -647,7 +647,7 @@ before changing the mounted list.
 ### Windowed queue prototype
 
 > [!NOTE]
-> **Partially proved interaction prototype; not enabled in the application.**
+> **Branch-default candidate; not approved for deployment.**
 > Prove bounded row rendering with the existing virtualizer and drag controls.
 > Logical keyboard movement counts rapid inputs. Default rollout still
 > requires the remaining interaction and manual screen-reader checks below.
@@ -656,15 +656,18 @@ before changing the mounted list.
 
 The complete queue remains the source of truth for playback, shuffle, repeat,
 duration, persistence, and move destinations. Only rendered rows are windowed.
-An explicit `windowed` input on `QueuePanel`, off by default, enables the
-prototype in a synthetic browser harness. Existing application callers do not
-enable it. No hidden URL flag, saved preference, schema, or dependency is added.
+An explicit `windowed` input on `QueuePanel`, off by default, selects this
+renderer. Library and Now Playing enable it in the candidate so application
+tests, measurements, and human review exercise the same code. No hidden URL
+flag, saved preference, schema, or dependency is added.
 
 Small queues with at most fifty display rows render in full without an extra
 toggle. A selected Show all mode remains available if the queue shrinks. The
 panel owns that choice, so an empty queue does not reset it; closing and
 reopening the Now Playing panel does. Unmeasured or hidden large panels use
 a bounded initial range until their real dimensions arrive.
+Crossing the fifty-row threshold does not remount surviving rows or close their
+menus; only an explicit rendering-mode toggle resets row-local state.
 
 In the prototype, **Show all** switches to the complete rendered list and
 **Show fewer** returns to windowing. This setting is local to that panel
@@ -714,6 +717,8 @@ only when crossing from the last control to an unmounted next row, or from
 the first control to an unmounted previous row. Do not intercept while dragging.
 Post-move focus uses the same pin-before-focus path. Position and set-size
 attributes belong on list items, not the list.
+If a menu move places a song inside a folded group, focus returns to the
+group's fold button rather than a hidden song or the queue tab.
 
 Use dnd-kit's existing vertical strategy and pointer and touch sensors.
 The prototype owns keyboard movement by logical entry position, as described
@@ -861,9 +866,9 @@ title captured at pickup, even when that entry has been removed.
 Unmounting the window discards it. This adapter installs no sensor-owned
 document listeners and does not send synthetic keys or remount `DndContext`.
 
-The full-list mode within this prototype uses the same keyboard path. Normal
-application queues and other sensor callers keep their existing behavior.
-The adapter does not enable the prototype in any application caller.
+The full-list mode within the windowed renderer uses the same keyboard path.
+Queues not opting into windowing and other sensor callers keep their existing
+keyboard sensor.
 
 Pure tests specify rapid, reverse, clamped, canceled, and repeated completion
 inputs. Browser tests keep the forty-key reproduction unchanged and

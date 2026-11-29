@@ -61,6 +61,7 @@ export function QueueWindow({
   renderRow,
   listRef,
   focusRequest,
+  focusFallbackKey,
   overlayTitle,
   invalidated,
   container,
@@ -73,6 +74,7 @@ export function QueueWindow({
   readonly renderRow: (index: number, props: QueueWindowItemProps) => ReactNode;
   readonly listRef: RefObject<HTMLOListElement | null>;
   readonly focusRequest: { readonly key: string } | undefined;
+  readonly focusFallbackKey: string | undefined;
   readonly overlayTitle: string | undefined;
   readonly invalidated: boolean;
   readonly container: HTMLElement | null | undefined;
@@ -370,8 +372,10 @@ export function QueueWindow({
     consumedFocus.current = focusRequest;
     if (document.activeElement !== document.body) return;
     const row = rows.find((row) => row.entryKey === focusRequest.key);
+    const fallback = rows.find((row) => row.key === focusFallbackKey);
     if (row) setPending({ key: row.key, last: true });
-  }, [focusRequest, rows]);
+    else if (fallback) setPending({ key: fallback.key, last: false });
+  }, [focusRequest, focusFallbackKey, rows]);
 
   useLayoutEffect(() => {
     const request = keyboard.focusRequest;
@@ -464,7 +468,7 @@ export function QueueWindow({
       )}
       <ol
         role="list"
-        key={renderAll ? "all" : "window"}
+        key={all ? "all" : "window"}
         ref={listRef}
         className={renderAll ? undefined : "queue-window"}
         style={renderAll ? undefined : { height: virtualizer.getTotalSize() }}

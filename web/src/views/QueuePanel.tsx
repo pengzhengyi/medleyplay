@@ -537,6 +537,15 @@ const QueueContents = memo(function QueueContents({
               renderRow={renderRow}
               listRef={list}
               focusRequest={finishedMove}
+              focusFallbackKey={
+                finishedMove === undefined
+                  ? undefined
+                  : displayRows.find(
+                      (row) =>
+                        row.kind === "album" &&
+                        row.row.entries.some((entry) => entry.key === finishedMove.key),
+                    )?.key
+              }
               overlayTitle={drag?.title}
               invalidated={invalidated}
               container={announceIn}

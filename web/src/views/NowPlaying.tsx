@@ -57,7 +57,7 @@ export function NowPlaying({
   queueOpen,
   onToggleQueue,
   onClose,
-  windowedQueue = false,
+  windowedQueue = true,
 }: {
   readonly player: Player;
   /** The sleep timer, set from Up next. */

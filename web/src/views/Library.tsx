@@ -1012,7 +1012,7 @@ export function Library({
           <LibrarySkeleton />
         )}
       </main>
-      <QueuePanel player={player} sleep={sleep} tracks={byId} showFoldAll />
+      <QueuePanel player={player} sleep={sleep} tracks={byId} showFoldAll windowed />
       <PlayerBar
         ref={deck}
         player={player}

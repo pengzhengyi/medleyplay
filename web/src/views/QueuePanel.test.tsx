@@ -48,6 +48,41 @@ describe("queue updates during playback", () => {
     expect(upNext().length).toBeLessThan(40);
   });
 
+  it("keeps a surviving row menu open when playback crosses the small-queue threshold", async () => {
+    const entries = Array.from({ length: 52 }, (_, index) => ({
+      key: `entry:${String(index)}`,
+      trackId: index,
+    }));
+    const player = playerOf({ queue: { ...EMPTY, entries } });
+    const tracks = new Map(
+      entries.map((entry) => [
+        entry.trackId,
+        trackOf(entry.trackId, `Song ${String(entry.trackId)}`),
+      ]),
+    );
+    const sleep = sleepTimerOf();
+    const { rerender } = render(
+      <QueuePanel player={player} tracks={tracks} sleep={sleep} windowed />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Up next actions for Song 2" }));
+
+    rerender(
+      <QueuePanel
+        player={{ ...player, queue: { ...player.queue, position: 1 } }}
+        tracks={tracks}
+        sleep={sleep}
+        windowed
+      />,
+    );
+
+    expect(screen.getByRole("menu")).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(upNext()).toHaveLength(50);
+  });
+
   it("opens row actions without revisiting queued Track data", async () => {
     const player = playerOf({
       queue: {

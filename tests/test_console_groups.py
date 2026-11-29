@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from rich.text import Text
 
 from medleyplay.__main__ import main
 from medleyplay.console_client import ConsoleClient, Readiness
@@ -13,14 +14,14 @@ from medleyplay.local_runtime import LocalControlError, canonical_folder
 
 def test_grouped_commands_show_the_shared_cli_tree(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--help"]) == 0
-    help_text = capsys.readouterr().out
+    help_text = Text.from_ansi(capsys.readouterr().out).plain
     assert "server " in help_text
     assert "service " in help_text
     assert "config " in help_text
     assert "bg " not in help_text
 
     assert main(["server", "log", "--help"]) == 0
-    text = capsys.readouterr().out
+    text = Text.from_ansi(capsys.readouterr().out).plain
     assert "--watch" in text
     assert "--follow" not in text
 

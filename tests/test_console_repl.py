@@ -12,6 +12,7 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
+from rich.text import Text
 from typer.core import TyperGroup
 from typer.main import get_command
 
@@ -97,11 +98,13 @@ def test_read_only_repl_runs_real_commands_with_the_same_root_settings(
     assert main(["--dry-run", "--data-dir", str(tmp_path)], interactive=lambda: True) == 0
 
     output = capsys.readouterr()
-    assert "Usage: medleyplay service restart" in output.out
-    assert "nonsense" in output.err
-    assert "no-dry-run" in output.err
-    assert f"Dry run for {tmp_path}:" in output.out
-    assert "running server's default" in output.out
+    stdout = Text.from_ansi(output.out).plain
+    stderr = Text.from_ansi(output.err).plain
+    assert "Usage: medleyplay service restart" in stdout
+    assert "nonsense" in stderr
+    assert "no-dry-run" in stderr
+    assert f"Dry run for {tmp_path}:" in stdout
+    assert "running server's default" in stdout
 
 
 def test_missing_local_file_does_not_close_the_repl(

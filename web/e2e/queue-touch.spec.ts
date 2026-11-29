@@ -161,6 +161,28 @@ for (const inDialog of [false, true]) {
   });
 }
 
+test("the queue scrolls a focused song clear of the touch header", async ({ page, request }) => {
+  const queue = await longQueue(page, request, false);
+  const handle = queue.getByRole("button", { name: "Reorder Touch 14", exact: true });
+
+  await handle.evaluate((button) => {
+    button.scrollIntoView({ block: "start" });
+    button.focus({ preventScroll: true });
+  });
+
+  await expect(handle).toBeFocused();
+  await expect
+    .poll(() =>
+      handle.evaluate((button) => {
+        const bounds = button.getBoundingClientRect();
+        return button.contains(
+          document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + 2),
+        );
+      }),
+    )
+    .toBe(true);
+});
+
 test("a held touch can move a song past the first hidden row without scrolling the page", async ({
   browserName,
   page,

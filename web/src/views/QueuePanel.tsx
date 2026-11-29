@@ -37,6 +37,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
+  type Ref,
   createContext,
   memo,
   useCallback,
@@ -102,6 +103,7 @@ export function QueuePanel({
   tracks,
   id = "queue",
   announceIn,
+  headerRef,
   showFoldAll = false,
   windowed = false,
   minimized = false,
@@ -115,6 +117,7 @@ export function QueuePanel({
   readonly id?: string;
   /** Where dragging is announced: inside a modal dialog, which leaves the page behind inert. */
   readonly announceIn?: HTMLElement | null;
+  readonly headerRef?: Ref<HTMLElement>;
   readonly showFoldAll?: boolean;
   readonly windowed?: boolean;
   readonly minimized?: boolean;
@@ -179,7 +182,7 @@ export function QueuePanel({
         className={minimized ? "queue queue-compact" : "queue"}
         aria-label={words("Up next")}
       >
-        <header>
+        <header ref={headerRef}>
           {minimized ? (
             <select
               ref={view}
@@ -225,10 +228,10 @@ export function QueuePanel({
             </div>
           )}
           <div className="queue-actions">
-            {!minimized && tab === "queue" && (
+            {tab === "queue" && (
               <>
                 <SleepTimerMenu timer={sleep} container={announceIn} />
-                {showFoldAll && albums.length > 0 && (
+                {!minimized && showFoldAll && albums.length > 0 && (
                   <Hint name={foldAllLabel} keys={[]}>
                     <button
                       type="button"
@@ -252,7 +255,10 @@ export function QueuePanel({
                     type="button"
                     className="icon"
                     aria-label={clearLabel}
-                    onClick={player.clear}
+                    onClick={() => {
+                      if (minimized) view.current?.focus();
+                      player.clear();
+                    }}
                     disabled={entries.length === 0}
                   >
                     <XIcon aria-hidden />
@@ -287,7 +293,7 @@ export function QueuePanel({
             )}
           </div>
         </header>
-        <div id={`${id}-body`}>
+        <div className="queue-body" id={`${id}-body`}>
           {tab === "history" ? (
             <div
               role={minimized ? undefined : "tabpanel"}
@@ -310,7 +316,6 @@ export function QueuePanel({
               count={entries.length}
               player={player}
               tracks={tracks}
-              sleep={sleep}
               container={announceIn}
               onSongAction={() => view.current?.focus()}
             />
@@ -354,7 +359,6 @@ function CompactUpcoming({
   count,
   player,
   tracks,
-  sleep,
   container,
   onSongAction,
 }: {
@@ -362,7 +366,6 @@ function CompactUpcoming({
   readonly count: number;
   readonly player: Player;
   readonly tracks: ReadonlyMap<number, Track>;
-  readonly sleep: SleepTimer;
   readonly container: HTMLElement | null | undefined;
   readonly onSongAction: () => void;
 }) {
@@ -373,41 +376,37 @@ function CompactUpcoming({
     (asked) => (asked === key ? { place: 0, last: count - 1 } : undefined),
     [count, key],
   );
-  const track = entry === undefined ? undefined : tracks.get(entry.trackId);
+  if (entry === undefined) {
+    return <p className="empty">{t("Nothing queued.")}</p>;
+  }
+  const track = tracks.get(entry.trackId);
   return (
-    <div className="queue-compact-upcoming">
-      {entry === undefined ? (
-        <p className="empty">{t("Nothing queued.")}</p>
-      ) : (
-        <QueuePlacesContext value={placeOf}>
-          <ol>
-            <li className="queue-compact-entry" key={entry.key}>
-              <QueueItemBody
-                entryKey={entry.key}
-                title={track?.title ?? labels.missingTrack}
-                track={track}
-                t={t}
-                labels={labels}
-                container={container}
-                playAt={(key, seconds) => {
-                  onSongAction();
-                  player.playAt(key, seconds);
-                }}
-                move={(key, to) => {
-                  onSongAction();
-                  player.move(key, to);
-                }}
-                remove={(key) => {
-                  onSongAction();
-                  player.remove(key);
-                }}
-              />
-            </li>
-          </ol>
-        </QueuePlacesContext>
-      )}
-      <SleepTimerMenu timer={sleep} container={container} />
-    </div>
+    <QueuePlacesContext value={placeOf}>
+      <ol>
+        <li className="queue-compact-entry" key={entry.key}>
+          <QueueItemBody
+            entryKey={entry.key}
+            title={track?.title ?? labels.missingTrack}
+            track={track}
+            t={t}
+            labels={labels}
+            container={container}
+            playAt={(key, seconds) => {
+              onSongAction();
+              player.playAt(key, seconds);
+            }}
+            move={(key, to) => {
+              onSongAction();
+              player.move(key, to);
+            }}
+            remove={(key) => {
+              onSongAction();
+              player.remove(key);
+            }}
+          />
+        </li>
+      </ol>
+    </QueuePlacesContext>
   );
 }
 

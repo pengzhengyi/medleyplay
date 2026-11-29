@@ -362,10 +362,12 @@ export function Library({
   const top = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
   const deck = useRef<HTMLElement>(null);
+  const queueHeader = useRef<HTMLElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const header = top.current;
     const playerBar = deck.current;
+    const queueHeading = queueHeader.current;
     const libraryLayout = layout.current;
     if (
       header === null ||
@@ -381,9 +383,16 @@ export function Library({
         `${String(header.offsetHeight)}px`,
       );
       libraryLayout.style.setProperty("--player-height", `${String(playerBar.offsetHeight)}px`);
+      if (queueHeading !== null) {
+        const height = Math.ceil(queueHeading.getBoundingClientRect().height);
+        libraryLayout.style.setProperty("--queue-header-height", `${String(height)}px`);
+      }
     });
     measured.observe(header, { box: "border-box" });
     measured.observe(playerBar, { box: "border-box" });
+    if (queueHeading !== null) {
+      measured.observe(queueHeading, { box: "border-box" });
+    }
     return () => {
       measured.disconnect();
     };
@@ -1030,6 +1039,7 @@ export function Library({
         player={player}
         sleep={sleep}
         tracks={byId}
+        headerRef={queueHeader}
         showFoldAll
         windowed
         minimized={queueMinimized}

@@ -348,6 +348,10 @@ test("title and menu keyboard activation remain separate from dragging", async (
   await expect(page.getByRole("menu")).toBeVisible();
   await expect(page.locator("[data-keyboard-source]")).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Up next actions for Song 0002", exact: true }),
+  ).toBeFocused();
   await page.getByRole("button", { name: "Play Song 0002 now", exact: true }).focus();
   await page.keyboard.press("Space");
 

@@ -660,6 +660,12 @@ An explicit `windowed` input on `QueuePanel`, off by default, enables the
 prototype in a synthetic browser harness. Existing application callers do not
 enable it. No hidden URL flag, saved preference, schema, or dependency is added.
 
+Small queues with at most fifty display rows render in full without an extra
+toggle. A selected Show all mode remains available if the queue shrinks. The
+panel owns that choice, so an empty queue does not reset it; closing and
+reopening the Now Playing panel does. Unmeasured or hidden large panels use
+a bounded initial range until their real dimensions arrive.
+
 In the prototype, **Show all** switches to the complete rendered list and
 **Show fewer** returns to windowing. This setting is local to that panel
 instance. It does not change the queue or expose another account's state.
@@ -792,11 +798,14 @@ focus return have dedicated checks. A batched-input test sends all directions
 and the drop before React renders again, verifying that rendering cannot
 lose the destination.
 
-Modal positioning, simultaneous panels, browser-level anchoring across album
-folding and duplicate-Track rows, and manual screen-reader behavior remain
-additional verification work. Immediate pointer/touch sensor-listener
-detachment during a queue mutation is also unproved; release or Escape still
-ends those gestures.
+The expanded proof mounts the real Now Playing dialog alongside the background
+queue. It checks modal overlay geometry, scoped menus, keyboard cancellation,
+and independent fallback choices. Menu ownership includes the panel id, so
+focus in one panel cannot retain another panel's menu state. It also covers
+anchors across folding and duplicate entries and checks pointer/touch listener
+cleanup after a queue mutation and release. Immediate pointer/touch listener
+detachment before release remains outside the dependency's supported contract.
+Human screen-reader behavior is still unverified.
 
 #### Logical keyboard movement
 
@@ -861,6 +870,60 @@ inputs. Browser tests keep the forty-key reproduction unchanged and
 add reversal, boundary, immediate drop/cancel, folded positions, focus, and
 queue-mutation cases. Pointer/touch and Tab-navigation proof must stay green.
 Neon reviews this design before implementation and the evidence afterward.
+
+#### Rollout gates
+
+> [!IMPORTANT]
+> **Default rollout is not approved.** Automatic interaction proof precedes
+> a branch-default candidate. Merge and household deployment require the
+> remaining performance, CI, reviewer, and human accessibility gates.
+
+The candidate enables windowing explicitly in Library and Now Playing on its
+development branch. There is no private build-only switch: browser tests,
+measurements, and human review must exercise the same candidate. Small queues
+stay fully rendered, and Show all remains an immediate compatibility option.
+
+Run the existing application unit, browser, compatibility, and accessibility
+gates on that candidate. Keep the synthetic interaction harness as additional
+coverage for large queues, duplicate entries, folded albums, simultaneous
+panels, and invalidated gestures. It is not a replacement for real playback.
+
+Paired production measurements use the protocol in
+[Acceptance and retention](#acceptance-and-retention), with both builds on the
+same quiet runner and profiles separate from timings. Compare against the
+current full-list implementation, not the omitted-queue diagnostic control.
+Use five pairs per action at 1,906 Tracks and three at 7,000.
+
+| Gate | 1,906 Tracks | 7,000 Tracks |
+| --- | --- | --- |
+| Frame opportunity, seven queue-changing actions | At least 40% median paired reduction; every pair improves | At least 60%; every pair improves |
+| Click-to-playing, actions starting audio | At least 25% median paired reduction | At least 40% |
+| Open actions menu | Regression within 5% or 15 ms, whichever is larger | Same |
+| Retained post-action heap, separate forced-GC cohort | Existing footprint non-regression rule | At least 40% reduction |
+
+The seven queue-changing actions are Shuffle all, both Next cases, Play next,
+the Shuffle toggle, and nearby and far Up next selections. Retain the menu
+control and all complete-queue, media, prefetch, and error assertions while
+requiring fewer than forty mounted rows in the measured windowed viewport.
+Memory growth uses the existing positive-footprint budget; do not divide by
+a zero or negative raw heap delta.
+
+Additional large-queue diagnostics sweep top, middle, and far scroll positions,
+open a menu at a far position, and capture the time to start an arbitrary
+album segment. The segment capture establishes a baseline for a separate
+audio-start optimization; it does not authorize playback changes here.
+No provider-network or hardware-speaker latency claim follows from these tests.
+
+Before merge, a human records the date, candidate revision, OS, browser,
+screen reader, pass/fail results, and defects for both VoiceOver with Safari
+and NVDA with Chrome or Edge. Use a queue with more than two hundred songs,
+a split-file album, and duplicate Tracks in Library and Now Playing. Check
+list and song positions, Tab entry and exit across virtual gaps, logical
+reordering, Escape and Tab cancellation, focus return, row menus, Show all
+with browse mode and browser Find, and 200% zoom with reduced motion.
+The expected limitation of windowed browse mode must be acknowledged.
+Follow [Manual checks](Accessibility.md#manual-checks); automated role
+assertions and general approval do not substitute for the human record.
 
 ### Playing-badge rendering
 

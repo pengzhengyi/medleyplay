@@ -1,0 +1,326 @@
+import { type Locator, type Page, expect, test } from "@playwright/test";
+import type { Queue } from "../../src/player/queue";
+
+test.beforeEach(async ({ page }) => {
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  await page.route(
+    (url) => url.origin !== "http://127.0.0.1:4498",
+    (route) => route.abort(),
+  );
+  await page.goto("/queue-windowing.html");
+  await expect(page.getByRole("button", { name: "Show all", exact: true })).toBeVisible();
+});
+
+async function scrollTo(queue: Locator, offset: number) {
+  await queue.evaluate((pane, top) => {
+    pane.scrollTop = top;
+  }, offset);
+  await expect.poll(() => queue.locator("ol > li").count()).toBeGreaterThan(0);
+  await queue.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
+async function anchorOf(queue: Locator) {
+  return queue.evaluate((pane) => {
+    const top = pane.getBoundingClientRect().top;
+    const row = [...pane.querySelectorAll<HTMLElement>("ol > li")].find(
+      (row) => row.getBoundingClientRect().bottom > top + 1,
+    );
+    if (!row?.dataset.queueRow) throw new Error("Missing visible queue row");
+    return { key: row.dataset.queueRow, offset: row.getBoundingClientRect().top - top };
+  });
+}
+
+async function clickWithoutFocus(control: Locator) {
+  await control.evaluate((element) => {
+    (element as HTMLButtonElement).click();
+  });
+}
+
+async function openModalQueue(page: Page) {
+  await page.getByRole("button", { name: "Open Now Playing", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Now Playing" });
+  await expect(dialog).toBeVisible();
+  const queue = dialog.locator("#now-playing-queue");
+  await expect(queue.getByRole("button", { name: "Show all", exact: true })).toBeVisible();
+  return { dialog, queue };
+}
+
+test("real Now Playing scopes menus, keyboard movement, and Escape with both panels mounted", async ({
+  page,
+}) => {
+  const { dialog, queue } = await openModalQueue(page);
+  await expect(page.locator("#queue")).toBeAttached();
+  await expect(queue).toHaveCSS("backdrop-filter", "blur(24px)");
+  const source = queue.getByRole("button", { name: "Reorder Song 0002", exact: true });
+  await source.focus();
+  await page.keyboard.press("Space");
+  for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+
+  await expect(dialog).toBeVisible();
+  await expect(queue).toBeVisible();
+  await expect(source).toBeFocused();
+  await expect(page.locator("#queue [aria-pressed=true]")).toHaveCount(0);
+  await queue.getByRole("button", { name: "Up next actions for Song 0002", exact: true }).click();
+  const menu = dialog.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Move to end" }).click();
+  await expect(
+    queue.getByRole("button", { name: "Up next actions for Song 0002", exact: true }),
+  ).toBeFocused();
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId("moves")).toHaveText("1");
+  await expect.poll(() => page.locator("#queue ol > li").count()).toBeLessThan(40);
+  await expect.poll(() => queue.locator("ol > li").count()).toBeLessThan(40);
+});
+
+test("the pointer overlay uses viewport coordinates inside the real modal portal", async ({
+  page,
+}) => {
+  const { dialog, queue } = await openModalQueue(page);
+  const source = queue.getByRole("button", { name: "Reorder Song 0002", exact: true });
+  const box = await source.boundingBox();
+  if (!box) throw new Error("Missing modal drag source");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30, { steps: 5 });
+  const overlay = dialog.locator(".queue-drag-preview");
+  await expect(overlay).toBeVisible();
+  const preview = await overlay.boundingBox();
+  const pane = await queue.boundingBox();
+  if (!preview || !pane) throw new Error("Missing overlay geometry");
+  expect(preview.x).toBeGreaterThanOrEqual(pane.x - 3);
+  expect(preview.x + preview.width).toBeLessThanOrEqual(pane.x + pane.width + 3);
+  expect(preview.y).toBeGreaterThanOrEqual(pane.y - 3);
+  expect(preview.y + preview.height).toBeLessThanOrEqual(pane.y + pane.height + 3);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await expect(overlay).toHaveCount(0);
+  await expect(page.getByTestId("moves")).toHaveText("0");
+});
+
+test("closing and reopening the modal resets only that panel's full-list choice", async ({
+  page,
+}) => {
+  const { dialog, queue } = await openModalQueue(page);
+  await queue.getByRole("button", { name: "Show all", exact: true }).click();
+  await expect(queue.locator("ol > li")).toHaveCount(500);
+  await expect.poll(() => page.locator("#queue ol > li").count()).toBeLessThan(40);
+  await page.keyboard.press("Escape");
+  await expect(queue).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Up next", exact: true }).click();
+  await expect(
+    dialog.locator("#now-playing-queue").getByRole("button", { name: "Show all", exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => dialog.locator("#now-playing-queue ol > li").count()).toBeLessThan(40);
+});
+
+test("folding a group above the viewport preserves the visible entry and its offset", async ({
+  page,
+}) => {
+  const queue = page.locator("#queue");
+  await scrollTo(queue, 1150);
+  await queue.getByRole("button", { name: "Hide the songs of Group of ten" }).focus();
+  await scrollTo(queue, 10_000);
+  const before = await anchorOf(queue);
+  await clickWithoutFocus(queue.getByRole("button", { name: "Hide the songs of Group of ten" }));
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  expect(Math.abs((await anchorOf(queue)).offset - before.offset)).toBeLessThan(3);
+  await clickWithoutFocus(queue.getByRole("button", { name: "Show the songs of Group of ten" }));
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  expect(Math.abs((await anchorOf(queue)).offset - before.offset)).toBeLessThan(3);
+});
+
+test("folding the visible song's group keeps its heading in view instead of jumping to the top", async ({
+  page,
+}) => {
+  const queue = page.locator("#queue");
+  await scrollTo(queue, 1450);
+  const before = await anchorOf(queue);
+  expect(before.key).toMatch(/^entry:2[1-9]$/);
+  await clickWithoutFocus(queue.getByRole("button", { name: "Hide the songs of Group of ten" }));
+
+  await expect(
+    queue.getByRole("button", { name: "Show the songs of Group of ten" }),
+  ).toBeInViewport();
+  await expect.poll(() => queue.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(500);
+  await expect(page.getByTestId("moves")).toHaveText("0");
+});
+
+test("duplicate Track rows keep their exact entry identity through anchor changes and playback", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Duplicate song 50" }).click();
+  const queue = page.locator("#queue");
+  const duplicate = queue.locator('[data-queue-row="duplicate:50"]');
+  await duplicate.locator(".handle").focus();
+  await scrollTo(queue, await queue.evaluate((pane) => pane.scrollHeight));
+  const before = await anchorOf(queue);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
+  expect(Math.abs((await anchorOf(queue)).offset - before.offset)).toBeLessThan(3);
+  await duplicate.locator(".entry-title").click();
+
+  await expect(page.getByTestId("current")).toHaveText("duplicate:50");
+  await expect(page.getByTestId("action")).toHaveText("play:duplicate:50");
+});
+
+test("removing the visible anchor preserves the next surviving row", async ({ page }) => {
+  const queue = page.locator("#queue");
+  await scrollTo(queue, 3000);
+  const source = queue.locator('[data-queue-row="entry:50"]');
+  await source.locator(".handle").focus();
+  await queue.evaluate((pane) => {
+    const source = pane.querySelector('[data-queue-row="entry:50"]');
+    if (!source) throw new Error("Missing anchor row");
+    pane.scrollTop += source.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  });
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe("entry:50");
+  await page.getByRole("button", { name: "Remove song 50", exact: true }).click();
+
+  await expect.poll(async () => (await anchorOf(queue)).key).toBe("entry:51");
+  await expect.poll(() => queue.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(500);
+});
+
+test("duplicate Tracks stay separate through menu and logical keyboard moves", async ({ page }) => {
+  await page.getByRole("button", { name: "Duplicate song 50" }).click();
+  const duplicate = page.locator('#queue [data-queue-row="duplicate:50"]');
+  await duplicate.locator(".queue-more").click();
+  await page.getByRole("menuitem", { name: "Move to top" }).click();
+  await expect(page.getByTestId("action")).toHaveText("move:duplicate:50:0");
+  await duplicate.locator(".handle").focus();
+  await page.keyboard.press("Space");
+  for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+
+  await expect(page.getByTestId("action")).toHaveText("move:duplicate:50:30");
+  const queue = JSON.parse((await page.getByTestId("queue").textContent()) ?? "null") as Queue;
+  expect(queue.entries[31]?.key).toBe("duplicate:50");
+  expect(
+    queue.entries
+      .filter((entry) => entry.trackId === 50)
+      .map((entry) => entry.key)
+      .sort(),
+  ).toEqual(["duplicate:50", "entry:50"]);
+  expect(new Set(queue.entries.map((entry) => entry.key)).size).toBe(queue.entries.length);
+  expect(queue.position).toBe(0);
+});
+
+test("the full-list choice survives an empty queue without affecting another panel", async ({
+  page,
+}) => {
+  const queue = page.locator("#queue");
+  await queue.getByRole("button", { name: "Show all", exact: true }).click();
+  await queue.getByRole("button", { name: "Clear Up next", exact: true }).click();
+  await expect(
+    queue.getByText("Nothing queued. Add a Track from the list to play it later."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reset queue" }).click();
+
+  await expect(queue.getByRole("button", { name: "Show fewer", exact: true })).toBeVisible();
+  await expect(queue.locator("ol > li")).toHaveCount(500);
+  const modal = await openModalQueue(page);
+  await expect(modal.queue.getByRole("button", { name: "Show all", exact: true })).toBeVisible();
+  await expect.poll(() => modal.queue.locator("ol > li").count()).toBeLessThan(40);
+});
+
+test("a panel at the top stays at zero after Next and a fold", async ({ page }) => {
+  const queue = page.locator("#queue");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(queue).toHaveJSProperty("scrollTop", 0);
+  await queue.getByRole("button", { name: "Collapse all", exact: true }).click();
+  await expect(queue).toHaveJSProperty("scrollTop", 0);
+});
+
+async function trackGestureListeners(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const scripts = new Set<string>();
+  session.on("Debugger.scriptParsed", (script: { url: string; scriptId: string }) => {
+    if (script.url.startsWith("http://127.0.0.1:4498/assets/")) scripts.add(script.scriptId);
+  });
+  await session.send("Debugger.enable");
+  expect(scripts.size).toBeGreaterThan(0);
+  const snapshot = async () => {
+    const found: string[] = [];
+    for (const target of ["window", "document"]) {
+      const remote = (await session.send("Runtime.evaluate", { expression: target })) as {
+        result: { objectId: string };
+      };
+      const reply = (await session.send("DOMDebugger.getEventListeners", {
+        objectId: remote.result.objectId,
+      })) as {
+        listeners: {
+          type: string;
+          useCapture: boolean;
+          scriptId: string;
+          lineNumber: number;
+          columnNumber: number;
+        }[];
+      };
+      for (const listener of reply.listeners) {
+        if (scripts.has(listener.scriptId)) {
+          found.push(
+            `${target}:${listener.type}:${String(listener.useCapture)}:${listener.scriptId}:${String(listener.lineNumber)}:${String(listener.columnNumber)}`,
+          );
+        }
+      }
+      await session.send("Runtime.releaseObject", { objectId: remote.result.objectId });
+    }
+    return found.sort();
+  };
+  return { snapshot, close: () => session.detach() };
+}
+
+for (const touch of [false, true]) {
+  test(`${touch ? "touch" : "pointer"} mutation cancels the drop and releases gesture listeners`, async ({
+    page,
+  }) => {
+    if (touch) await page.setViewportSize({ width: 390, height: 844 });
+    const listeners = await trackGestureListeners(page);
+    const baseline = await listeners.snapshot();
+    const source = page.getByRole("button", { name: "Reorder Song 0002", exact: true });
+    const box = await source.boundingBox();
+    if (!box) throw new Error("Missing drag source");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const session = await page.context().newCDPSession(page);
+    if (touch) {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 15, { steps: 3 });
+    }
+    await expect(page.locator(".queue-drag-preview")).toBeVisible();
+    await expect
+      .poll(async () => (await listeners.snapshot()).length)
+      .toBeGreaterThan(baseline.length);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("queue-prototype-next"));
+    });
+    await expect(page.getByTestId("current")).toHaveText("entry:2");
+    await expect(page.locator(".queue-drag-preview")).toHaveCount(0);
+    if (touch)
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    else await page.mouse.up();
+    await session.detach();
+
+    await expect(page.getByTestId("moves")).toHaveText("0");
+    await expect.poll(listeners.snapshot).toEqual(baseline);
+    const next = page.getByRole("button", { name: "Reorder Song 0003", exact: true });
+    await next.dragTo(page.getByRole("button", { name: "Reorder Song 0005", exact: true }), {
+      steps: 10,
+    });
+    await expect(page.getByTestId("moves")).toHaveText("1");
+    await expect.poll(listeners.snapshot).toEqual(baseline);
+    await listeners.close();
+  });
+}

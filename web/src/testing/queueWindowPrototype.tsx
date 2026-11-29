@@ -1,29 +1,33 @@
 /** @file An isolated synthetic queue for testing windowed interactions without a server. */
 
 import "@picocss/pico/css/pico.jade.min.css";
-import { useReducer, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "../index.css";
 import { EMPTY, reduce, type Entry } from "../player/queue";
+import { NO_FAVORITES } from "../library/favoriteGroups";
 import type { Player } from "../player/usePlayer";
 import { QueuePanel } from "../views/QueuePanel";
+import { NowPlaying } from "../views/NowPlaying";
+import type { TrackMenuActions } from "../views/TrackMenu";
 import { trackOf } from "./tracks";
 
 const requestedSize = Number(new URL(location.href).searchParams.get("count") ?? 500);
 const size = [500, 7000].includes(requestedSize) ? requestedSize : 500;
+const fileId = size + 1;
 const songs = Array.from({ length: size }, (_, index) =>
   trackOf(index + 1, `Song ${String(index + 1).padStart(4, "0")}`, {
     artist: "Synthetic artist",
     duration_ms: 60_000,
-    segment_of: index >= 20 && index < 30 ? 501 : null,
+    segment_of: index >= 20 && index < 30 ? fileId : null,
   }),
 );
 const tracks = new Map([
   ...songs.map((track) => [track.id, track] as const),
   [
-    501,
-    trackOf(501, "Group of ten", { kind: "album", kind_reason: "split", split: true }),
+    fileId,
+    trackOf(fileId, "Group of ten", { kind: "album", kind_reason: "split", split: true }),
   ] as const,
 ]);
 const entries: Entry[] = songs.map((track) => ({
@@ -33,6 +37,19 @@ const entries: Entry[] = songs.map((track) => ({
 const initial = { ...EMPTY, entries };
 const noop = () => undefined;
 const sleep = { endsAt: null, setAt: null, start: noop, stop: noop };
+const menuActions: TrackMenuActions = {
+  onPlayNext: noop,
+  onAdd: noop,
+  onAddToPlaylist: noop,
+  onEditDetails: noop,
+  onMatchLyrics: noop,
+  canFind: () => false,
+  onFind: noop,
+  onEditSongs: noop,
+  onAddFile: noop,
+  onSetKind: noop,
+  onRate: noop,
+};
 
 globalThis.fetch = () =>
   Promise.resolve(new Response("[]", { headers: { "Content-Type": "application/json" } }));
@@ -41,6 +58,17 @@ export function Prototype() {
   const [queue, dispatch] = useReducer(reduce, initial);
   const [moves, setMoves] = useState(0);
   const [lastAction, setLastAction] = useState("");
+  const [nowPlaying, setNowPlaying] = useState(false);
+  const [modalQueue, setModalQueue] = useState(true);
+  useEffect(() => {
+    const advance = () => {
+      dispatch({ type: "next" });
+    };
+    window.addEventListener("queue-prototype-next", advance);
+    return () => {
+      window.removeEventListener("queue-prototype-next", advance);
+    };
+  }, []);
   const player: Player = {
     queue,
     status: { kind: "paused" },
@@ -84,6 +112,7 @@ export function Prototype() {
     handoff: () => undefined,
     take: noop,
   };
+  const current = tracks.get(queue.entries[queue.position]?.trackId ?? 1);
   return (
     <main className="prototype">
       <h1>Queue windowing prototype</h1>
@@ -98,6 +127,29 @@ export function Prototype() {
           Reset queue
         </button>
         <button onClick={player.next}>Next</button>
+        <button
+          onClick={() => {
+            dispatch({ type: "remove", key: "entry:50" });
+          }}
+        >
+          Remove song 50
+        </button>
+        <button
+          disabled={queue.entries.some((entry) => entry.key === "duplicate:50")}
+          onClick={() => {
+            dispatch({ type: "add", entry: { key: "duplicate:50", trackId: 50 } });
+          }}
+        >
+          Duplicate song 50
+        </button>
+        <button
+          onClick={() => {
+            setModalQueue(true);
+            setNowPlaying(true);
+          }}
+        >
+          Open Now Playing
+        </button>
         <button
           onClick={() => {
             document.documentElement.style.fontSize = document.documentElement.style.fontSize
@@ -117,6 +169,28 @@ export function Prototype() {
       <output hidden data-testid="queue">
         {JSON.stringify(queue)}
       </output>
+      {nowPlaying && current && (
+        <NowPlaying
+          player={player}
+          sleep={sleep}
+          track={current}
+          tracks={tracks}
+          onFavorite={noop}
+          favorites={NO_FAVORITES}
+          onFavoriteArtist={noop}
+          onFavoriteAlbum={noop}
+          menuActions={menuActions}
+          lyrics={null}
+          queueOpen={modalQueue}
+          onToggleQueue={() => {
+            setModalQueue((was) => !was);
+          }}
+          onClose={() => {
+            setNowPlaying(false);
+          }}
+          windowedQueue
+        />
+      )}
     </main>
   );
 }

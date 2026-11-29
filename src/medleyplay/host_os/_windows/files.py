@@ -147,7 +147,9 @@ def _once(action: Callable[[], object]) -> None:
         action()
     except PermissionError as error:
         if error.winerror in {_ACCESS_DENIED, _SHARING_VIOLATION}:
-            raise FileBusyError(*error.args) from error
+            raise FileBusyError(
+                error.errno, error.strerror, error.filename, error.winerror, error.filename2
+            ) from error
         raise
 
 

@@ -74,14 +74,17 @@ def _read_whole(path: Path) -> bytes | None:
     """Read a cover or thumbnail whole, so its file is let go before the reply is sent.
 
     A sweep or a new thumbnail can then replace or remove it while a slow client is
-    still downloading, on Windows too.
+    still downloading, on Windows too. A cover is at most `MAX_COVER_BYTES`, so it is
+    held in memory rather than streamed, and its immutable name stands in for the
+    `ETag` a file response would send.
     """
     try:
         descriptor = open_read(path)
     except OSError:
         return None
     with os.fdopen(descriptor, "rb") as file:
-        return file.read(MAX_COVER_BYTES + 1)
+        data = file.read(MAX_COVER_BYTES + 1)
+    return None if len(data) > MAX_COVER_BYTES else data
 
 
 @router.put(

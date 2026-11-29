@@ -19,6 +19,7 @@
     "creationflags",
     "ctypes",
     "demuxers",
+    "EADDRINUSE",
     "EFBIG",
     "ELOOP",
     "ENOTDIR",

@@ -18,12 +18,17 @@ export interface SyncLine {
 const TIME = /^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/u;
 const TAG = /^\[[a-z]+:.*\]$/iu;
 
+/** Whether a whole line such as `[ti:Title]` is an LRC metadata tag. */
+export function isLrcMetadata(line: string): boolean {
+  return TAG.test(line.trim());
+}
+
 /** Return the lines of `text` to sync, each with the first time it is stamped at; tags and blank lines left out. */
 export function linesOf(text: string): SyncLine[] {
   const lines: SyncLine[] = [];
   for (const row of text.split(/\r\n|\r|\n/u)) {
     let rest = row.trim();
-    if (rest === "" || (TAG.test(rest) && !TIME.test(rest))) {
+    if (rest === "" || isLrcMetadata(rest)) {
       continue;
     }
     let at_ms: number | null = null;

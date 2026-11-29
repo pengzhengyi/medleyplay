@@ -97,6 +97,23 @@ test(
     await scan(page, "Edit details is loaded", info);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await more.press("Enter");
+    await edit.press("Enter");
+    await dialog.locator("summary").filter({ hasText: "Fixture album" }).press("Enter");
+    const disc = dialog.getByRole("spinbutton", { name: "Disc number" });
+    await expect(disc).toHaveCount(0);
+    const addDisc = dialog.getByRole("button", { name: "Add disc number" });
+    await addDisc.focus();
+    await scan(page, "Album fields with disc number hidden, dark phone", info);
+    await addDisc.press("Enter");
+    await expect(disc).toBeFocused();
+    await scan(page, "Album fields with disc number open, dark phone", info);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
   },
 );
 

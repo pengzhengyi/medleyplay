@@ -7100,6 +7100,13 @@ button.link-button {
   text-underline-offset: 0.15em;
 }
 
+button.link-button.detail-disc-action {
+  grid-column: span 2;
+  place-self: center start;
+  min-height: 2rem;
+  font-size: 0.85rem;
+}
+
 .song-rows {
   display: flex;
   flex-direction: column;

@@ -38,8 +38,8 @@ console command says the console is unavailable on this system.
 - [x] A parent process stops the server gracefully by closing its standard input.
 - [x] The data folder defaults to `%LOCALAPPDATA%\medleyplay\data`, beside the
       runtime folder `%LOCALAPPDATA%\medleyplay\run`.
-- [ ] A data folder created elsewhere is readable by its owner alone.
-- [ ] Secrets, including linked-account logins longer than one credential holds,
+- [x] A data folder created elsewhere is readable by its owner alone.
+- [x] Secrets, including linked-account logins longer than one credential holds,
       are kept in the Windows Credential Manager.
 - [x] The plugin host and each Job run in a child process with no console of its
       own. Killing one ends every process it started, and a server that dies
@@ -49,7 +49,7 @@ console command says the console is unavailable on this system.
       and deleted.
 - [x] Downloads publish durably, playback streams, covers and thumbnails are
       written.
-- [ ] Joined album downloads keep their size limit.
+- [x] Joined album downloads keep their size limit.
 - [ ] The full test suite runs on `windows-latest`; tests of a POSIX-only
       feature are marked and skipped there.
 
@@ -69,8 +69,8 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 | `processes` | `NEW_SESSION` and `CREATION_FLAGS` for `Popen`; `ChildTree(process)` with `kill()` and `close()`; `HANDS_DOWN_DESCRIPTORS`; `end_stale(pid, still_running)`; `end_own_tree()` | a new session; `os.killpg`; descriptors handed down | `CREATE_NEW_PROCESS_GROUP` and `CREATE_NO_WINDOW`; a Job Object per child with kill-on-close; `TerminateJobObject`; a stale child waited for, never killed by id |
 | `memory` | `peak_memory()` in bytes | `resource.getrusage` | `GetProcessMemoryInfo` peak pagefile usage |
 | `limits` | `file_size_limit(max_bytes)` raising `FileTooLargeError`; `ENFORCES_FILE_SIZE` | `RLIMIT_FSIZE`, with `SIGXFSZ` ignored | no limit; the caller checks the size |
-| `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `runtime_root()`, `runtime_prefix()` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; `/tmp` and `medleyplay-<uid>-` | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay\run` and `medleyplay-` |
-| `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; a protected owner-only access list set with `icacls`; false |
+| `locations` | `user_home()`, `canonical_folder(path)`, `spelling_key(path)`, `runtime_root()`, `runtime_prefix()`, `names_a_stream(path)` | the account's home from `pwd`; the stored spelling on a Mac; a key folding case and normalization on a Mac; `/tmp` and `medleyplay-<uid>-`; never | the profile; `resolve`; a key folding case; `%LOCALAPPDATA%\medleyplay\run` and `medleyplay-`; a `:` after the drive |
+| `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; for a new folder, a protected access list for the account, the system and administrators set with `icacls`, the folder removed again if that fails; false |
 
 Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread`, the
 `os.O_NOFOLLOW` family, `os.killpg`, `os.link` and `os.replace` outside
@@ -134,12 +134,14 @@ removed through `host_os.files`.
     "Authenticated Users".
 11. **Long secrets are split.** The Credential Manager keeps about 1,280
     characters in one credential, and a linked-account login can be far longer.
-    On Windows the secrets store splits a long value across numbered credentials
-    and joins them back, and it uses the WinVault backend by name, as macOS names
-    the Keychain.
+    On Windows the secrets store splits a value longer than 1,200 characters into
+    `name#1`, `name#2` and so on, under a head that counts them, and joins them
+    back; a missing part reads as no secret rather than a shorter one. It uses the
+    WinVault backend by name, as macOS names the Keychain.
 12. **The joined album limit on Windows.** POSIX keeps `RLIMIT_FSIZE`. On Windows
-    ffmpeg runs with `-fs` at the limit, and a result at the limit, or shorter
-    than its parts together, is a failure rather than a truncated album.
+    ffmpeg runs with `-fs` at the limit, which stops it a few hundred kilobytes
+    past it, so the disk never fills. A result within a second of audio of the
+    limit, or past it, is a failure rather than a truncated album.
 13. **Windows paths.** A library path holding `:` is refused, since it would
     name an alternate data stream. Instance keys fold case on Windows, as on a
     Mac. Paths over 260 characters need Windows' long-path setting; the desktop

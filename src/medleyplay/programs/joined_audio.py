@@ -12,13 +12,16 @@ from pathlib import Path
 from typing import IO, Final
 
 from medleyplay.download_limits import JOIN_OUTPUT_KBPS
-from medleyplay.host_os.limits import FileTooLargeError, file_size_limit
+from medleyplay.host_os.limits import ENFORCES_FILE_SIZE, FileTooLargeError, file_size_limit
 from medleyplay.plugin_host.job import AnswerFailedError
 
 _CHANNELS: Final = 2
 _SAMPLE_RATE: Final = 48000
 _PCM: Final = ("-f", "f32le", "-ar", str(_SAMPLE_RATE), "-ac", str(_CHANNELS))
 _TOOL_TIMEOUT: Final = 540
+# Where the system sets no limit on a file's size, FFmpeg stops at the limit itself, so an
+# album within a second of audio of it may have been cut short.
+_CUT_SHORT_MARGIN: Final = JOIN_OUTPUT_KBPS * 1000 // 8
 
 
 def join_tools() -> tuple[str, str] | None:
@@ -52,7 +55,10 @@ def join_audio(
     """Encode the inputs in order and return the validated album's duration in milliseconds."""
     ffmpeg, ffprobe = tools
     with file_limit(max_bytes):
-        _encode(ffmpeg, inputs, output, on_part)
+        _encode(ffmpeg, inputs, output, max_bytes, on_part)
+    if not ENFORCES_FILE_SIZE and output.stat().st_size + _CUT_SHORT_MARGIN >= max_bytes:
+        message = "FFmpeg stopped the joined album at its file-size limit."
+        raise AnswerFailedError(message, kind="invalid")
     report = _run(
         [
             ffprobe,
@@ -77,6 +83,7 @@ def _encode(
     ffmpeg: str,
     inputs: Sequence[Path],
     output: Path,
+    max_bytes: int,
     on_part: Callable[[int], None] | None,
 ) -> None:
     args = [
@@ -98,6 +105,7 @@ def _encode(
         f"{JOIN_OUTPUT_KBPS}k",
         "-movflags",
         "+faststart",
+        *(() if ENFORCES_FILE_SIZE else ("-fs", str(max_bytes))),
         str(output),
     ]
     try:

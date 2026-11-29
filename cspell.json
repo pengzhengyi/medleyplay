@@ -36,6 +36,7 @@
     "samestat",
     "setrlimit",
     "SIGXFSZ",
+    "SYSTEMROOT",
     "testsrc",
     "winerror",
     "yuva",

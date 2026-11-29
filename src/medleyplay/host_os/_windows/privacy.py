@@ -1,7 +1,12 @@
 """Whether a file or folder is this account's alone, on Windows."""
 
+import contextlib
+import csv
+import functools
 import os
+import subprocess  # nosec B404 -- the system's own icacls and whoami, without a shell
 import sys
+from pathlib import Path
 from typing import Final
 
 assert sys.platform == "win32"  # noqa: S101  # nosec B101 -- mypy checks this module as Windows only
@@ -18,3 +23,61 @@ def owned_privately(info: os.stat_result) -> bool:
     """
     del info
     return True
+
+
+_SYSTEM: Final = "*S-1-5-18"
+_ADMINISTRATORS: Final = "*S-1-5-32-544"
+_FULL_CONTROL: Final = ":(OI)(CI)F"
+_TOOL_TIMEOUT: Final = 30
+
+
+def _system_tool(name: str) -> str:
+    return str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / name)
+
+
+@functools.cache
+def _own_sid() -> str:
+    # `whoami /user` prints one CSV row: the account's name and its SID.
+    printed = subprocess.run(  # noqa: S603  # nosec B603 -- the system's whoami, fixed arguments
+        [_system_tool("whoami.exe"), "/user", "/fo", "csv", "/nh"],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=_TOOL_TIMEOUT,
+    ).stdout
+    [[_, sid]] = list(csv.reader(printed.splitlines()))
+    return sid
+
+
+def make_private_folder(path: Path) -> None:
+    """Create the folder `path`, and any parents, readable by this account alone.
+
+    A new folder gets a protected access list for this account, the system and
+    administrators, so a folder on another drive doesn't inherit access for every
+    signed-in account. If that fails, the new folder is removed again, so the next
+    start tries again rather than keeping a folder others may read. A folder that
+    already exists is left as it is.
+    """
+    if path.is_dir():
+        return
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        subprocess.run(  # noqa: S603  # nosec B603 -- the system's icacls, fixed arguments
+            [
+                _system_tool("icacls.exe"),
+                str(path),
+                "/inheritance:r",
+                "/grant:r",
+                f"*{_own_sid()}{_FULL_CONTROL}",
+                f"{_SYSTEM}{_FULL_CONTROL}",
+                f"{_ADMINISTRATORS}{_FULL_CONTROL}",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=_TOOL_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        with contextlib.suppress(OSError):
+            path.rmdir()
+        message = f"Could not make {path} private to this account: {type(error).__name__}."
+        raise PermissionError(message) from error

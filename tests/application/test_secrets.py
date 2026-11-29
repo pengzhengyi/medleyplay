@@ -12,6 +12,7 @@ from keyring.errors import KeyringLocked, PasswordDeleteError
 
 from medleyplay.application.secrets import KeychainSecrets
 from medleyplay.domain.errors import KeychainUnavailableError
+from medleyplay.domain.linked_accounts import KEYCHAIN_SERVICE
 
 
 class MemoryKeyring(KeyringBackend):
@@ -49,6 +50,15 @@ class StalledKeyring(MemoryKeyring):
 class LockedKeyring(MemoryKeyring):
     def set_password(self, service: str, username: str, password: str) -> None:
         raise KeyringLocked
+
+
+class SmallKeyring(MemoryKeyring):
+    """A store that keeps at most twenty characters per secret, as a credential has a size."""
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        if len(password) > 20:
+            raise ValueError(password)
+        super().set_password(service, username, password)
 
 
 def test_a_secret_is_kept_replaced_and_forgotten() -> None:
@@ -98,3 +108,59 @@ def test_the_real_keychain_keeps_and_forgets_a_secret() -> None:
     finally:
         secrets.delete(name)
     assert secrets.get(name) is None
+
+
+def test_a_secret_longer_than_one_credential_is_kept_in_parts() -> None:
+    backend = SmallKeyring()
+    secrets = KeychainSecrets(backend=backend, part_length=10)
+
+    secrets.set("3:bilibili", "SESSDATA=" + "x" * 25)
+
+    assert secrets.get("3:bilibili") == "SESSDATA=" + "x" * 25
+    assert sorted(name for _, name in backend.items) == [
+        "3:bilibili",
+        "3:bilibili#1",
+        "3:bilibili#2",
+        "3:bilibili#3",
+        "3:bilibili#4",
+    ]
+
+
+def test_a_shorter_secret_replacing_a_split_one_leaves_no_parts_behind() -> None:
+    backend = SmallKeyring()
+    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets.set("3:bilibili", "y" * 35)
+
+    secrets.set("3:bilibili", "short")
+
+    assert (secrets.get("3:bilibili"), list(backend.items)) == (
+        "short",
+        [(KEYCHAIN_SERVICE, "3:bilibili")],
+    )
+
+
+def test_forgetting_a_split_secret_forgets_every_part() -> None:
+    backend = SmallKeyring()
+    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets.set("3:bilibili", "z" * 35)
+
+    secrets.delete("3:bilibili")
+
+    assert (secrets.get("3:bilibili"), backend.items) == (None, {})
+
+
+def test_a_split_secret_missing_a_part_is_not_returned_cut_short() -> None:
+    backend = SmallKeyring()
+    secrets = KeychainSecrets(backend=backend, part_length=10)
+    secrets.set("3:bilibili", "w" * 35)
+    del backend.items[KEYCHAIN_SERVICE, "3:bilibili#2"]
+
+    assert secrets.get("3:bilibili") is None
+
+
+def test_a_secret_that_reads_like_a_split_mark_is_kept_as_written() -> None:
+    secrets = KeychainSecrets(backend=SmallKeyring(), part_length=10)
+
+    secrets.set("3:bilibili", "medleyplay-split:2")
+
+    assert secrets.get("3:bilibili") == "medleyplay-split:2"

@@ -127,6 +127,9 @@ jobs:
         run: >-
           uv run pytest tests/test_architecture.py tests/host_os
           tests/application/test_download_files.py
+          tests/application/test_secrets.py
+          tests/application/test_libraries.py::test_a_root_naming_a_stream_on_windows_is_refused
+          tests/programs/test_joined_audio.py
           tests/application/test_downloads.py::test_the_sweep_on_windows_leaves_a_file_another_process_holds_for_next_time
           tests/test_cli.py::test_the_server_runs_and_stops_once_its_input_closes
           tests/test_server.py::test_a_second_server_on_the_same_data_folder_is_refused

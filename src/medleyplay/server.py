@@ -80,6 +80,7 @@ from medleyplay.application.thumbnails import (
 from medleyplay.application.video_lookups import LOOKUP_KIND, VideoLookups
 from medleyplay.config import CONFIG_FILE, Config, load_config
 from medleyplay.host_os.locks import LockBusyError, lock
+from medleyplay.host_os.privacy import make_private_folder
 from medleyplay.local_runtime import data_access
 from medleyplay.persistence.database import database_url, make_engine, make_sessionmaker, migrate
 from medleyplay.persistence.revision import DatabaseRevision
@@ -227,7 +228,7 @@ def utc_now() -> datetime:
 
 def open_database(data_dir: Path) -> Engine:
     """Open the database in `data_dir`, creating the folder and migrating the schema."""
-    data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_private_folder(data_dir)
     engine = make_engine(database_url(data_dir))
     migrate(engine)
     return engine
@@ -488,7 +489,7 @@ def build_app(
     @asynccontextmanager
     async def run_in_background(app: FastAPI) -> AsyncIterator[None]:
         with data_access(settings.data_dir):
-            settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            make_private_folder(settings.data_dir)
             with hold_instance_lock(settings.data_dir):
                 engine = open_database(settings.data_dir)
                 try:

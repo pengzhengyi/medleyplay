@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from medleyplay import __version__
+from medleyplay.application.lan_sharing import LanSharing
 from medleyplay.console_settings import CONFIG_PATH
 from medleyplay.domain.errors import (
     BusyError,
@@ -49,6 +50,7 @@ from medleyplay.web import (
     image_links,
     image_search,
     jobs,
+    lan_sharing,
     libraries,
     linked_accounts,
     links,
@@ -98,6 +100,7 @@ type Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 ROUTERS: Final = (
     accounts.router,
     addresses.router,
+    lan_sharing.router,
     catalog.router,
     console_config.router,
     downloads.router,
@@ -146,6 +149,7 @@ def create_app(
     *,
     lifespan: Lifespan | None = None,
     client_dir: Path = CLIENT_DIR,
+    lan: LanSharing | None = None,
 ) -> FastAPI:
     """Return the app serving `services`, answering only requests addressed to `allowed_hosts`.
 
@@ -159,6 +163,8 @@ def create_app(
     app = FastAPI(title="medleyplay", version=__version__, lifespan=lifespan)
     app.state.services = services
     app.state.allowed_hosts = hosts
+    if lan is not None:
+        set_lan_sharing(app, lan)
     for router in ROUTERS:
         app.include_router(router)
     app.mount("/", client_app(client_dir))
@@ -169,6 +175,12 @@ def create_app(
     app.middleware("http")(devices.admit_devices)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
     return app
+
+
+def set_lan_sharing(app: FastAPI, lan: LanSharing) -> None:
+    """Expose the active LAN sharing policy to the API."""
+    app.state.share_address = lan.address
+    app.state.lan_sharing = lan
 
 
 def _handle_domain_error(_: Request, error: MedleyplayError) -> JSONResponse:

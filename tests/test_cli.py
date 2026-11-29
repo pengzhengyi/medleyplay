@@ -18,14 +18,16 @@ from typing import Never
 
 import pytest
 import uvicorn
+from fastapi.testclient import TestClient
 from pydantic import JsonValue
-from starlette.types import Receive, Scope, Send
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from medleyplay.__main__ import SHUTDOWN_GRACE_SECONDS, main, server_config
 from medleyplay.application.devices import Visit
 from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService
 from medleyplay.domain.devices import Admission
+from medleyplay.lan_sharing import ShareControl
 from medleyplay.local_runtime import data_migration
 from medleyplay.server import (
     Settings,
@@ -34,6 +36,7 @@ from medleyplay.server import (
     hold_instance_lock,
     open_database,
 )
+from tests.support.api import HOST_PEER, set_up_as_alice
 from tests.support.factories import PASSWORD, NewAccountFactory
 
 
@@ -249,6 +252,38 @@ def test_the_share_pilot_keeps_uvicorn_on_loopback(tmp_path: Path) -> None:
     assert exit_code == 0
     [(settings, host)] = started
     assert (settings.share_app, host) == (bundle, "127.0.0.1")
+
+
+def test_an_unavailable_share_helper_keeps_the_managed_host_on_loopback(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started: list[tuple[str, bool]] = []
+
+    def observe(
+        server: uvicorn.Server,
+        app: ASGIApp,
+        control: ShareControl,
+        port: int,
+        *,
+        console: socket.socket,
+    ) -> None:
+        assert console.family == socket.AF_UNIX
+        with TestClient(app, base_url="http://127.0.0.1", client=HOST_PEER) as client:
+            assert client.get("/api/setup").json()["set_up"] is False
+            set_up_as_alice(client)
+            sharing = client.get("/api/lan-sharing")
+            assert sharing.status_code == 200
+            assert sharing.json()["issue"] == "helper_unavailable"
+            started.append((server.config.host, control.available))
+
+    monkeypatch.setattr("medleyplay.lan_sharing.run_managed", observe)
+    monkeypatch.setattr("medleyplay.application.network.read_share_connection", lambda *_: None)
+
+    exit_code = main(["serve", "--share-app", str(data_dir / "missing.app")], platform="darwin")
+
+    assert exit_code == 0
+    assert started == [("127.0.0.1", False)]
+    assert "LAN sharing is unavailable" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("data_dir")

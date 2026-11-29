@@ -42,6 +42,8 @@ from medleyplay.application.image_links import ImageLinkService, image_link_kind
 from medleyplay.application.image_search import IMAGE_SEARCH, ImageSearchService, TavilyKeys
 from medleyplay.application.job_runner import JobProcesses, JobRunner
 from medleyplay.application.jobs import AnyJobKind, JobService
+from medleyplay.application.lan_profiles import LanProfiles
+from medleyplay.application.lan_sharing import LanSharing
 from medleyplay.application.libraries import LibraryService, scan_library_kind
 from medleyplay.application.linked_accounts import LinkedAccountService
 from medleyplay.application.links import LinkService
@@ -82,7 +84,7 @@ from medleyplay.persistence.database import database_url, make_engine, make_sess
 from medleyplay.persistence.revision import DatabaseRevision
 from medleyplay.plugin_host.client import HostCommand, PluginHost
 from medleyplay.plugin_host.loader import BUILT_IN_PLUGINS, plugin_names
-from medleyplay.web.app import create_app
+from medleyplay.web.app import create_app, set_lan_sharing
 from medleyplay.web.cached import CachedAnswers
 from medleyplay.web.deps import Services
 from medleyplay.web.pages import CLIENT_DIR
@@ -138,6 +140,9 @@ class PluginSource:
 
     package: str = BUILT_IN_PLUGINS
     command: HostCommand = field(default_factory=HostCommand)
+
+
+_BUILT_IN_SOURCE: Final = PluginSource()
 
 
 def default_data_dir(environ: Mapping[str, str], platform: str = sys.platform) -> Path:
@@ -204,7 +209,7 @@ def build_services(  # noqa: PLR0913, PLR0915
     *,
     config: Config = Config(),  # noqa: B008 -- a frozen value
     safe_mode: bool = False,
-    source: PluginSource = PluginSource(),
+    source: PluginSource = _BUILT_IN_SOURCE,
     kinds: Mapping[str, AnyJobKind] | None = None,
     secrets: Secrets | None = None,
 ) -> Services:
@@ -432,7 +437,7 @@ def _remote(clock: Clock, events: Events) -> RemoteService:
 
 def build_app(
     settings: Settings,
-    source: PluginSource = PluginSource(),
+    source: PluginSource = _BUILT_IN_SOURCE,
     *,
     sharing: "ShareControl | None" = None,
     secrets: Secrets | None = None,
@@ -464,22 +469,33 @@ def build_app(
                         secrets=secrets,
                     )
                     app.state.services = services
-                    async with _running_services(services, sharing):
+                    lan = (
+                        LanSharing(
+                            LanProfiles(make_sessionmaker(engine)),
+                            sharing,
+                            lambda address: network.read_share_connection(
+                                network.run_command, address
+                            ),
+                            services.accounts.is_set_up,
+                        )
+                        if sharing is not None
+                        else None
+                    )
+                    if lan is not None:
+                        set_lan_sharing(app, lan)
+                    async with _running_services(services, sharing, lan):
                         yield
                 finally:
                     engine.dispose()
 
-    app = create_app(
+    return create_app(
         None, settings.allowed_hosts, lifespan=run_in_background, client_dir=client_dir
     )
-    if sharing is not None:
-        app.state.share_address = sharing.address
-    return app
 
 
 @asynccontextmanager
 async def _running_services(
-    services: Services, sharing: "ShareControl | None"
+    services: Services, sharing: "ShareControl | None", lan: LanSharing | None
 ) -> AsyncIterator[None]:
     services.mode.start()
     try:
@@ -495,8 +511,8 @@ async def _running_services(
         services.cover_sweeper.start()
         try:
             async with (
-                sharing.serve(services.accounts.is_set_up)
-                if sharing is not None
+                sharing.serve(lan)
+                if sharing is not None and lan is not None
                 else contextlib.nullcontext()
             ):
                 yield

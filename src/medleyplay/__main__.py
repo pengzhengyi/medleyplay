@@ -367,7 +367,7 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
         if settings.capture_log:
             stack.enter_context(capture_logs(settings.data_dir))
         bundle = settings.share_app
-        control = _share_control(settings, bundle) if bundle is not None else None
+        control = _share_control(settings, bundle, port) if bundle is not None else None
         try:
             app = build_app(settings, sharing=control)
         except ConfigError:
@@ -425,10 +425,17 @@ def _require_mac_sharing(platform: str) -> None:
         raise ConfigError(message)
 
 
-def _share_control(settings: Settings, bundle: Path) -> "ShareControl":
+def _share_control(settings: Settings, bundle: Path, port: int) -> "ShareControl":
     from medleyplay.lan_sharing import ShareControl, signed_executable  # noqa: PLC0415
 
-    return ShareControl(settings.data_dir, signed_executable(bundle), settings.allowed_hosts)
+    try:
+        executable = signed_executable(bundle)
+    except ConfigError as error:
+        sys.stderr.write(f"LAN sharing is unavailable: {error}\n")
+        executable = None
+    return ShareControl(
+        settings.data_dir, executable, settings.allowed_hosts, port=port, bundle=bundle
+    )
 
 
 def _share(

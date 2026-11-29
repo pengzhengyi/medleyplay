@@ -1277,6 +1277,33 @@ export interface ModeSettings {
   readonly revision: number;
 }
 
+export type SharingMode = "off" | "manual" | "auto";
+
+export interface LanProfile {
+  readonly id: string;
+  readonly nickname: string;
+  readonly mode: SharingMode;
+  readonly revision: number;
+}
+
+export interface LanSharing {
+  readonly current: {
+    readonly id: string;
+    readonly stamp: string;
+    readonly address: string;
+  } | null;
+  readonly profiles: readonly LanProfile[];
+  readonly url: string | null;
+  readonly starting: boolean;
+  readonly issue:
+    | "helper_unavailable"
+    | "restart_required"
+    | "start_failed"
+    | "network_changed"
+    | "already_sharing"
+    | null;
+}
+
 /** The signed-in Account. */
 export interface Account {
   readonly id: number;
@@ -2178,6 +2205,16 @@ export const api = {
   /** Mark the network the server is on now metered, as `name`. */
   markMetered: (name: string) => call<MeteredNetwork>("POST", "/api/mode/metered", { name }),
   unmarkMetered: (id: number) => call<undefined>("DELETE", `/api/mode/metered/${String(id)}`),
+  lanSharing: () => call<LanSharing>("GET", "/api/lan-sharing"),
+  lanSharingStatus: () =>
+    call<Pick<LanSharing, "url" | "starting">>("GET", "/api/lan-sharing/status"),
+  saveLanProfile: (
+    id: string,
+    edit: Omit<LanProfile, "id"> & { readonly observed: string | null },
+  ) => call<LanSharing>("PUT", `/api/lan-sharing/profiles/${encodeURIComponent(id)}`, edit),
+  startLanSharing: (observed: string) =>
+    call<LanSharing>("POST", "/api/lan-sharing/start", { observed }),
+  stopLanSharing: () => call<LanSharing>("POST", "/api/lan-sharing/stop"),
   setFavorite: (trackId: number, favorite: boolean) =>
     call<Track>("PUT", `/api/tracks/${String(trackId)}/favorite`, { favorite }),
   /** The artists and albums you favorited. */

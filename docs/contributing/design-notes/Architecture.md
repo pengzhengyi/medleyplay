@@ -41,7 +41,7 @@
 | Scale | A household: a few Accounts, under ten devices at once, tens of thousands of Tracks |
 | Availability | Survives the plugin failures above; boots even when a plugin can't load; recovers from a restart mid-Job |
 | Change | Plugins change often; the core and the plugin API change rarely and on purpose |
-| Constraints | One maintainer; Python 3.14, FastAPI, SQLite; mypy strict; macOS first |
+| Constraints | One maintainer; Python 3.14, FastAPI, SQLite; mypy strict; macOS first, Linux and Windows supported |
 
 ## Options
 
@@ -76,7 +76,8 @@ flowchart LR
   call past its deadline kills the host, the core starts a new one, and the call
   fails.
 - **A Job process** runs one long call, such as a download or a scan. It starts in
-  its own process group, so cancelling a Job kills it and anything it spawned.
+  its own process group, or on Windows its own Job Object, so cancelling a Job
+  kills it and anything it spawned.
   It streams progress and then a result.
 - **The protocol** is JSON lines over pipes. Every message is a Pydantic model
   from the plugin API, validated on both sides.
@@ -177,8 +178,9 @@ tool behind them.
 
 - **One active Job per kind and target**, enforced by a partial unique index.
   Asking again returns the existing Job.
-- **Startup recovery:** kill the process group of each `running` Job whose
-  process still holds its lock, set them back to `queued`, and reconcile the
+- **Startup recovery:** end each `running` Job whose process still holds its
+  lock (its process group, or on Windows wait for the Job Object to end it), set
+  them back to `queued`, and reconcile the
   download folder against `download` rows: remove stray temporary files, and
   record or remove files with no row. How Jobs run is in [Jobs](Jobs.md).
 - **Completing a Download:** validate the result, rename the file into place, and
@@ -261,8 +263,9 @@ tool behind them.
 
 - A *linked account* is an Account's login on a site, such as Bilibili cookies.
   It is a credential for the whole site account.
-- **Stored in the macOS Keychain** through `keyring`, never in the database; the
-  data folder holds one only while a Job uses it.
+- **Stored in the macOS Keychain or the Windows Credential Manager** through
+  `keyring`, never in the database; the data folder holds one only while a Job
+  uses it.
 - **Used per Job:** the core writes a temporary owner-only copy into the Job's
   working folder and deletes it after the Job. The copy is read-only: an
   expired login is pasted again. How is in [Bilibili](Bilibili.md#linked-accounts).

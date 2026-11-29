@@ -1,6 +1,7 @@
 """The thumbnailer: smaller copies of a kept image, made by ffmpeg."""
 
 import json
+import os
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -96,8 +97,8 @@ def test_each_thumbnail_is_named_by_the_image_and_its_size_in_the_folder() -> No
 
     thumbnailer_over(programs).make_thumbnails(asked())
 
-    assert f"/data/jobs/41/{NAME}-small" in programs.ffmpeg
-    assert f"/data/jobs/41/{NAME}-medium" in programs.ffmpeg
+    assert os.path.join("/data/jobs/41", f"{NAME}-small") in programs.ffmpeg  # noqa: PTH118
+    assert os.path.join("/data/jobs/41", f"{NAME}-medium") in programs.ffmpeg  # noqa: PTH118
 
 
 def test_the_input_is_read_as_the_kind_its_bytes_say() -> None:

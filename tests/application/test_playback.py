@@ -386,6 +386,7 @@ def test_a_link_out_of_the_library_is_refused(
         liar.open_audio(source_id)
 
 
+@pytest.mark.posix_only
 def test_a_fifo_is_refused_without_waiting_for_a_writer(
     liar: PlaybackService, units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
 ) -> None:
@@ -441,6 +442,7 @@ def test_a_file_deleted_after_it_was_located_is_missing(
         liar.open_audio(source_id)
 
 
+@pytest.mark.posix_only
 def test_a_file_that_cant_be_opened_is_refused(
     liar: PlaybackService, units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
 ) -> None:

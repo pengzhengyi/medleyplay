@@ -98,6 +98,9 @@ def _http_stop(status: int, *, media: bool = False) -> RefusedError:
     return RefusedError(message, status=status, media=media)
 
 
+_OVER_LIMIT: Final = "The selected album parts exceed the temporary download limit."
+
+
 class BoundedDownloadError(Exception):
     """A transfer cannot complete within the joined Job's download contract."""
 
@@ -158,7 +161,7 @@ def _fetch(ydl: Any, url: str, max_bytes: int) -> bytes | None:  # noqa: ANN401 
     return data if len(data) <= max_bytes else None
 
 
-def download(
+def download(  # noqa: PLR0913 -- yt-dlp's options, every one by keyword
     url: str,
     *,
     formats: str,
@@ -167,16 +170,24 @@ def download(
     on_progress: OnProgress,
     proxy: str | None = None,
     bounded_http: bool = False,
+    max_bytes: int | None = None,
 ) -> Info:
     """Download the first of `formats` the site offers into `folder`, as `audio.<ext>`.
 
-    Every request goes through `proxy`, or direct when there is none.
+    Every request goes through `proxy`, or direct when there is none. With
+    `max_bytes`, a transfer stops at its first progress report when the site
+    states a larger length, and otherwise once its file passes that size.
+    yt-dlp's own `max_filesize` isn't used: it abandons the file without raising.
     """
 
     def hook(status: Mapping[str, Any]) -> None:
         if status.get("status") == "downloading":
-            total = status.get("total_bytes") or status.get("total_bytes_estimate")
-            on_progress(int(status.get("downloaded_bytes") or 0), int(total) if total else None)
+            done = int(status.get("downloaded_bytes") or 0)
+            stated = int(status.get("total_bytes") or 0)
+            if max_bytes is not None and max(done, stated) > max_bytes:
+                raise BoundedDownloadError(_OVER_LIMIT)
+            total = stated or status.get("total_bytes_estimate")
+            on_progress(done, int(total) if total else None)
 
     options = {
         **_base(cookie_file, proxy),
@@ -504,8 +515,7 @@ class _YoutubeDL(yt_dlp.YoutubeDL):  # type: ignore[misc] # yt-dlp ships no type
             )
             causes = (error, error.__context__, reported)
             if any(isinstance(cause, OSError) and cause.errno == errno.EFBIG for cause in causes):
-                message = "The selected album parts exceed the temporary download limit."
-                raise BoundedDownloadError(message) from error
+                raise BoundedDownloadError(_OVER_LIMIT) from error
             raise
 
     def build_request_director(

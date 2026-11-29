@@ -61,7 +61,7 @@ def console_socket(runtime: Path) -> Path:
 
 def _check_socket(path: Path) -> None:
     info = path.lstat()
-    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:  # noqa: TID251 -- the console is off where Unix sockets aren't private
         message = f"Will not use an unexpected console socket: {path}."
         raise LocalControlError(message)
 

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
-from medleyplay.application.secrets import Secrets
+from medleyplay.application.secrets import SECRET_STORE, Secrets
 from medleyplay.domain.accounts import Account
 from medleyplay.domain.ai import (
     MAX_PROVIDERS,
@@ -271,7 +271,7 @@ class AiService:
                 failures = [(each, ProviderFailed(ProviderFailure.KEY_MISSING)) for each in missing]
                 record_answers(db, None, failures, self._clock())
         if rows and not lent:
-            message = "The AI providers' keys are no longer in the Keychain; replace them."
+            message = f"The AI providers' keys are no longer in {SECRET_STORE}; replace them."
             raise KeychainUnavailableError(message)
         return tuple(lent)
 

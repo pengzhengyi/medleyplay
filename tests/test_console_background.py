@@ -19,6 +19,9 @@ from medleyplay.console_logs import read_server_log
 from medleyplay.console_service import MacService, ServiceState
 from medleyplay.local_runtime import LocalControlError, runtime_lock
 
+# Background servers are found and stopped through the console.
+pytestmark = pytest.mark.posix_only
+
 
 def _command(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 -- the installed test command and test inputs

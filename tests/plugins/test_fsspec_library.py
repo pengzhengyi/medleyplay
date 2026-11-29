@@ -161,7 +161,8 @@ def test_a_root_that_cant_be_read_says_why(
     assert message in check.message
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+@pytest.mark.posix_only
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: -1)() == 0, reason="root reads every folder")
 def test_a_folder_without_read_permission_cant_be_read(tmp_path: Path) -> None:
     root = _folder(tmp_path)
     Path(root.path).chmod(0o000)

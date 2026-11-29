@@ -13,6 +13,9 @@ from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService, installed_services
 from medleyplay.local_runtime import LocalControlError
 
+# The background service is launchd's.
+pytestmark = pytest.mark.posix_only
+
 
 def _launchd_job(path: Path, arguments: list[str], pid: int | None) -> str:
     """Return a launchctl print record for a running or stopped job."""
@@ -61,7 +64,7 @@ def test_restart_only_signals_the_owned_service_and_waits_for_new_readiness(
         return
     result = service.act("restart")
 
-    target = f"gui/{os.getuid()}/{service.plan.label}"
+    target = f"gui/{os.getuid()}/{service.plan.label}"  # noqa: TID251 -- launchd runs on macOS alone
     assert calls == [("kill", "SIGTERM", target), ("kickstart", target)]
     assert result.pid == 23
 

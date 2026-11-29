@@ -2,10 +2,11 @@
 
 import contextlib
 import os
+import shlex
 import signal
 import subprocess  # nosec B404 -- only the core's own children
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Final, NoReturn
 
 assert sys.platform != "win32"  # noqa: S101  # nosec B101 -- mypy checks this module as POSIX only
@@ -47,3 +48,8 @@ def end_own_tree() -> NoReturn:
 def _kill_group(group: int) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, signal.SIGKILL)
+
+
+def command_line(args: Sequence[str]) -> str:
+    """Return `args` as one would type them in a POSIX shell."""
+    return shlex.join(args)

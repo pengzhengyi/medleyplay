@@ -139,12 +139,15 @@ def _write(file: Path, record: _Names) -> None:
         message = "The instance name registry is full."
         raise LocalControlError(message)
     _private_directory(file.parent, create=True)
-    with NamedTemporaryFile(dir=file.parent, prefix=".instances-", delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
+    temporary: Path | None = None
+    try:
+        # Closed before it takes the name: Windows can't rename a file still open.
+        with NamedTemporaryFile(dir=file.parent, prefix=".instances-", delete=False) as stream:
+            temporary = Path(stream.name)
             stream.write(contents)
             stream.flush()
             os.fsync(stream.fileno())
-            replace(temporary, file)
-        finally:
+        replace(temporary, file)
+    finally:
+        if temporary is not None:
             remove(temporary, missing_ok=True)

@@ -20,6 +20,8 @@ from medleyplay.domain.errors import KeychainUnavailableError
 from medleyplay.domain.linked_accounts import KEYCHAIN_SERVICE
 
 KEYCHAIN_TIMEOUT: Final = timedelta(seconds=5)
+SECRET_STORE: Final = "the Credential Manager" if sys.platform == "win32" else "the Keychain"
+"""What the system's own store of secrets is called, as a message names it."""
 # The Credential Manager keeps 2,560 bytes in one credential, which `keyring` fills with
 # UTF-16. A linked-account login can be far longer.
 WINDOWS_PART_BYTES: Final = 2400
@@ -137,10 +139,11 @@ class KeychainSecrets:
         thread.start()
         thread.join(self._timeout.total_seconds())
         if thread.is_alive():
-            message = f"The Keychain didn't answer within {self._timeout.total_seconds():g} s."
+            seconds = self._timeout.total_seconds()
+            message = f"{SECRET_STORE.capitalize()} didn't answer within {seconds:g} s."
             raise KeychainUnavailableError(message)
         if failure:
-            message = f"The Keychain refused: {type(failure[0]).__name__}."
+            message = f"{SECRET_STORE.capitalize()} refused: {type(failure[0]).__name__}."
             raise KeychainUnavailableError(message) from failure[0]
         return outcome[0]
 

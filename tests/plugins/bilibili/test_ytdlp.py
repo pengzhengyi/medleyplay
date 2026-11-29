@@ -22,6 +22,7 @@ from yt_dlp.networking.exceptions import (  # type: ignore[import-untyped]
 )
 from yt_dlp.utils import ExtractorError, GeoRestrictedError  # type: ignore[import-untyped]
 
+from medleyplay.host_os.limits import ENFORCES_FILE_SIZE
 from medleyplay.plugin_api import AuthError, NetworkError
 from medleyplay.plugins.bilibili import _ytdlp
 from medleyplay.plugins.bilibili._ytdlp import (
@@ -451,6 +452,7 @@ def test_native_http_enforces_the_write_limit_without_a_content_length(
                     on_progress=lambda *_: None,
                     proxy=proxy.url,
                     bounded_http=True,
+                    max_bytes=_PART_CAP,
                 )
 
         if size <= _PART_CAP:
@@ -460,7 +462,57 @@ def test_native_http_enforces_the_write_limit_without_a_content_length(
             with pytest.raises(BoundedDownloadError, match="temporary download limit"):
                 transfer()
             assert not (tmp_path / "audio.m4a").exists()
-            assert (tmp_path / "audio.m4a.part").stat().st_size == _PART_CAP
+            if ENFORCES_FILE_SIZE:
+                assert (tmp_path / "audio.m4a.part").stat().st_size == _PART_CAP
+
+
+def test_without_a_system_file_limit_the_cap_alone_stops_a_body_of_unknown_length(
+    no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _synthetic_stream(monkeypatch, "http")
+    body = b"\x01" * (1024 * 1024)
+    with (
+        running_http_proxy({_MEDIA: Answer(200, body=body, send_length=False)}) as proxy,
+        pytest.raises(BoundedDownloadError, match="temporary download limit"),
+    ):
+        download(
+            f"http://{VIDEO_PAGE}",
+            formats="30280",
+            folder=str(tmp_path),
+            cookie_file=None,
+            on_progress=lambda *_: None,
+            proxy=proxy.url,
+            bounded_http=True,
+            max_bytes=_PART_CAP,
+        )
+
+    # yt-dlp at most doubles its block each read, so it stops within twice the cap.
+    assert not (tmp_path / "audio.m4a").exists()
+    assert (tmp_path / "audio.m4a.part").stat().st_size <= 2 * _PART_CAP
+
+
+def test_a_part_whose_stated_length_passes_the_cap_is_refused_before_its_body(
+    no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _synthetic_stream(monkeypatch, "http")
+    body = b"\x01" * (1024 * 1024)
+    with (
+        running_http_proxy({_MEDIA: Answer(200, body=body)}) as proxy,
+        pytest.raises(BoundedDownloadError, match="temporary download limit"),
+    ):
+        download(
+            f"http://{VIDEO_PAGE}",
+            formats="30280",
+            folder=str(tmp_path),
+            cookie_file=None,
+            on_progress=lambda *_: None,
+            proxy=proxy.url,
+            bounded_http=True,
+            max_bytes=_PART_CAP,
+        )
+
+    assert not (tmp_path / "audio.m4a").exists()
+    assert (tmp_path / "audio.m4a.part").stat().st_size <= 2 * _PART_CAP
 
 
 def test_joined_download_refuses_fragmented_audio_before_downloading(

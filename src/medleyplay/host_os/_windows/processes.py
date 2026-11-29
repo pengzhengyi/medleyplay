@@ -11,7 +11,7 @@ import subprocess  # nosec B404 -- only the core's own children
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from typing import Final, NoReturn
 
@@ -153,3 +153,8 @@ def end_stale(pid: int, still_running: Callable[[], bool]) -> None:
 def end_own_tree() -> NoReturn:
     """End this process; its Job Object, held by the server, ends what it started."""
     os._exit(1)
+
+
+def command_line(args: Sequence[str]) -> str:
+    """Return `args` as one would type them at a Windows prompt."""
+    return subprocess.list2cmdline(args)

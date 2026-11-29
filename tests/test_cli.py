@@ -90,13 +90,13 @@ def test_status_json_does_not_create_a_data_directory(
 @pytest.mark.parametrize(
     "command",
     [
-        ("serve", "--console", "--dry-run"),
+        pytest.param(("serve", "--console", "--dry-run"), marks=pytest.mark.posix_only),
         ("--dry-run", "service", "start"),
         ("server", "stop", "--yes", "--dry-run"),
         ("service", "restart", "--yes", "--dry-run"),
         ("server", "start", "--safe-mode", "--port", "8123", "--dry-run"),
         ("server", "log", "--dry-run"),
-        ("service", "install", "--dry-run", "--yes"),
+        pytest.param(("service", "install", "--dry-run", "--yes"), marks=pytest.mark.posix_only),
         ("reset-password", "alice", "--dry-run"),
         ("devices", "--dry-run", "choose", "allow-all"),
         ("share", "start", "192.168.1.40", "--dry-run"),
@@ -107,7 +107,18 @@ def test_status_json_does_not_create_a_data_directory(
         ("download", "retry", "12", "--yes", "--dry-run"),
         ("download", "cancel", "12", "--yes", "--dry-run"),
         ("migrate", "data", "--to", "not-created", "--apply", "--yes", "--dry-run"),
-        ("migrate", "service", "--python", "/not-an-executable", "--apply", "--yes", "--dry-run"),
+        pytest.param(
+            (
+                "migrate",
+                "service",
+                "--python",
+                "/not-an-executable",
+                "--apply",
+                "--yes",
+                "--dry-run",
+            ),
+            marks=pytest.mark.posix_only,
+        ),
         ("move-data", "not-created", "--dry-run"),
     ],
 )
@@ -299,6 +310,7 @@ def test_the_share_pilot_keeps_uvicorn_on_loopback(tmp_path: Path) -> None:
     assert (settings.share_app, host) == (bundle, "127.0.0.1")
 
 
+@pytest.mark.posix_only
 def test_an_unavailable_share_helper_keeps_the_managed_host_on_loopback(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -559,10 +571,12 @@ def _serve_on_a_mac(*, interactive: bool = True, arguments: tuple[str, ...] = ()
     return served
 
 
+@pytest.mark.posix_only
 def test_on_a_mac_serve_keeps_its_data_in_the_music_folder(home: Path) -> None:
     assert _serve_on_a_mac() == [home / "Music" / "medleyplay"]
 
 
+@pytest.mark.posix_only
 def test_serve_does_not_prompt_or_move_data_from_the_former_default(home: Path) -> None:
     former = _former_folder_with_alice(home)
 
@@ -574,6 +588,7 @@ def test_serve_does_not_prompt_or_move_data_from_the_former_default(home: Path) 
     assert not music.exists()
 
 
+@pytest.mark.posix_only
 def test_serve_that_cannot_ask_keeps_the_data_where_it_was_and_says_how_to_move_it(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

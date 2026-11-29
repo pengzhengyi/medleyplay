@@ -1,9 +1,10 @@
 # Windows
 
-> [!IMPORTANT]
-> **Status: in progress.** This note describes how the server runs on Windows as
-> well as on macOS and Linux. The server starts, runs its children and stops on
-> Windows; the rest is being built in the order under [Delivery](#delivery).
+> [!NOTE]
+> **Status: implemented.** The server runs on Windows as well as on macOS and
+> Linux, and the whole suite must pass on `windows-latest`. The console, the
+> launchd service and LAN sharing stay POSIX-only, as [Goal and scope](#goal-and-scope)
+> says.
 
 ## Contents
 
@@ -50,7 +51,7 @@ console command says the console is unavailable on this system.
 - [x] Downloads publish durably, playback streams, covers and thumbnails are
       written.
 - [x] Joined album downloads keep their size limit.
-- [ ] The full test suite runs on `windows-latest`; tests of a POSIX-only
+- [x] The full test suite runs on `windows-latest`; tests of a POSIX-only
       feature are marked and skipped there.
 
 ## The host_os package
@@ -73,7 +74,7 @@ the Windows calls the standard library lacks. Each module picks a `_posix` or a
 | `privacy` | `owned_privately(stat)`; `make_private_folder(path)`; `PRIVATE_SOCKETS`, which turns the console on | owner and mode checks; mode `0700`; true | true, as the profile is private; for a new or empty folder, a protected access list for the account, the system and administrators set with `icacls`, a new folder removed again if that fails; false |
 
 Ruff's banned-API rule forbids `fcntl`, `resource`, `pwd`, `os.pread`, the
-`os.O_NOFOLLOW` family, `os.killpg`, `os.link` and `os.replace` outside
+`os.O_NOFOLLOW` family, `os.killpg`, `os.getuid`, `os.link` and `os.replace` outside
 `host_os`, so a caller can't bypass it. `Path.replace` and `Path.unlink` can't be
 banned this way; a file the server may be reading elsewhere is replaced and
 removed through `host_os.files`.
@@ -143,7 +144,10 @@ removed through `host_os.files`.
 12. **The joined album limit on Windows.** POSIX keeps `RLIMIT_FSIZE`. On Windows
     ffmpeg runs with `-fs` at the limit, which stops it a few hundred kilobytes
     past it, so the disk never fills. A result within a second of audio of the
-    limit, or past it, is a failure rather than a truncated album.
+    limit, or past it, is a failure rather than a truncated album. Each part a
+    joined album downloads carries the bytes left as `DownloadPart.max_bytes`; the
+    downloader stops once its file passes them, even when the site sends no
+    length, on every system.
 13. **Windows paths.** A library path holding `:` is refused, since it would
     name an alternate data stream. Instance keys fold case on Windows, as on a
     Mac. Paths over 260 characters need Windows' long-path setting; the desktop
@@ -200,10 +204,11 @@ simply exits; its Job Object ends anything it started.
   `chmod(0)` unreadable files, FIFOs, symlinks the test creates) are marked
   `@pytest.mark.posix_only`. `tests/conftest.py` skips each mark on the other
   platform, and `--strict-markers` keeps the names honest.
-- **CI** gains a `windows-latest` job running the whole suite, and a
-  `mypy --platform win32` step type-checks the Windows branches on Linux.
+- **CI** runs the whole suite on `windows-latest`, with FFmpeg installed, and
+  must pass; a `mypy --platform win32` step type-checks the Windows branches on
+  Linux. The job keeps the suite's log and summarizes its results.
 - **Coverage** stays enforced on Linux, which omits the `_windows` modules; the
-  Windows job measures those.
+  Windows job runs their tests without measuring them.
 
 ## Delivery
 

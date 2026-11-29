@@ -1,11 +1,12 @@
 """Whether a file or folder is this account's alone, on Windows."""
 
 import contextlib
-import csv
+import ctypes
 import functools
 import os
-import subprocess  # nosec B404 -- the system's own icacls and whoami, without a shell
+import subprocess  # nosec B404 -- the system's own icacls, without a shell
 import sys
+from ctypes import wintypes
 from pathlib import Path
 from typing import Final
 
@@ -35,18 +36,63 @@ def _system_tool(name: str) -> str:
     return str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / name)
 
 
+_TOKEN_QUERY: Final = 0x0008
+_TOKEN_USER: Final = 1
+
+_advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_current_process = _kernel32.GetCurrentProcess
+_current_process.argtypes = ()
+_current_process.restype = wintypes.HANDLE
+_open_token = _advapi32.OpenProcessToken
+_open_token.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+_open_token.restype = wintypes.BOOL
+_token_information = _advapi32.GetTokenInformation
+_token_information.argtypes = (
+    wintypes.HANDLE,
+    ctypes.c_int,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+)
+_token_information.restype = wintypes.BOOL
+_sid_text = _advapi32.ConvertSidToStringSidW
+_sid_text.argtypes = (ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR))
+_sid_text.restype = wintypes.BOOL
+_local_free = _kernel32.LocalFree
+_local_free.argtypes = (ctypes.c_void_p,)
+_local_free.restype = ctypes.c_void_p
+_close_handle = _kernel32.CloseHandle
+_close_handle.argtypes = (wintypes.HANDLE,)
+_close_handle.restype = wintypes.BOOL
+
+
+def _checked(succeeded: int) -> None:
+    if not succeeded:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 @functools.cache
 def _own_sid() -> str:
-    # `whoami /user` prints one CSV row: the account's name and its SID.
-    printed = subprocess.run(  # noqa: S603  # nosec B603 -- the system's whoami, fixed arguments
-        [_system_tool("whoami.exe"), "/user", "/fo", "csv", "/nh"],
-        capture_output=True,
-        check=True,
-        text=True,
-        timeout=_TOOL_TIMEOUT,
-    ).stdout
-    [[_, sid]] = list(csv.reader(printed.splitlines()))
-    return sid
+    """Return this account's security identifier, such as `S-1-5-21-…-1001`."""
+    token = wintypes.HANDLE()
+    _checked(_open_token(_current_process(), _TOKEN_QUERY, ctypes.byref(token)))
+    try:
+        size = wintypes.DWORD()
+        # The first call fails, saying how large the account's TOKEN_USER is.
+        _token_information(token, _TOKEN_USER, None, 0, ctypes.byref(size))
+        user = ctypes.create_string_buffer(size.value)
+        _checked(_token_information(token, _TOKEN_USER, user, size, ctypes.byref(size)))
+        # TOKEN_USER begins with a pointer to the SID.
+        sid = ctypes.cast(user, ctypes.POINTER(ctypes.c_void_p))[0]
+        text = wintypes.LPWSTR()
+        _checked(_sid_text(sid, ctypes.byref(text)))
+        try:
+            return str(text.value)
+        finally:
+            _local_free(text)
+    finally:
+        _close_handle(token)
 
 
 def make_private_folder(path: Path) -> None:

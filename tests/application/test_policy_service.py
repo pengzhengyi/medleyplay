@@ -45,7 +45,7 @@ from medleyplay.domain.segments import SongRow
 from medleyplay.domain.settings import Settings
 from medleyplay.domain.video_text import Song as ListedSong
 from medleyplay.download_limits import disk_floor
-from medleyplay.host_os.files import read_at
+from medleyplay.host_os.files import Folder, read_at
 from medleyplay.persistence.schema import DownloadRow, PlaylistRow, SourceRow
 from medleyplay.plugin_host.job_wire import SelectedDownloader
 from tests.support.audio import Song, wav_bytes
@@ -262,15 +262,15 @@ def test_failed_eviction_cleanup_leaves_retired_bytes_for_startup_not_a_broken_d
     source = _source(units, track)
     retired = site.saved_file(source)
     before = retired.read_bytes()
-    unlink = os.unlink
+    remove = Folder.remove
 
-    def fail_cleanup(path: str, *, dir_fd: int | None = None) -> None:
-        if path == retired.name:
+    def fail_cleanup(folder: Folder, name: str) -> None:
+        if name == retired.name:
             raise PermissionError
-        unlink(path, dir_fd=dir_fd)
+        remove(folder, name)
 
     with monkeypatch.context() as patch:
-        patch.setattr(os, "unlink", fail_cleanup)
+        patch.setattr(Folder, "remove", fail_cleanup)
         evaluation = policy.evaluate()
 
     assert _stored(units) == set()

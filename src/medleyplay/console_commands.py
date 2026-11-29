@@ -2,7 +2,6 @@
 
 import getpass
 import json
-import shlex
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -23,6 +22,8 @@ from medleyplay.console_names import InstanceName, ServerId, names_by_folder, se
 from medleyplay.console_presentation import print_details, print_storage
 from medleyplay.console_preview import DryRun, dry_run_requested, preview
 from medleyplay.console_service import MacService
+from medleyplay.host_os.files import remove
+from medleyplay.host_os.processes import command_line
 from medleyplay.local_runtime import (
     LocalControlError,
     canonical_folder,
@@ -486,7 +487,7 @@ def _add_migration(app: typer.Typer, locate: Locate) -> None:
         folder = locate(data_dir).resolve()
         reply = status_of(folder)
         reply["has_database"] = database_path(folder).exists()
-        reply["serve"] = shlex.join(
+        reply["serve"] = command_line(
             ("medleyplay", "server", "run", "--console", "--data-dir", str(folder))
         )
         _print(reply, machine=machine)
@@ -519,7 +520,7 @@ def _add_migration(app: typer.Typer, locate: Locate) -> None:
         require_confirmation("Copy this Library and keep the original?", yes=yes)
         moved = _copy_data(source, target, retain_source=True)
         typer.echo(f"Copied {moved.files} files. Start only one copy.")
-        typer.echo(shlex.join(("medleyplay", "server", "run", "--data-dir", str(target))))
+        typer.echo(command_line(("medleyplay", "server", "run", "--data-dir", str(target))))
 
 
 def _add_move_data(app: typer.Typer, locate: Locate, default_data: Callable[[], Path]) -> None:
@@ -547,7 +548,7 @@ def _add_move_data(app: typer.Typer, locate: Locate, default_data: Callable[[], 
             return
         moved = _copy_data(source, target, retain_source=False)
         typer.echo(f"Moved {moved.files} files to {target} and removed the source folder.")
-        typer.echo(shlex.join(("medleyplay", "serve", "--data-dir", str(target))))
+        typer.echo(command_line(("medleyplay", "serve", "--data-dir", str(target))))
 
 
 def _copy_data(source: Path, target: Path, *, retain_source: bool) -> Moved:
@@ -555,9 +556,14 @@ def _copy_data(source: Path, target: Path, *, retain_source: bool) -> Moved:
         with data_migration(source, target):
             _require_database(source)
             with hold_instance_lock(source):
-                return move_data_folder(
+                moved = move_data_folder(
                     source, target, leave={INSTANCE_LOCK}, retain_source=retain_source
                 )
+            if not retain_source:
+                # Still migrating, so no server takes the folder before it is gone.
+                remove(source / INSTANCE_LOCK, missing_ok=True)
+                source.rmdir()
+            return moved
     except AlreadyRunningError as error:
         message = "A server is using the source data folder. Stop it first."
         raise LocalControlError(message) from error
@@ -593,7 +599,7 @@ def _add_handoff(group: typer.Typer, locate: Locate) -> None:
         ):
             return
         old, new = service.handoff_plan(python)
-        typer.echo(f"From: {shlex.join(old)}\nTo:   {shlex.join(new)}")
+        typer.echo(f"From: {command_line(old)}\nTo:   {command_line(new)}")
         if apply:
             require_confirmation("Switch the managed service to the staged runtime?", yes=yes)
             service.handoff(python)

@@ -17,9 +17,10 @@ SCRIPT = "export const songs = [];\n" * 200
 def _built(folder: Path) -> Path:
     """A built client: `index.html`, a tiny `assets/index-1a2b.js`, and `assets/songs-3c4d.js`."""
     (folder / "assets").mkdir(parents=True)
-    (folder / "index.html").write_text(PAGE)
-    (folder / "assets" / "index-1a2b.js").write_text("console.log('hi')")
-    (folder / "assets" / "songs-3c4d.js").write_text(SCRIPT)
+    # Written as the build writes them, with `\n` line endings on every system.
+    (folder / "index.html").write_text(PAGE, newline="")
+    (folder / "assets" / "index-1a2b.js").write_text("console.log('hi')", newline="")
+    (folder / "assets" / "songs-3c4d.js").write_text(SCRIPT, newline="")
     return folder
 
 

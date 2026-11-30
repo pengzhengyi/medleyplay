@@ -530,7 +530,7 @@ audio ownership, or retaining old callback closures.
   current-entry seeks, and disabled local audio retain their safeguards.
 - [x] Canceled same-key commits discard their selection record; unmount and
   audio-mode changes cannot start stale audio or suppress a current lookup error.
-- [ ] Closed song menus do not build their items or query lookup eligibility;
+- [x] Closed song menus do not build their items or query lookup eligibility;
   opening them uses current data and preserves navigation, focus, and dialogs.
 - [ ] Paired production measurements show a repeatable benefit, without
   slowing warm Next or increasing post-action memory materially.

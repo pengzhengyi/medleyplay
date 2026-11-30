@@ -380,10 +380,20 @@ class JobRunner:
             if now >= sweep_at:
                 self._sweep_receipts(now)
                 sweep_at = now + RECEIPT_SWEEP_INTERVAL
-            self._promote_waiting()
-            while self._has_room() and not self._stopping.is_set():
-                if not self._start_next():
-                    break
+            try:
+                self._promote_waiting()
+                while self._has_room() and not self._stopping.is_set():
+                    if not self._start_next():
+                        break
+            except SQLAlchemyError as error:
+                # Another connection may hold the database past the busy timeout, as a
+                # slow disk lets it: the next poll tries again, rather than no Job ever
+                # running again. Only the driver's message is logged, never the statement
+                # or its values.
+                _log.warning(
+                    "The Job runner couldn't reach the database; it tries again: %s",
+                    getattr(error, "orig", None) or type(error).__name__,
+                )
             self._wake.wait(self._poll.total_seconds())
             self._wake.clear()
 

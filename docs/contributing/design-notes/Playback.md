@@ -521,6 +521,20 @@ its item closes the menu.
 This avoids unnecessary rendering without deferring queue commands, changing
 audio ownership, or retaining old callback closures.
 
+The song table uses React's default shallow memoization. Playback progress,
+duration, and lyrics updates do not redraw unchanged rows. The Library forwards
+event callbacks through a ref updated after commit, so a row's actions still
+invoke the latest handlers. Lookup eligibility, lookup status, downloads, and
+album availability remain reactive reads; changing those inputs redraws the
+table. The playing marker and catalog changes also redraw it immediately.
+
+The table derives its Play all list from the pre-expanded row model and the
+current nested song map, reusing it until either changes. Sorting, filtering,
+grouping, availability, and segment changes update that list; folding a group
+does not remove its songs from playback. Library header totals depend on catalog
+items, the song map, and language, not playback progress. Keep the empty Library
+element stable so it does not defeat shallow memoization.
+
 #### Acceptance
 
 - [x] The lookup starts inside the selection command, before React commits.
@@ -532,6 +546,9 @@ audio ownership, or retaining old callback closures.
   audio-mode changes cannot start stale audio or suppress a current lookup error.
 - [x] Closed song menus do not build their items or query lookup eligibility;
   opening them uses current data and preserves navigation, focus, and dialogs.
+- [ ] Playback-only updates reuse the unchanged song table and catalog-derived
+  lists; actions stay current and data, filters, segments, and language still
+  update the view.
 - [ ] Paired production measurements show a repeatable benefit, without
   slowing warm Next or increasing post-action memory materially.
 

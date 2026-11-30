@@ -316,7 +316,8 @@ function SectionBar({
                 target?.scrollIntoView({ block: "start" });
               }}
             >
-              {t(title)}
+              {/* The space keeps the title and count apart as words the name contains. */}
+              {t(title)}{" "}
               {waiting === null ? null : waiting > 0 ? (
                 <span className="clean-up-toc-count" aria-hidden>
                   {number.format(waiting)}

@@ -89,32 +89,32 @@ test("a Bilibili code opens the add dialog, and adding it makes a Track that dow
   ).toBeHidden();
 });
 
-test("a failed Download says so, and the file added by hand plays", async ({ page }) => {
-  const dialog = await lookUp(page, "https://www.bilibili.com/video/BVrefused");
+test("a failed Download says so, and the file added by hand plays", async ({ page }, testInfo) => {
+  // Each attempt adds its own video, since an earlier attempt's stays in the Library.
+  const video = `BVrefused${String(testInfo.repeatEachIndex)}r${String(testInfo.retry)}`;
+  const dialog = await lookUp(page, `https://www.bilibili.com/video/${video}`);
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
-  await row(page, "BVrefused")
+  await row(page, video)
     .getByRole("button", { name: /^Download failed/ })
     .click();
   await expect(page.getByRole("menu")).toContainText("Bilibili refused the login.");
 
   await page.getByRole("menuitem", { name: "Add the file…" }).click();
-  const adding = page.getByRole("dialog", { name: "Add the file for “BVrefused”" });
+  const adding = page.getByRole("dialog", { name: `Add the file for “${video}”` });
   await expect(adding.getByRole("status")).toHaveText(
     "The download failed: Bilibili refused the login.",
   );
   await expect(adding.getByText("yt-dlp --proxy", { exact: false })).toBeVisible();
   await expect(
-    adding.getByText("https://www.bilibili.com/video/BVrefused?p=1").first(),
+    adding.getByText(`https://www.bilibili.com/video/${video}?p=1`).first(),
   ).toBeVisible();
   await adding.getByLabel("File").setInputFiles(wavFile("refused.wav", 5));
   await adding.getByRole("button", { name: "Add", exact: true }).click();
 
-  await expect(page.getByText("Added the file for “BVrefused”.")).toBeVisible();
-  await expect(
-    row(page, "BVrefused").getByRole("button", { name: /^Download failed/ }),
-  ).toBeHidden();
-  await page.getByRole("button", { name: "BVrefused", exact: true }).click();
+  await expect(page.getByText(`Added the file for “${video}”.`)).toBeVisible();
+  await expect(row(page, video).getByRole("button", { name: /^Download failed/ })).toBeHidden();
+  await page.getByRole("button", { name: video, exact: true }).click();
   await expect
     .poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime))
     .toBeGreaterThan(0.5);

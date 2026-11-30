@@ -54,7 +54,16 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  memo,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 import type { CommunityRating, DownloadUnderWay, Playlist, Track } from "../api";
@@ -343,7 +352,7 @@ function DownloadNote({ download }: { readonly download: DownloadUnderWay }) {
  * Tracks in a table; with no Tracks, `empty` shows instead. Given `songsIn`, the songs
  * of each split file, it is the Library: `tracks` are its items.
  */
-export function TrackTable({
+export const TrackTable = memo(function TrackTable({
   tracks,
   playingId,
   empty,
@@ -561,8 +570,12 @@ export function TrackTable({
   const after = virtual.getTotalSize() - ((items.at(-1)?.end ?? top) - top);
   // A spacer row has a cell per column, so a column the layout hides goes from it too.
   const columns = table.getVisibleLeafColumns().map((column) => column.id);
-  const queue = queueOf(table);
-  const playable = queue.filter((track) => track.availability === "ok");
+  const playRows = table.getPreExpandedRowModel().rows;
+  const nestedSongs = nested ? songsIn : undefined;
+  const playable = useMemo(
+    () => queueOf(playRows, nestedSongs).filter((track) => track.availability === "ok"),
+    [playRows, nestedSongs],
+  );
   const unitOf = songsIn === undefined ? undefined : fileUnit;
   const playAll = (list: readonly Track[], shuffled: boolean, unit?: UnitOf) => {
     if (unit === undefined) {
@@ -911,7 +924,7 @@ export function TrackTable({
       </table>
     </>
   );
-}
+});
 
 const LABELS: Record<string, string> = {
   favorite: "Favorite",
@@ -1018,15 +1031,18 @@ interface Played {
  * Return the Tracks the table plays, in its order. In the Library, a split file plays
  * as its filtered songs unless the listener selects the file or a single song within it.
  */
-function queueOf(table: Played, selected?: Track): Track[] {
-  const { songsIn } = meta(table);
+function queueOf(
+  rows: readonly SongRow[],
+  songsIn: ReadonlyMap<number, readonly Track[]> | undefined,
+  selected?: Track,
+): Track[] {
   if (songsIn === undefined) {
     // A group's row is no song; its songs play in their place, folded away or not.
     const songsOf = (rows: readonly SongRow[]): Track[] =>
       rows.flatMap((each) => (each.getIsGrouped() ? songsOf(each.subRows) : [each.original]));
-    return songsOf(table.getPreExpandedRowModel().rows);
+    return songsOf(rows);
   }
-  return table.getPreExpandedRowModel().rows.flatMap((row) => {
+  return rows.flatMap((row) => {
     if (!row.original.split) {
       return [row.original];
     }
@@ -1047,7 +1063,7 @@ function queueOf(table: Played, selected?: Track): Track[] {
 function playFrom(table: Played, row: SongRow) {
   const { actions, songsIn } = meta(table);
   const chosen = row.original;
-  const queue = queueOf(table, chosen);
+  const queue = queueOf(table.getPreExpandedRowModel().rows, songsIn, chosen);
   const index = queue.indexOf(chosen);
   if (songsIn === undefined) {
     actions.onPlay(queue, index);

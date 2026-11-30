@@ -827,6 +827,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Shorter waits when choosing a song in Up next or a song list, including songs
+  within an album. Playback requests start before the queue redraw, while the
+  Library reuses unchanged rows and avoids work for closed song menus.
 - Minimize **Up next** to see just the next queued song or the latest play.
   Expand it to see the full list. On small screens, the queue stays above the
   player even when the controls wrap.

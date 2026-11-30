@@ -414,6 +414,166 @@ and the full views are in [Web client](Web%20client.md).
   restored position is applied, paused, once the Track's metadata loads; when the
   browser can't save, or has cleared it, the page starts with an empty queue.
 
+### Explicit selection lookups
+
+> [!NOTE]
+> **Implemented.** Start an explicit selection's playback lookup before rendering
+> its queue change. The playback effect still owns the audio element.
+
+#### Goal and boundaries
+
+Reduce the delay after choosing an arbitrary song in an existing queue or a
+new list. The authenticated playback API remains the authority for its Source,
+availability, media type, and segment bounds. Do not infer a playback answer
+from a shared album or reload audio that the player already reuses.
+
+The early path covers `playAt`, `playNow`, and a valid selected entry in
+`playList`. Automatic advancement, `playAll` (shuffled or not), restoration, and handoff
+keep their existing effect timing. Queue generation, shuffle semantics,
+persistence, preparation polling, and play counting are unchanged.
+
+[React runs effects after a commit](https://react.dev/reference/react/useEffect#parameters),
+although an interaction's effect may run before paint. Starting the lookup
+in the existing selection command lets network work overlap that commit;
+switching to a layout effect would still wait for rendering.
+
+```mermaid
+flowchart LR
+    Select[Explicit song selection] --> Lookup[Start playback lookup]
+    Select --> Queue[Dispatch existing queue action]
+    Queue --> Commit[React commit]
+    Lookup --> Answer[First response]
+    Commit --> Effect[Playback effect]
+    Answer --> Effect
+    Effect --> Audio[Load or seek the existing audio element]
+```
+
+#### Ownership and safeguards
+
+| State | Responsibility |
+| --- | --- |
+| Latest selection lookup | Keep one entry key, canonical Track snapshot, first-response outcome, and audio-start permission until the next queue commit. |
+| Pending next-song lookups | Count in-flight background requests by Track id, without caching more answers. |
+| Existing prefetched answers | Continue to supply completed, valid ready answers. |
+| Playback effect | Validate the selected key and metadata, handle preparation/errors, and change audio only for the current load. |
+
+Do not start another early request when a valid ready answer exists or a
+next-song lookup for that Track is still pending. In those cases, keep the
+existing effect path. This avoids changing background-request failure and
+retry behavior merely to gain a few milliseconds.
+
+An early request records success or failure without throwing from the command
+or leaving an unhandled rejection, even when another selection replaces it.
+Read its Track snapshot from the player's committed `tracks` map, not the
+object supplied to `playNow` or `playList`. The effect consumes it only for
+the matching entry key and unchanged segment metadata.
+Different entries for the same Track remain different plays. Selecting the
+current entry still seeks directly; an unknown entry starts no early lookup.
+
+The record is single-use, not an answer cache. The playback effect takes and
+clears it, matched or not. A following effect on the queue clears it even when
+the commit keeps the current entry key, so a canceled selection cannot be
+reused by a later Next. Explicit queue replacement clears it even if React
+returns to the same queue object without committing. Unmount clears it too.
+Repeated selection of the same entry before commit reuses the record only
+when its Track snapshot and audio-start permission still match.
+
+Capture the audio-start epoch and whether local audio is enabled at selection
+time. A selection made while disabled starts no early lookup and cannot
+autoplay merely because Client mode is enabled before the commit.
+Disabling local audio while
+the lookup is pending must still prevent an automatic start, including a
+Remote-to-Client round trip before the render commits. Preserve the existing
+stale-load checks; never start listening or report a play in the request helper.
+
+Audio-start permission governs autoplay and errors from `audio.play()`, not
+lookup or preparation errors. A failure for the current load must still be
+reported, and an expired session must still sign out, after a Remote-to-Client
+round trip. Playback-effect cleanup invalidates its load on replacement and
+unmount, so a late response cannot play detached audio or report stale errors.
+Unmount also pauses the owned audio element.
+
+Keep command callbacks stable as elapsed time changes. Read queue and Track
+snapshots through refs updated in a layout effect, not by writing refs during
+render. Pending-prefetch suppression only avoids an extra pre-commit request:
+if that prefetch is still pending after commit, the existing effect may make
+its own request; if it has become ready, the effect consumes the ready answer.
+
+Only explicit commands start early work: no hover, focus, whole-album, or
+whole-library prefetch is added. A selection superseded before commit may
+already have sent its request, and the server may already be preparing it;
+its stale answer must not change audio.
+
+#### View work during playback
+
+Playback updates also render the visible song rows. A closed song menu needs
+only its trigger; constructing its hidden items repeats translations and
+lookup-eligibility queries while playback callbacks need the main thread.
+
+`TrackMenu` retains its trigger and Download details state. A private
+`TrackMenuItems` component inside the existing Radix menu content builds the
+items only while that content is mounted. It receives the latest Track and
+actions, including changes made while the menu was closed. Keep Radix's
+Root, Portal, and Content structure, exit animations, focus restoration, and
+modal container unchanged. Download details must remain open after selecting
+its item closes the menu.
+
+This avoids unnecessary rendering without deferring queue commands, changing
+audio ownership, or retaining old callback closures.
+
+The Library's song table uses React's default shallow memoization. Playback progress,
+duration, and lyrics updates do not redraw unchanged rows. The Library forwards
+event callbacks through a ref updated after commit, so a row's actions still
+invoke the latest handlers. Lookup eligibility, lookup status, downloads, and
+album availability remain reactive reads; changing those inputs redraws the
+table. The playing marker and catalog changes also redraw it immediately.
+
+The table derives its Play all list from the pre-expanded row model and the
+current nested song map, reusing it until either changes. Sorting, filtering,
+grouping, availability, and segment changes update that list; folding a group
+does not remove its songs from playback. Library header totals depend on catalog
+items, the song map, and language, not playback progress. Keep the empty Library
+element stable so it does not defeat shallow memoization.
+
+#### Acceptance
+
+- [x] The lookup starts inside the selection command, before React commits.
+- [x] The effect reuses that first response, without a second selection request.
+- [x] Ready and pending next-song lookups retain their existing behavior.
+- [x] Superseded selections, changed boundaries, failures, duplicate Tracks,
+  current-entry seeks, and disabled local audio retain their safeguards.
+- [x] Canceled same-key commits discard their selection record; unmount and
+  audio-mode changes cannot start stale audio or suppress a current lookup error.
+- [x] Closed song menus do not build their items or query lookup eligibility;
+  opening them uses current data and preserves navigation, focus, and dialogs.
+- [x] Playback-only updates reuse the unchanged song table and catalog-derived
+  lists; actions stay current and data, filters, segments, and language still
+  update the view.
+- [x] Paired production measurements show a repeatable benefit, without
+  slowing warm Next or increasing post-action memory materially.
+
+Use public player tests for request timing and media behavior, with controlled
+promises rather than sleeps. Retain existing preparation, restoration, and
+album-boundary tests. Compare separate production builds on one quiet runner
+with synthetic local audio, comparing source switches and same-source segment
+seeks whose answers have not been prefetched. Record request start, server timing,
+response/body timing, and browser media readiness separately. Do not require a
+new `playing` event for a same-source seek or claim to measure physical speaker
+audibility.
+
+Use five alternating baseline/candidate pairs per source-switch and same-source
+case at 7,000 Tracks, with warmup separate and every measured sample retained.
+Require at least 50% median paired reduction in both lookup-call and native
+request-start delay for both cases. Request instrumentation must not delay
+network dispatch until rendering finishes. Require at least 20% median readiness
+reduction for same-source seeks and at least 35 ms for source switches, with every
+readiness pair improving.
+The source-switch floor reflects its longer, unavoidable media-loading work.
+Warm Next and frame opportunities may not regress by more than 5% or 15 ms,
+whichever is larger. Post-action retained memory may grow by at most 5% of the positive
+baseline footprint or 2 MiB, whichever is larger. Use the existing quiet
+four-CPU runner protocol and keep profiles separate from timing samples.
+
 ### Queue rendering
 
 > [!NOTE]

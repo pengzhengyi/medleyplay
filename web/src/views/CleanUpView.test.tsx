@@ -77,6 +77,18 @@ describe("cleaning up names", () => {
     }
   });
 
+  it("shows a section's title, then its count, as words its name contains", () => {
+    render(<CleanUpView tidy={{ names: [JAY], reload: vi.fn() }} artistNames={undefined} />);
+
+    const tidy = within(screen.getByRole("navigation", { name: "Clean up sections" })).getByRole(
+      "button",
+      { name: "Go to Tidy names, 1 waiting" },
+    );
+
+    // Voice control finds a button by what it shows, so the title and count read as words.
+    expect(tidy).toHaveTextContent(/^Tidy names 1$/u);
+  });
+
   it("goes to each section from a bar, saying how many names each has waiting", async () => {
     render(
       <CleanUpView

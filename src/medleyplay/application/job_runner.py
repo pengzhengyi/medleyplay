@@ -321,7 +321,9 @@ class JobRunner:
     def recover(self) -> None:
         """Recover interrupted Jobs before claiming new work.
 
-        Keep the provider lane reserved if the previous writer might still be running.
+        Keep the provider lane reserved if the previous writer might still be running. A
+        database another process holds fails the start, rather than waiting on it: start-up
+        can't be stopped while it waits.
         """
         with self._units() as db:
             running = db.scalars(select(JobRow).where(JobRow.state == JobState.RUNNING))
@@ -340,9 +342,9 @@ class JobRunner:
         for job_id, _, interruptions in stale:
             if interruptions + 1 >= MAX_INTERRUPTIONS:
                 message = f"A server restart interrupted it {interruptions + 1} times."
-                self._set(JobId(job_id), JobState.FAILED, failure=("program", message))
+                self._write_state(JobId(job_id), JobState.FAILED, failure=("program", message))
             else:
-                self._set(JobId(job_id), JobState.QUEUED, interruptions=interruptions + 1)
+                self._write_state(JobId(job_id), JobState.QUEUED, interruptions=interruptions + 1)
         retained = {str(job_id) for job_id in dispatched - stopped}
         for entry in self._jobs_dir.iterdir():
             if entry.name not in retained:
@@ -772,6 +774,12 @@ class JobRunner:
             running.process.kill()
         try:
             self._settle(running, outcome)
+        except OperationalError as error:
+            if not _is_locked(error):
+                raise
+            # Only a stop ends the retries; `recover` queues the Job again, counting the stop
+            # as one of its interruptions.
+            _log.warning("Job %s is left for the next start: %s", running.job_id, _described(error))
         finally:
             _remove_work_dir(running.work_dir)
             with self._lock:
@@ -1121,11 +1129,13 @@ class JobRunner:
         return recorded.rowcount == 1
 
     def _set(self, job_id: JobId, state: JobState, **changes: Any) -> bool:  # noqa: ANN401 -- column values
-        def write() -> bool:
-            with self._units.begin() as db:
-                return self._set_in(db, job_id, state, **changes)
+        """Move a running Job to `state`, trying again while the database is locked."""
+        return self._retried(partial(self._write_state, job_id, state, **changes))
 
-        changed = self._retried(write)
+    def _write_state(self, job_id: JobId, state: JobState, **changes: Any) -> bool:  # noqa: ANN401 -- column values
+        """Move a running Job to `state` in a transaction of its own, and say so if it moved."""
+        with self._units.begin() as db:
+            changed = self._set_in(db, job_id, state, **changes)
         if changed:
             self._publish(job_id)
         return changed

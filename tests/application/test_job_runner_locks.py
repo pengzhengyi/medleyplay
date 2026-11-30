@@ -1,6 +1,7 @@
 """The Job runner keeps running Jobs when the database refuses it for a moment."""
 
 import logging
+import math
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -8,11 +9,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.job_runner import NETWORK_RETRY
 from medleyplay.domain.jobs import JobState
+from medleyplay.persistence.schema import JobRow
 from tests.support.echo import Say
 from tests.support.fakes import FakeClock
 from tests.support.jobs import running_jobs
@@ -37,21 +40,31 @@ def pid_record(statement: str) -> bool:
 
 
 def settling(statement: str) -> bool:
-    """Whether `statement` moves a running Job on to the state its outcome calls for."""
-    return statement.startswith("UPDATE job SET state=?, pid=?")
+    """Whether `statement` moves a running Job on, letting its process go."""
+    changes = statement.partition(" WHERE ")[0]
+    return changes.startswith("UPDATE job SET state=?") and " pid=?" in changes
 
 
 @contextmanager
 def refused_once(units: sessionmaker[Session], which: Callable[[str], bool]) -> Iterator[None]:
     """Refuse the next statement `which` picks, as a database locked too long refuses it."""
+    with refused(units, which, times=1):
+        yield
+
+
+@contextmanager
+def refused(
+    units: sessionmaker[Session], which: Callable[[str], bool], *, times: float = math.inf
+) -> Iterator[None]:
+    """Refuse the statements `which` picks, `times` times, as a locked database refuses them."""
     engine = units.kw["bind"]
-    done = False
+    left = times
 
     def hook(*args: Any) -> None:
-        nonlocal done
+        nonlocal left
         statement: str = args[2]
-        if not done and which(statement):
-            done = True
+        if left > 0 and which(statement):
+            left -= 1
             raise sqlite3.OperationalError(LOCKED)
 
     event.listen(engine, "before_cursor_execute", hook)
@@ -124,3 +137,28 @@ def test_a_job_whose_failure_record_is_refused_fails_for_its_own_reason(
         failed = jobs.wait_for(job.id, JobState.FAILED)
 
     assert (failed.job.failure_kind, failed.job.failure_message) == ("auth", "Sign in again.")
+
+
+def test_a_start_whose_recovery_the_database_refuses_fails_rather_than_waits(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    with running_jobs(units, clock, tmp_path / "jobs", start=False) as jobs:
+        job = jobs.submit(EchoJob(text="interrupted"))
+        with units.begin() as db:
+            db.execute(update(JobRow).where(JobRow.id == job.id).values(state=JobState.RUNNING))
+
+        with refused(units, settling), pytest.raises(OperationalError, match=LOCKED):
+            jobs.runner.recover()
+
+
+def test_a_stop_while_the_database_refuses_a_settling_job_leaves_it_for_the_next_start(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="medleyplay.application.job_runner")
+    with running_jobs(units, clock, tmp_path / "jobs") as jobs, refused(units, settling):
+        job = jobs.submit(EchoJob(text="left running", say=Say(text="x", sleep_seconds=0.5)))
+        jobs.wait_for(job.id, JobState.RUNNING)
+        jobs.runner.stop()
+
+    assert jobs.service.get_job(job.id).job.state == JobState.RUNNING
+    assert f"Job {job.id} is left for the next start: {LOCKED}" in caplog.messages

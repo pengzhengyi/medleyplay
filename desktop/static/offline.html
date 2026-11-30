@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-PpjShiMKx66w58+Gg9kAspA1ogDbKaSR93FHveepPPI='; script-src 'sha256-LRDYjYAKMgEimwwTceQwCBvObtNJasO69q3dyhGX5oc='" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-PpjShiMKx66w58+Gg9kAspA1ogDbKaSR93FHveepPPI='; script-src 'sha256-I2vwki5yazOpxC9+Q6zzb4MUxhzR687tApO0SCiYoYg='" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>medleyplay</title>
     <style>
@@ -83,6 +83,7 @@
           "Its own Python couldn't be started. Install the app again.",
           false,
         ],
+        stopping: ["medleyplay is stopping…", "It is finishing what it was doing.", false],
         stopped: ["medleyplay is stopped", "", true],
       };
       const [title, detail, restart] = pages[query.get("why")] ?? pages.stopped;

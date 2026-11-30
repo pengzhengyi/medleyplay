@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Item, type MenuView, menuItems } from "./menu.js";
+import { canRestart, type Item, type MenuView, menuItems } from "./menu.js";
 import type { Ready } from "./server.js";
 
 const READY: Ready = { port: 8000, pid: 4242, dataDir: "/Users/a/Music/medleyplay", version: "1.0.0" };
@@ -41,12 +41,30 @@ describe("the menu-bar menu", () => {
     [{ kind: "failed", reason: "crashed" } as const, "medleyplay stopped after crashing"],
     [{ kind: "failed", reason: "spawn-failed" } as const, "medleyplay couldn't start"],
     [{ kind: "starting" } as const, "medleyplay is starting…"],
-  ])("says why the player can't open while the server is %o", (state, status) => {
+    [{ kind: "stopping" } as const, "medleyplay is stopping…"],
+  ])("says what the server does while it is %o", (state, status) => {
     const items = menuItems(view({ state }));
 
     expect(item(items, status).enabled).toBe(false);
-    expect(item(items, "Open Player").enabled).toBe(false);
+    expect(item(items, "Open in Browser").enabled).toBe(false);
   });
+
+  it("always opens the player window, which says why the server is down", () => {
+    const items = menuItems(view({ state: { kind: "failed", reason: "crashed" } }));
+
+    expect(item(items, "Open Player").enabled).toBe(true);
+  });
+
+  it.each([{ kind: "starting" } as const, { kind: "stopping" } as const])(
+    "offers no restart or sharing while the server is %o",
+    (state) => {
+      const items = menuItems(view({ state }));
+
+      expect(item(items, "Restart Server").enabled).toBe(false);
+      expect(item(items, "Share on Network").enabled).toBe(false);
+      expect(canRestart(state)).toBe(false);
+    },
+  );
 
   it("offers Restart Server once the server failed", () => {
     const items = menuItems(view({ state: { kind: "failed", reason: "crashed" } }));

@@ -47,6 +47,8 @@ function status(state: State, port: number | undefined): string {
       return "medleyplay is running";
     case "attached":
       return `Using medleyplay ${state.ready.version}, started elsewhere`;
+    case "stopping":
+      return "medleyplay is stopping…";
     case "stopped":
       return "medleyplay is stopped";
     case "failed":
@@ -63,11 +65,20 @@ function status(state: State, port: number | undefined): string {
   }
 }
 
+/**
+ * Return whether the app may restart the server: one it started, not while it starts or
+ * stops. The menu's Restart Server and Share on Network, and the offline page's link,
+ * all follow it.
+ */
+export function canRestart(state: State): boolean {
+  return state.kind !== "attached" && state.kind !== "starting" && state.kind !== "stopping";
+}
+
 /** Return the menu's items, top to bottom. */
 export function menuItems(view: MenuView): Item[] {
   const { state } = view;
   const ready = state.kind === "running" || state.kind === "attached" ? state.ready : undefined;
-  const ours = state.kind !== "attached";
+  const restartable = canRestart(state);
   const items: Item[] = [
     { label: status(state, ready?.port), enabled: false },
   ];
@@ -76,7 +87,7 @@ export function menuItems(view: MenuView): Item[] {
   }
   items.push(
     SEPARATOR,
-    { label: "Open Player", action: "open-player", enabled: ready !== undefined },
+    { label: "Open Player", action: "open-player", enabled: true },
     { label: "Open in Browser", action: "open-browser", enabled: ready !== undefined },
     SEPARATOR,
     {
@@ -84,7 +95,7 @@ export function menuItems(view: MenuView): Item[] {
       type: "checkbox",
       checked: view.shared,
       action: "toggle-share",
-      enabled: ours && state.kind !== "starting",
+      enabled: restartable,
     },
   );
   if (view.shared && view.address !== undefined && state.kind === "running") {
@@ -96,7 +107,7 @@ export function menuItems(view: MenuView): Item[] {
     {
       label: "Restart Server",
       action: "restart",
-      enabled: ours && state.kind !== "starting",
+      enabled: restartable,
     },
     SEPARATOR,
     {

@@ -254,6 +254,69 @@ describe("the supervisor", () => {
     expect(watched.state).toEqual({ kind: "running", ready: READY });
   });
 
+  it("leaves one server running after two restarts at once", async () => {
+    const server = starts(READY, READY, READY);
+    const { supervisor: watched } = supervisor(server);
+    await watched.start();
+
+    await Promise.all([watched.restart(), watched.restart()]);
+    await settle();
+
+    expect(watched.state.kind).toBe("running");
+    expect(server.runs.map((run) => run.stopped)).toEqual([true, true, false]);
+  });
+
+  it("says it is stopping while the server finishes its Jobs", async () => {
+    const server = starts(READY);
+    const { supervisor: watched, states } = supervisor(server);
+    await watched.start();
+
+    await watched.stop();
+
+    expect(states.map((state) => state.kind)).toEqual(["starting", "running", "stopping", "stopped"]);
+  });
+
+  it("says it is starting again as soon as the server crashes", async () => {
+    const clock = new FakeClock();
+    clock.hold = true;
+    const server = starts(READY, READY);
+    const { supervisor: watched } = supervisor(server, { clock });
+    await watched.start();
+
+    server.runs[0]?.crash();
+    await settle();
+
+    expect(clock.waits).toEqual([2_000]);
+    expect(watched.state).toEqual({ kind: "starting" });
+  });
+
+  it("tries again later when a folder in use has no server to attach to", async () => {
+    const server = starts(new ServerRefused("folder-in-use", 10), READY);
+    const { supervisor: watched, clock } = supervisor(server);
+
+    await watched.start();
+    await settle();
+
+    expect(clock.waits).toEqual([2_000]);
+    expect(watched.state).toEqual({ kind: "running", ready: READY });
+  });
+
+  it("follows the server attached to when it starts again elsewhere", async () => {
+    const theirs: Ready = { ...READY, pid: 7, version: "0.9.0" };
+    let running: Ready = theirs;
+    const clock = new FakeClock();
+    clock.hold = true;
+    const server = starts(new ServerRefused("folder-in-use", 10));
+    const { supervisor: watched } = supervisor(server, { clock, running: () => running });
+    await watched.start();
+
+    running = { ...theirs, pid: 8, port: 8001, version: "1.0.0" };
+    clock.pass();
+    await settle();
+
+    expect(watched.state).toEqual({ kind: "attached", ready: running });
+  });
+
   it("starts again from failed when asked to restart", async () => {
     const server = starts(new ServerRefused("port-busy", 11), READY);
     const { supervisor: watched } = supervisor(server);

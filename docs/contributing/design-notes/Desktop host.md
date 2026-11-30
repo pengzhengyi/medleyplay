@@ -61,7 +61,7 @@ flowchart LR
 
 | Part | Responsibility |
 | --- | --- |
-| `Supervisor` | Starts the server as a child, knows its state (*starting*, *running*, *attached*, *stopped*, *failed*), restarts it after a crash, stops it on quit |
+| `Supervisor` | Starts the server as a child, knows its state (*starting*, *running*, *attached*, *stopping*, *stopped*, *failed*), restarts it after a crash, stops it on quit |
 | `Tray` | The menu-bar icon and menu |
 | `PlayerWindow` | One window showing the server's page, or the offline page while the server is down |
 | `UpdateCheck` | Finds a newer release and offers it |
@@ -87,20 +87,27 @@ again brings the player window forward.
   code, *folder in use* (10). The app then finds that server with
   `server info --json` and *attaches*: it shows and opens that server, says
   which version it is and warns when it differs from the app's, and never stops
-  it. Every 30 seconds it checks that server still runs, and starts its own once
-  it has gone.
+  it. Every 30 seconds it checks that server still runs, follows it if it has
+  started again on another port or version, and starts its own once it has gone.
+  A folder in use with no server to attach to, as when a command holds it for a
+  moment, counts as a crash and is tried again.
 - **The port is fixed,** 8000 unless chosen in the menu. A port taken by another
   program makes the server exit with its own code, *port busy* (11), and the menu
   and the offline page say so; the port is kept in the app's `settings.json`, and
   a menu item to choose it comes later. The app never moves to another port
   by itself: the port is part of the address other devices and installed
   players keep.
-- **A crash restarts the server** after 2, 5, then 30 seconds; a fourth crash
+- **A crash restarts the server** after 2, 5, then 30 seconds, showing
+  *starting* through the wait; a fourth crash
   within ten minutes leaves it *failed* until *Restart*. Only an unexpected exit
   is a crash: *folder in use*, *port busy*, and a refused configuration are
   told, not retried.
 - **Quitting waits.** *Quit* and a restart close the server's input and wait up
-  to 15 seconds for it to exit, so its Jobs end cleanly and its lock is free.
+  to 15 seconds for it to exit, so its Jobs end cleanly and its lock is free;
+  the menu says *stopping* meanwhile. Stops and starts run one at a time, so two
+  restarts never leave a server running unseen. A logout or shutdown isn't held
+  up: the app quits at once, and the server, its input closed, stops cleanly on
+  its own.
 - **After sleep** (`powerMonitor`'s `resume`), the app reads the server's
   addresses again; timers use a monotonic clock.
 - **The data folder** is the server's own default unless chosen, and the

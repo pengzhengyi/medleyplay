@@ -70,6 +70,10 @@ describe("the offline page", () => {
     expect(shown("?why=starting")).toMatchObject({ title: "medleyplay is starting…", restart: false });
   });
 
+  it("offers no restart while the server stops", () => {
+    expect(shown("?why=stopping")).toMatchObject({ title: "medleyplay is stopping…", restart: false });
+  });
+
   it.each(["crashed", "failed", "stopped"])("offers Restart Server once the server is %s", (why) => {
     expect(shown(`?why=${why}`).restart).toBe(true);
   });

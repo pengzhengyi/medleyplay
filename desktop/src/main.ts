@@ -32,7 +32,7 @@ import {
 } from "electron";
 
 import { infoCommand, pythonCommand, type Runtime, serverCommand } from "./command.js";
-import { type Action, type Item, type LoginStatus, menuItems } from "./menu.js";
+import { type Action, canRestart, type Item, type LoginStatus, menuItems } from "./menu.js";
 import { APP_SCHEME, appPage, playerPage, RESTART } from "./player.js";
 import { type Child, type Ready, runningServer, ServerProcess } from "./server.js";
 import { lanAddress, loadSettings, saveSettings, type Settings } from "./settings.js";
@@ -210,11 +210,19 @@ function showState(state: State): void {
   if (player.webContents.getURL() !== page) void player.loadURL(page);
 }
 
+/** Show `window` in front of other apps, giving the app its Dock icon back first. */
+async function bringForward(window: BrowserWindow): Promise<void> {
+  // An app without its Dock icon may show a window behind the others.
+  await app.dock?.show();
+  if (window.isDestroyed()) return;
+  window.show();
+  app.focus({ steal: true });
+}
+
 /** Open the player window, or bring it forward; it only ever shows the server's pages. */
 function openPlayer(): void {
   if (player !== undefined && !player.isDestroyed()) {
-    player.show();
-    player.focus();
+    void bringForward(player);
     return;
   }
   const window = playerWindow(false);
@@ -227,8 +235,9 @@ function openPlayer(): void {
   const keepInside = (event: Electron.Event, url: string) => {
     if (inside(url)) return;
     event.preventDefault();
-    if (url === RESTART) void perform("restart");
-    else openOutside(url);
+    if (url !== RESTART) openOutside(url);
+    // Only the offline page offers it, but any page could ask: allow what the menu allows.
+    else if (canRestart(supervisor.state)) void perform("restart");
   };
   window.webContents.on("will-navigate", keepInside);
   window.webContents.on("will-redirect", keepInside);
@@ -237,14 +246,13 @@ function openPlayer(): void {
     return { action: "deny" };
   });
   window.once("ready-to-show", () => {
-    window.show();
+    void bringForward(window);
   });
   window.on("closed", () => {
     player = undefined;
     // Closing the window leaves medleyplay running in the menu bar, with no Dock icon.
     app.dock?.hide();
   });
-  void app.dock?.show();
   player = window;
   showState(supervisor.state);
 }
@@ -385,9 +393,11 @@ async function smokeRun(): Promise<void> {
 async function main(): Promise<void> {
   await app.whenReady();
   serveAppPages();
-  session.fromPartition(PLAYER_SESSION).setPermissionRequestHandler((_, permission, decide) => {
+  const playerSession = session.fromPartition(PLAYER_SESSION);
+  playerSession.setPermissionRequestHandler((_, permission, decide) => {
     decide(PERMITTED.has(permission));
   });
+  playerSession.setPermissionCheckHandler((_, permission) => PERMITTED.has(permission));
   if (smoke || hold) {
     await smokeRun();
     return;
@@ -404,6 +414,12 @@ async function main(): Promise<void> {
   app.on("activate", openPlayer);
   // Addresses may change while asleep: show the one the network gives now.
   powerMonitor.on("resume", refreshMenu);
+  // Waiting for the server here would cancel a logout or shutdown: let the quit go on.
+  // Closing the server's input still stops it cleanly, after the app has gone.
+  powerMonitor.on("shutdown", () => {
+    quitting = true;
+    void supervisor.stop();
+  });
   await supervisor.start();
 }
 

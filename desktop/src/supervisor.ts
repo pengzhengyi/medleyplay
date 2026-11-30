@@ -25,6 +25,7 @@ export type State =
   | { kind: "running"; ready: Ready }
   | { kind: "attached"; ready: Ready }
   | { kind: "failed"; reason: Exclude<Refusal, "folder-in-use"> | "crashed" }
+  | { kind: "stopping" }
   | { kind: "stopped" };
 
 export interface Clock {
@@ -53,28 +54,57 @@ export class Supervisor {
   private wanted = false;
   /** Counts attachments, so a check of an earlier one stops once another begins. */
   private attachment = 0;
+  /** Stops and starts, one at a time, so two restarts never leave a server running unseen. */
+  private queue: Promise<void> = Promise.resolve();
+  /** The latest start, until the server is running or refused. */
+  private launched: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: SupervisorDeps) {}
 
-  /** Start the server, or attach to the one already on the data folder. */
+  /** Start the server, or attach to the one already on the data folder; resolve once it has. */
   async start(): Promise<void> {
-    this.wanted = true;
-    this.crashes = [];
-    await this.launch();
+    await this.inTurn(() => {
+      this.begin();
+      return Promise.resolve();
+    });
+    await this.launched;
   }
 
   /** Stop a server the app started, and don't start it again. */
   async stop(): Promise<void> {
+    await this.inTurn(() => this.end());
+  }
+
+  /** Stop the server, then start it again; resolve once it is running, or refused. */
+  async restart(): Promise<void> {
+    await this.inTurn(async () => {
+      await this.end();
+      this.begin();
+    });
+    await this.launched;
+  }
+
+  private inTurn(operation: () => Promise<void>): Promise<void> {
+    const turn = this.queue.then(operation);
+    this.queue = turn.catch(() => undefined);
+    return turn;
+  }
+
+  private begin(): void {
+    this.wanted = true;
+    this.crashes = [];
+    this.launched = this.launch();
+  }
+
+  private async end(): Promise<void> {
     this.wanted = false;
     const run = this.run;
     this.run = undefined;
-    await run?.stop();
+    if (run !== undefined) {
+      this.set({ kind: "stopping" });
+      await run.stop();
+    }
     this.set({ kind: "stopped" });
-  }
-
-  async restart(): Promise<void> {
-    await this.stop();
-    await this.start();
   }
 
   private set(state: State): void {
@@ -112,15 +142,16 @@ export class Supervisor {
         return;
       }
     }
-    // A server that stopped while starting crashed; anything else is told, not retried.
-    if (reason === "failed") {
+    // A server that stopped while starting crashed, as did a folder held by no server
+    // to attach to, as a command holds it for a moment; anything else is told, not retried.
+    if (reason === "failed" || reason === "folder-in-use") {
       await this.crashed(run);
       return;
     }
-    this.set({ kind: "failed", reason: reason === "folder-in-use" ? "failed" : reason });
+    this.set({ kind: "failed", reason });
   }
 
-  /** Start the app's own server once the one attached to has gone. */
+  /** Follow the server attached to, and start the app's own once it has gone. */
   private async watchAttached(): Promise<void> {
     this.attachment += 1;
     const attachment = this.attachment;
@@ -134,6 +165,9 @@ export class Supervisor {
         await this.launch();
         return;
       }
+      if (this.state.kind === "attached" && !same(this.state.ready, theirs)) {
+        this.set({ kind: "attached", ready: theirs });
+      }
     }
   }
 
@@ -145,8 +179,19 @@ export class Supervisor {
       this.set({ kind: "failed", reason: "crashed" });
       return;
     }
+    // Starting again already: the player shows the offline page through the wait.
+    this.set({ kind: "starting" });
     await this.deps.clock.wait(BACKOFF_MS[this.crashes.length - 1] ?? BACKOFF_MS.at(-1) ?? 0);
     if (!this.wanted || run !== this.run) return;
     await this.launch();
   }
+}
+
+function same(one: Ready, other: Ready): boolean {
+  return (
+    one.port === other.port &&
+    one.pid === other.pid &&
+    one.version === other.version &&
+    one.dataDir === other.dataDir
+  );
 }

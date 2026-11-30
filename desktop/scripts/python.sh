@@ -34,8 +34,11 @@ IFS=- read -r _ version _ arch _ <<<"$(basename "${installed[0]}")"
 build="$(cat "$output/BUILD")"
 full="cpython-${version}+${build}-${arch}-apple-darwin-pgo+lto-full.tar.zst"
 releases="https://github.com/astral-sh/python-build-standalone/releases/download/${build}"
-curl -sSfL --retry 3 -o "$work/SHA256SUMS" "$releases/SHA256SUMS"
-curl -sSfL --retry 3 -o "$work/$full" "$releases/${full//+/%2B}"
+# GitHub's asset host sometimes answers with an odd status, such as 618, that curl
+# doesn't otherwise retry.
+fetch() { curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o "$1" "$2"; }
+fetch "$work/SHA256SUMS" "$releases/SHA256SUMS"
+fetch "$work/$full" "$releases/${full//+/%2B}"
 (cd "$work" && grep -F "  $full" SHA256SUMS | shasum -a 256 -c -)
 mkdir -p "$work/full"
 zstd -dc "$work/$full" | tar -x -C "$work/full" python/licenses

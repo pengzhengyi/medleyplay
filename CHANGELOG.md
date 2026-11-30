@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server, lives in the menu bar, and opens the player in a window of its own or
   in the browser. Its menu shares the server on the network, restarts it, starts
   medleyplay at login, and says when a newer release is out. Releases are on the
-  project's GitHub releases page.
+  project's GitHub releases page; each carries the source of the FFmpeg inside
+  the app, which is under the LGPL.
 
 - `server run --announce-ready` prints one JSON line once the server listens, for
   an app that starts it, naming the server's log file when it captures one. Any command refused because another server or operation

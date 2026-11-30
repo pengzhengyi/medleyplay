@@ -14,6 +14,7 @@ The app runs on Macs with Apple silicon, on macOS 13 or later.
 - [Updates](#updates)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Uninstall](#uninstall)
+- [Open-source software inside](#open-source-software-inside)
 
 ## Install
 
@@ -129,3 +130,18 @@ the Keychain may ask again for the logins the server keeps there.
 Quit medleyplay, then move it from **Applications** to the Trash. Its data folder,
 `~/Music/medleyplay`, stays. Delete it too to remove medleyplay's database,
 covers, downloads, and settings; the music in your own folders stays either way.
+
+## Open-source software inside
+
+The app carries open-source software, each with its license, inside
+`medleyplay.app/Contents/Resources`:
+
+- **FFmpeg,** unmodified, under the GNU LGPL 2.1 or later, in `ffmpeg`. Each
+  release carries its exact source and the script that built it beside the DMG.
+- **Python,** with the libraries built into it, in `python/licenses`, and the
+  server's packages, each in its own folder under `python/lib`.
+- **Electron and Chromium,** in `LICENSE.electron.txt` and
+  `LICENSES.chromium.html`. Chromium's media code includes FFmpeg, under the
+  LGPL; its source is part of
+  [Electron's](https://github.com/electron/electron), at the version the
+  release notes name.

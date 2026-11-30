@@ -300,8 +300,9 @@ export function usePlayer(
     void sendPlays();
   }, []);
 
-  // Playing saves the position only every few seconds; a seek, or a page going away,
-  // saves where it is at once, so a reload or reopen resumes there.
+  // Playing saves the position only every few seconds; a seek saves where it is at once,
+  // so a reload or reopen resumes there. A page going away saves too, though the browser
+  // may close it before that save is written.
   const savePosition = useEffectEvent(() => {
     const element = audio.current;
     if (

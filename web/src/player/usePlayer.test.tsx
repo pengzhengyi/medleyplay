@@ -189,6 +189,7 @@ describe("dismissed downloads in the queue", () => {
         expect(player().status.kind).toBe("paused");
         expect(element.currentTime).toBe(12);
       });
+      save.mockClear();
 
       replaceCatalog([OTHER, DISMISSED]);
 

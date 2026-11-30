@@ -29,8 +29,21 @@ export default defineConfig({
         /\/queue-windowing\//,
         /(compatibility|manual-downloads|covers|songs)\.spec\.ts/,
       ],
+      grepInvert: /@remote-playback/u,
       use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
       dependencies: ["setup"],
+    },
+    // Remote controls the account's one speaker, which any other page playing as the same
+    // account takes over, so Remote playback runs alone after the other playback tests.
+    // A test that switches a page to Remote is tagged @remote-playback to run here.
+    {
+      name: "remote",
+      testMatch: /devices\.spec\.ts/,
+      grep: /@remote-playback/u,
+      fullyParallel: false,
+      workers: 1,
+      use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
+      dependencies: ["chromium"],
     },
     // Splitting a file into songs changes what every other test plays, so it runs once
     // they have all finished.
@@ -38,7 +51,7 @@ export default defineConfig({
       name: "chromium-after",
       testMatch: /songs\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], storageState: SIGNED_IN },
-      dependencies: ["chromium"],
+      dependencies: ["remote"],
     },
     { name: "tube-setup", testMatch: /setup-tube\.ts/, use: { baseURL: TUBE_URL } },
     {

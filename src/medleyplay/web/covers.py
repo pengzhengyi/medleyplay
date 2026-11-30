@@ -89,6 +89,7 @@ def _read_whole(path: Path) -> bytes | None:
 
 @router.put(
     "/tracks/{track_id}/cover",
+    max_body_size=MAX_COVER_BYTES,
     openapi_extra={
         "requestBody": {"content": {"image/*": {"schema": {"type": "string", "format": "binary"}}}}
     },

@@ -297,6 +297,7 @@ def suggest(artist_id: _ArtistId, me: SignedInAccount, service: ArtistsDep) -> N
 @artists_router.put(
     "/{artist_id}/photo",
     status_code=status.HTTP_204_NO_CONTENT,
+    max_body_size=MAX_COVER_BYTES,
     openapi_extra={
         "requestBody": {"content": {"image/*": {"schema": {"type": "string", "format": "binary"}}}}
     },

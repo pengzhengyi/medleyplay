@@ -15,6 +15,7 @@ from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.download_holds import HoldReason
 from medleyplay.domain.errors import InvalidInputError, TooLargeError
 from medleyplay.domain.jobs import JobId
+from medleyplay.download_limits import MAX_DOWNLOAD_BYTES
 from medleyplay.download_receipts import DownloadReason
 from medleyplay.web.deps import EventsDep, JobsDep, ManualDownloadsDep, SignedInAccount
 from medleyplay.web.ids import RowId
@@ -75,7 +76,7 @@ def get_download(
     return TrackDownloadOut.of(manual.state(TrackId(track_id)))
 
 
-@router.put("/{track_id}/download")
+@router.put("/{track_id}/download", max_body_size=MAX_DOWNLOAD_BYTES)
 def put_download(
     track_id: RowId,
     request: Request,

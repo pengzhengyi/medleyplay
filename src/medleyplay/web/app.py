@@ -144,6 +144,11 @@ ROUTERS: Final = (
 """The API's routers, each included in the app."""
 
 
+MAX_REQUEST_BODY: Final = 8 * 1024 * 1024
+"""Room for the largest body a route's model takes, such as thousands of songs, yet small
+enough that no stray or hostile body can fill the server's memory. Uploads allow more."""
+
+
 def create_app(
     services: Services | None,
     allowed_hosts: Iterable[str],
@@ -159,10 +164,16 @@ def create_app(
     Checking the Host header blocks DNS rebinding; checking the device admits
     only those the household let in; checking a state-changing request's Origin
     against its Host blocks other sites' pages from using a signed-in browser.
-    Every answer refuses to be framed by another site's page.
+    Every answer refuses to be framed by another site's page, and a body is at most
+    `MAX_REQUEST_BODY` unless its route allows more.
     """
     hosts = tuple(allowed_hosts)
-    app = FastAPI(title="medleyplay", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="medleyplay",
+        version=__version__,
+        lifespan=lifespan,
+        max_body_size=MAX_REQUEST_BODY,
+    )
     app.state.services = services
     app.state.allowed_hosts = hosts
     if lan is not None:

@@ -775,7 +775,7 @@ class JobRunner:
         try:
             self._settle(running, outcome)
         except OperationalError as error:
-            if not _is_locked(error):
+            if not (_is_locked(error) and self._stopping.is_set()):
                 raise
             # Only a stop ends the retries; `recover` queues the Job again, counting the stop
             # as one of its interruptions.

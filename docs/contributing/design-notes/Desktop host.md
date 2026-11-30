@@ -177,7 +177,7 @@ electron-builder's `extraResources`:
 - **FFmpeg is built for what medleyplay does:** decoding and probing the audio
   formats a Library holds, FFmpeg's own AAC encoder, and the image scaling the
   cover thumbnails use, with `--disable-gpl --disable-nonfree`. Its license and
-  where its source is ship in the app. As the LGPL asks of whoever passes the
+  a note saying where its source is ship in the app. As the LGPL asks of whoever passes the
   binaries on, each release carries the exact source tarball and the script that
   built it beside the DMG, listed in `SHA256SUMS`.
 - **Size,** measured in CI and recorded on each release: roughly 200 MB to

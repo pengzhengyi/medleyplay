@@ -33,6 +33,8 @@ jobs:
     name: Desktop on macOS
     runs-on: macos-latest
     timeout-minutes: 45
+    outputs:
+      electron: ${{ steps.electron.outputs.version }}
 
     steps:
       - name: Checkout
@@ -73,6 +75,11 @@ jobs:
           fi
           npm version "$version" --no-git-tag-version
           (cd .. && uv version "$version" --no-sync)
+
+      - name: Note the Electron version, for the release notes
+        id: electron
+        working-directory: desktop
+        run: echo "version=$(node -p 'require("electron/package.json").version')" >> "$GITHUB_OUTPUT"
 
       - name: Type-check and test the desktop app
         working-directory: desktop
@@ -177,12 +184,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          ELECTRON: ${{ needs.macos.outputs.electron }}
         run: |
           version="${GITHUB_REF_NAME#desktop-v}"
           ffmpeg_source="$(cd release && ls ffmpeg-*.tar.xz)"
           ffmpeg_build="$(cd release && ls ffmpeg-*-build.sh)"
-          # A run again replaces the files of the draft the first run made.
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          # A run again replaces the files of the draft the first run made, never a
+          # published release's.
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)"; then
+            if [[ "$draft" != "true" ]]; then
+              echo "::error::$GITHUB_REF_NAME is published already; its files stay as they are."
+              exit 1
+            fi
             gh release upload "$GITHUB_REF_NAME" release/* --clobber
             exit 0
           fi
@@ -197,9 +210,9 @@ jobs:
           2. Open medleyplay. macOS says it can't check the app, because Apple hasn't signed it yet.
           3. Open System Settings › Privacy & Security, and click **Open Anyway** beside medleyplay.
 
-          If macOS says the app is damaged instead, run `xattr -dr com.apple.quarantine /Applications/medleyplay.app` in Terminal, then open it again.
+          If macOS says the app is damaged instead, run \`xattr -dr com.apple.quarantine /Applications/medleyplay.app\` in Terminal, then open it again.
 
-          The app includes FFmpeg, unmodified, under the GNU LGPL 2.1 or later. $ffmpeg_source is its exact source, and $ffmpeg_build the script that built it.
+          The app includes FFmpeg, unmodified, under the GNU LGPL 2.1 or later. $ffmpeg_source is its exact source, and $ffmpeg_build the script that built it. Electron $ELECTRON, whose source includes the FFmpeg it plays media with, is at https://github.com/electron/electron/tree/v$ELECTRON.
 
           SHA256SUMS lists each file's checksum. See CHANGELOG.md for what changed.
           EOF

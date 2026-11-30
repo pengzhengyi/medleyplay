@@ -138,6 +138,10 @@ The app carries open-source software, each with its license, inside
 
 - **FFmpeg,** unmodified, under the GNU LGPL 2.1 or later, in `ffmpeg`. Each
   release carries its exact source and the script that built it beside the DMG.
-- **Python** and the server's packages, in `python`.
+- **Python,** with the libraries built into it, in `python/licenses`, and the
+  server's packages, each in its own folder under `python/lib`.
 - **Electron and Chromium,** in `LICENSE.electron.txt` and
-  `LICENSES.chromium.html`.
+  `LICENSES.chromium.html`. Chromium's media code includes FFmpeg, under the
+  LGPL; its source is part of
+  [Electron's](https://github.com/electron/electron), at the version the
+  release notes name.

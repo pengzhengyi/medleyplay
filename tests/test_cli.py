@@ -4,6 +4,7 @@
 
 import asyncio
 import contextlib
+import io
 import json
 import re
 import runpy
@@ -27,7 +28,7 @@ from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from medleyplay.__main__ import SHUTDOWN_GRACE_SECONDS, main, server_config
+from medleyplay.__main__ import SHUTDOWN_GRACE_SECONDS, announce_ready, main, server_config
 from medleyplay.application.devices import Visit
 from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService
@@ -934,15 +935,27 @@ def test_a_server_started_by_an_app_says_once_it_is_ready(
     with _announcing_server(scratch_runtime, data, port) as server:
         ready = json.loads(_first_line(server, within=90))
         answers = _serves_the_player(port, within=5)
+        log = Path(ready["log"])
+        logged = log.is_file()
 
+    assert (log.name, logged) == ("server.log", True)
     assert ready == {
         "ready": True,
         "port": port,
         "pid": ready["pid"] if _BEHIND_A_LAUNCHER else server.pid,
         "data_dir": str(data),
         "version": version("medleyplay"),
+        "log": str(log),
     }
     assert answers
+
+
+def test_the_ready_line_names_no_log_for_a_server_that_captures_none(tmp_path: Path) -> None:
+    out = io.StringIO()
+
+    announce_ready(out, tmp_path, 8123, None)
+
+    assert json.loads(out.getvalue())["log"] is None
 
 
 def test_a_second_server_on_a_data_folder_in_use_exits_saying_so(

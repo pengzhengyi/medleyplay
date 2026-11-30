@@ -24,7 +24,7 @@ export type State =
   | { kind: "starting" }
   | { kind: "running"; ready: Ready }
   | { kind: "attached"; ready: Ready }
-  | { kind: "failed"; reason: Exclude<Refusal, "folder-in-use"> | "crashed" }
+  | { kind: "failed"; reason: Exclude<Refusal, "folder-in-use"> | "crashed" | "folder-held" }
   | { kind: "stopping" }
   | { kind: "stopped" };
 
@@ -149,10 +149,11 @@ export class Supervisor {
         return;
       }
     }
-    // A server that stopped while starting crashed, as did a folder held by no server
-    // to attach to, as a command holds it for a moment; anything else is told, not retried.
+    // A server that stopped while starting crashed; a folder held by no server to
+    // attach to, as a command holds it for a moment, is tried again the same way.
+    // Anything else is told, not retried.
     if (reason === "failed" || reason === "folder-in-use") {
-      await this.crashed(run);
+      await this.crashed(run, reason === "folder-in-use" ? "folder-held" : "crashed");
       return;
     }
     this.set({ kind: "failed", reason });
@@ -178,12 +179,13 @@ export class Supervisor {
     }
   }
 
-  private async crashed(run: Run): Promise<void> {
+  /** Start the server again after a wait, or, past the crash limit, fail for `reason`. */
+  private async crashed(run: Run, reason: "crashed" | "folder-held" = "crashed"): Promise<void> {
     if (!this.wanted || run !== this.run) return;
     const now = this.deps.clock.now();
     this.crashes = [...this.crashes.filter((at) => now - at < CRASH_WINDOW_MS), now];
     if (this.crashes.length >= CRASH_LIMIT) {
-      this.set({ kind: "failed", reason: "crashed" });
+      this.set({ kind: "failed", reason });
       return;
     }
     // Starting again already: the player shows the offline page through the wait.

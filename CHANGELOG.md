@@ -1056,6 +1056,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Failed sign-ins count per username and address, so the account's owner can
+  still sign in from their own device. Before, five failures from anywhere
+  locked the account out everywhere for 15 minutes.
+- Another site's page can no longer show the player in a frame.
+- A request body larger than its route allows, 8 MiB for most and more for
+  uploads, is refused. Before, any body was read whole into memory.
+- A thumbnail result naming a size no thumbnail has is refused.
 - Downloads, lookups, and other Jobs keep running after the database is busy for a
   moment. Before, one such moment stopped every Job until the server restarted.
 - A Job that finishes while the database is busy waits for it and keeps its

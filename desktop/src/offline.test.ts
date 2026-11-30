@@ -74,6 +74,13 @@ describe("the offline page", () => {
     expect(shown("?why=stopping")).toMatchObject({ title: "medleyplay is stopping…", restart: false });
   });
 
+  it("says another program holds the data folder", () => {
+    expect(shown("?why=folder-held")).toMatchObject({
+      title: "Another program is using the data folder",
+      restart: true,
+    });
+  });
+
   it.each(["crashed", "failed", "stopped"])("offers Restart Server once the server is %s", (why) => {
     expect(shown(`?why=${why}`).restart).toBe(true);
   });

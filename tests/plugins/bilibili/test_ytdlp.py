@@ -214,7 +214,10 @@ def collected() -> Iterator[None]:
 
 
 def refused_answers_are_left_to_the_collector[T: Callable[..., object]](test: T) -> T:
-    """Mark a test whose refusal leaves yt-dlp's open answer to be closed by the collector."""
+    """Mark a test whose refusal or cap leaves yt-dlp's open answer to the collector.
+
+    Unmarked, the answer is collected in whichever test runs next, and fails that one.
+    """
     ignored = pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
     marked: T = pytest.mark.usefixtures("collected")(test)
     return ignored(marked)  # type: ignore[no-any-return] # pytest's mark decorators are untyped
@@ -434,6 +437,7 @@ def test_a_media_server_unavailable_response_remains_retryable(
     assert not (tmp_path / "audio.m4a").exists()
 
 
+@refused_answers_are_left_to_the_collector
 @pytest.mark.parametrize("size", [32 * 1024, 256 * 1024])
 def test_native_http_enforces_the_write_limit_without_a_content_length(
     no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, size: int
@@ -466,6 +470,7 @@ def test_native_http_enforces_the_write_limit_without_a_content_length(
                 assert (tmp_path / "audio.m4a.part").stat().st_size == _PART_CAP
 
 
+@refused_answers_are_left_to_the_collector
 def test_without_a_system_file_limit_the_cap_alone_stops_a_body_of_unknown_length(
     no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -491,6 +496,7 @@ def test_without_a_system_file_limit_the_cap_alone_stops_a_body_of_unknown_lengt
     assert (tmp_path / "audio.m4a.part").stat().st_size <= 2 * _PART_CAP
 
 
+@refused_answers_are_left_to_the_collector
 def test_a_part_whose_stated_length_passes_the_cap_is_refused_before_its_body(
     no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -504,6 +504,23 @@ whole-library prefetch is added. A selection superseded before commit may
 already have sent its request, and the server may already be preparing it;
 its stale answer must not change audio.
 
+#### View work during playback
+
+Playback updates also render the visible song rows. A closed song menu needs
+only its trigger; constructing its hidden items repeats translations and
+lookup-eligibility queries while playback callbacks need the main thread.
+
+`TrackMenu` retains its trigger and Download details state. A private
+`TrackMenuItems` component inside the existing Radix menu content builds the
+items only while that content is mounted. It receives the latest Track and
+actions, including changes made while the menu was closed. Keep Radix's
+Root, Portal, and Content structure, exit animations, focus restoration, and
+modal container unchanged. Download details must remain open after selecting
+its item closes the menu.
+
+This avoids unnecessary rendering without deferring queue commands, changing
+audio ownership, or retaining old callback closures.
+
 #### Acceptance
 
 - [x] The lookup starts inside the selection command, before React commits.
@@ -513,6 +530,8 @@ its stale answer must not change audio.
   current-entry seeks, and disabled local audio retain their safeguards.
 - [x] Canceled same-key commits discard their selection record; unmount and
   audio-mode changes cannot start stale audio or suppress a current lookup error.
+- [ ] Closed song menus do not build their items or query lookup eligibility;
+  opening them uses current data and preserves navigation, focus, and dialogs.
 - [ ] Paired production measurements show a repeatable benefit, without
   slowing warm Next or increasing post-action memory materially.
 

@@ -496,6 +496,7 @@ def test_without_a_system_file_limit_the_cap_alone_stops_a_body_of_unknown_lengt
     assert (tmp_path / "audio.m4a.part").stat().st_size <= 2 * _PART_CAP
 
 
+@refused_answers_are_left_to_the_collector
 def test_a_part_whose_stated_length_passes_the_cap_is_refused_before_its_body(
     no_outside_network: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

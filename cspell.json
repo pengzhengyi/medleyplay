@@ -345,7 +345,8 @@
     "ytdl",
     "ytdlp",
     "yutto ",
-    "zhengyi"
+    "zhengyi",
+    "zstd"
   ],
   "ignorePaths": [
     "tests/support/recordings/latin-*.json",

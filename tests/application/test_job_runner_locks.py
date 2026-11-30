@@ -18,22 +18,36 @@ from tests.support.fakes import FakeClock
 from tests.support.jobs import running_jobs
 from tests.support.programs import EchoJob
 
-PROMOTION = "UPDATE job SET state="
 LOCKED = "database is locked"
 
 
+def promotion(statement: str) -> bool:
+    """Whether `statement` moves waiting Jobs whose time has come to the queue."""
+    return statement.startswith("UPDATE job SET state=?") and "job.not_before" in statement
+
+
+def claim(statement: str) -> bool:
+    """Whether `statement` claims a queued Job to run it."""
+    return statement.startswith("UPDATE job SET state=?") and "started_at=?" in statement
+
+
+def pid_record(statement: str) -> bool:
+    """Whether `statement` records a started Job's process."""
+    return statement.startswith("UPDATE job SET pid=?")
+
+
 @contextmanager
-def before_promoting(units: sessionmaker[Session], act: Callable[[], None]) -> Iterator[None]:
-    """Call `act` once, just before the runner's next statement that promotes waiting Jobs."""
+def refused_once(units: sessionmaker[Session], which: Callable[[str], bool]) -> Iterator[None]:
+    """Refuse the next statement `which` picks, as a database locked too long refuses it."""
     engine = units.kw["bind"]
     done = False
 
     def hook(*args: Any) -> None:
         nonlocal done
         statement: str = args[2]
-        if not done and statement.startswith(PROMOTION):
+        if not done and which(statement):
             done = True
-            act()
+            raise sqlite3.OperationalError(LOCKED)
 
     event.listen(engine, "before_cursor_execute", hook)
     try:
@@ -42,26 +56,45 @@ def before_promoting(units: sessionmaker[Session], act: Callable[[], None]) -> I
         event.remove(engine, "before_cursor_execute", hook)
 
 
-def refuse_once() -> None:
-    """Refuse as a database another connection holds too long refuses."""
-    raise sqlite3.OperationalError(LOCKED)
-
-
-def test_the_runner_keeps_running_jobs_after_the_database_refuses_once(
+def test_a_waiting_job_runs_again_after_the_database_refuses_its_promotion(
     units: sessionmaker[Session], clock: FakeClock, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.WARNING, logger="medleyplay.application.job_runner")
+    caplog.set_level(logging.INFO, logger="medleyplay.application.job_runner")
     request = EchoJob(text="x", say=Say(text="offline", raises="network"))
     with running_jobs(units, clock, tmp_path / "jobs") as jobs:
         job = jobs.submit(request)
         first = jobs.wait_for(job.id, JobState.WAITING)
 
-        with before_promoting(units, refuse_once):
+        with refused_once(units, promotion):
             jobs.retry_time_comes(NETWORK_RETRY)
             again = jobs.wait_for(
                 job.id, JobState.WAITING, until=lambda view: view.job.started_at == clock()
             )
 
     assert again.job.started_at != first.job.started_at
-    [warning] = [record.getMessage() for record in caplog.records]
-    assert warning.endswith(f"tries again: {LOCKED}")
+    assert [record.getMessage() for record in caplog.records] == [
+        f"The Job runner tries again after: {LOCKED}",
+        "The Job runner starts Jobs again.",
+    ]
+
+
+def test_a_job_whose_claim_is_refused_stays_queued_and_runs_later(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    with running_jobs(units, clock, tmp_path / "jobs") as jobs, refused_once(units, claim):
+        job = jobs.submit(EchoJob(text="claimed later"))
+        done = jobs.wait_for(job.id, JobState.SUCCEEDED)
+
+    assert (done.job.attempts, jobs.completed) == (0, ["claimed later"])
+
+
+def test_a_job_whose_process_record_is_refused_runs_again_and_finishes_once(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    with running_jobs(units, clock, tmp_path / "jobs") as jobs, refused_once(units, pid_record):
+        job = jobs.submit(EchoJob(text="started twice"))
+        done = jobs.wait_for(job.id, JobState.SUCCEEDED)
+        jobs.runner.stop()
+
+    assert (done.job.attempts, jobs.completed) == (0, ["started twice"])
+    assert list((tmp_path / "jobs").iterdir()) == []

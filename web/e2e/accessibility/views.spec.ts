@@ -49,6 +49,18 @@ test(
 );
 
 test(
+  "Clean up and its section bar are accessible",
+  { tag: "@clean-up" },
+  async ({ page }, info) => {
+    const main = page.getByRole("main");
+    await page.goto("/#/clean-up");
+    const sections = main.getByRole("navigation", { name: "Clean up sections" });
+    await expect(sections.getByRole("button", { name: /waiting$/u }).first()).toBeVisible();
+    await scan(page, "Clean up", info);
+  },
+);
+
+test(
   "playlist and download empty states are accessible",
   { tag: "@empty-views" },
   async ({ page }, info) => {

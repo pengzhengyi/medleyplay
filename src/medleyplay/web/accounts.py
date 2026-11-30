@@ -110,10 +110,12 @@ def set_up(
 
 @router.post("/session")
 def sign_in(
-    body: Credentials, response: Response, accounts: AccountsDep, this: ThisDevice
+    body: Credentials, request: Request, response: Response, accounts: AccountsDep, this: ThisDevice
 ) -> AccountOut:
     """Sign in on this device, setting the session cookie."""
-    return _with_cookie(response, accounts.sign_in(body.username, body.password, device_id=this))
+    client = visit_of(request, None).address
+    signed_in = accounts.sign_in(body.username, body.password, device_id=this, client=client)
+    return _with_cookie(response, signed_in)
 
 
 @router.delete("/session", status_code=status.HTTP_204_NO_CONTENT)

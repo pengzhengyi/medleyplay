@@ -1,4 +1,4 @@
-"""Throttling repeated failed sign-ins for one username."""
+"""Throttling repeated failed sign-ins for one username from one client."""
 
 import math
 import threading
@@ -12,49 +12,82 @@ from medleyplay.domain.errors import SignInThrottledError
 
 MAX_FAILURES: Final = 5
 WINDOW: Final = timedelta(minutes=15)
+MAX_TRACKED: Final = 10_000
+
+type _Key = tuple[Username, str]
 
 
 class SignInThrottle:
-    """Refuse sign-ins for a username after too many recent failures.
+    """Refuse sign-ins for a username from a client after too many recent failures.
 
-    After `max_failures` failures within `window`, sign-ins for that username are
-    refused until the oldest of them is older than `window`. A success clears the
-    username's failures. State lives in memory, so a restart clears it.
+    After `max_failures` failures within `window`, sign-ins for that username from
+    that client address are refused until the oldest of them is older than
+    `window`. Other clients can still sign in as the username, so failing on
+    purpose doesn't lock its owner out. A success clears the failures.
+
+    At most `max_tracked` username and client pairs are kept: past that, failures
+    already over go first, then the pairs that failed earliest. State lives in
+    memory, so a restart clears it.
     """
 
     def __init__(
-        self, clock: Clock, *, max_failures: int = MAX_FAILURES, window: timedelta = WINDOW
+        self,
+        clock: Clock,
+        *,
+        max_failures: int = MAX_FAILURES,
+        window: timedelta = WINDOW,
+        max_tracked: int = MAX_TRACKED,
     ) -> None:
         """Create a throttle that reads the time from `clock`."""
         self._clock = clock
         self._max_failures = max_failures
-        self._window = window
-        self._failures: dict[Username, deque[float]] = {}
+        self._window = window.total_seconds()
+        self._max_tracked = max_tracked
+        self._failures: dict[_Key, deque[float]] = {}
         self._lock = threading.Lock()
 
-    def check(self, username: Username) -> None:
-        """Raise `SignInThrottledError` when `username` has failed too often recently."""
+    def check(self, username: Username, client: str) -> None:
+        """Raise `SignInThrottledError` when `username` failed too often from `client` recently."""
         now = self._clock().timestamp()
         with self._lock:
-            failures = self._recent(username, now)
+            failures = self._recent((username, client), now)
             if len(failures) < self._max_failures:
                 return
-            retry_after = failures[0] + self._window.total_seconds() - now
+            retry_after = failures[0] + self._window - now
         raise SignInThrottledError(max(1, math.ceil(retry_after)))
 
-    def record_failure(self, username: Username) -> None:
-        """Count a failed sign-in for `username`."""
+    def record_failure(self, username: Username, client: str) -> None:
+        """Count a failed sign-in for `username` from `client`."""
         now = self._clock().timestamp()
+        key = (username, client)
         with self._lock:
-            self._recent(username, now).append(now)
+            failures = self._recent(key, now)
+            if not failures:
+                self._make_room(now)
+                self._failures[key] = failures
+            failures.append(now)
 
-    def record_success(self, username: Username) -> None:
-        """Forget `username`'s failures."""
+    def record_success(self, username: Username, client: str) -> None:
+        """Forget `username`'s failures from `client`."""
         with self._lock:
-            self._failures.pop(username, None)
+            self._failures.pop((username, client), None)
 
-    def _recent(self, username: Username, now: float) -> deque[float]:
-        failures = self._failures.setdefault(username, deque())
-        while failures and failures[0] <= now - self._window.total_seconds():
+    def _recent(self, key: _Key, now: float) -> deque[float]:
+        """Return `key`'s failures within the window, dropping `key` when there are none."""
+        failures = self._failures.get(key)
+        if failures is None:
+            return deque()
+        while failures and failures[0] <= now - self._window:
             failures.popleft()
+        if not failures:
+            del self._failures[key]
         return failures
+
+    def _make_room(self, now: float) -> None:
+        """Make room for one more pair: drop failures already over, then the earliest pairs."""
+        if len(self._failures) < self._max_tracked:
+            return
+        for key in list(self._failures):
+            self._recent(key, now)
+        while len(self._failures) >= self._max_tracked:
+            del self._failures[next(iter(self._failures))]

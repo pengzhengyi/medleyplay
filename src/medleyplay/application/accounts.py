@@ -185,15 +185,21 @@ class AccountService:
             self._on_change("accounts")
 
     def sign_in(
-        self, username: str, password: str, *, device_id: DeviceId | None = None
+        self,
+        username: str,
+        password: str,
+        *,
+        device_id: DeviceId | None = None,
+        client: str = "",
     ) -> SignedIn:
         """Check a username and password and start a session on `device_id`, None on the host.
 
-        Unknown usernames take as long as wrong passwords, so a response's timing
-        doesn't reveal which usernames exist.
+        `client` is the address the attempt came from: repeated failures throttle
+        that username from that address only. Unknown usernames take as long as
+        wrong passwords, so a response's timing doesn't reveal which usernames exist.
         """
         name = parse_username(username)
-        self._throttle.check(name)
+        self._throttle.check(name, client)
         with self._units.begin() as db:
             row = db.scalars(select(AccountRow).where(AccountRow.username == name)).one_or_none()
             if row is None:
@@ -202,11 +208,11 @@ class AccountService:
             else:
                 valid, updated_hash = self._hasher.verify_and_update(password, row.password_hash)
             if row is None or not valid:
-                self._throttle.record_failure(name)
+                self._throttle.record_failure(name, client)
                 raise SignInRefusedError
             if updated_hash is not None:
                 row.password_hash = updated_hash
-            self._throttle.record_success(name)
+            self._throttle.record_success(name, client)
             return self._start_session(db, row, device_id)
 
     def authenticate(self, token: str) -> Account:

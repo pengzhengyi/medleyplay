@@ -253,6 +253,7 @@ def test_a_photo_past_10_mib_is_refused(client: TestClient, units: sessionmaker[
     response = client.put("/api/artists/b10bbbfc/photo", content=b"\0" * (MAX_COVER_BYTES + 1))
 
     assert response.status_code == 413
+    assert response.json() == {"detail": "A photo is at most 10 MiB."}
 
 
 def test_an_artist_id_past_64_characters_is_refused(client: TestClient) -> None:

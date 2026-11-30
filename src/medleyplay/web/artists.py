@@ -7,15 +7,16 @@ choose the name it is shown by, a note, and a photo.
 from datetime import datetime
 from typing import Annotated, Final
 
-from fastapi import APIRouter, HTTPException, Path, Request, Response, status
+from fastapi import APIRouter, Path, Request, Response, status
 from pydantic import BaseModel, Field, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
 from medleyplay.application.artists import MAX_LOOK_UP, ArtistName, KnownArtist
 from medleyplay.domain.artists import MAX_ABOUT, MAX_SHOWN_AS, LookUp
-from medleyplay.domain.covers import MAX_COVER_BYTES
 from medleyplay.web.cached import NOT_MODIFIED
+from medleyplay.web.covers import image_in
 from medleyplay.web.deps import AnswersDep, ArtistsDep, SignedInAccount
+from medleyplay.web.limits import READS_ITS_OWN_LIMIT
 
 router = APIRouter(prefix="/api/artist-names", tags=["artists"])
 artists_router = APIRouter(prefix="/api/artists", tags=["artists"])
@@ -297,6 +298,7 @@ def suggest(artist_id: _ArtistId, me: SignedInAccount, service: ArtistsDep) -> N
 @artists_router.put(
     "/{artist_id}/photo",
     status_code=status.HTTP_204_NO_CONTENT,
+    max_body_size=READS_ITS_OWN_LIMIT,
     openapi_extra={
         "requestBody": {"content": {"image/*": {"schema": {"type": "string", "format": "binary"}}}}
     },
@@ -305,14 +307,9 @@ async def set_photo(
     artist_id: _ArtistId, request: Request, _: SignedInAccount, service: ArtistsDep
 ) -> None:
     """Make the image in the body the household's photo of the artist."""
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_COVER_BYTES:
-            message = f"A photo is at most {MAX_COVER_BYTES // (1024 * 1024)} MiB."
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, message)
+    data = await image_in(request, "A photo")
     # Hashing, writing, and waiting on the database go to a thread, clear of the event loop.
-    await run_in_threadpool(service.set_photo, artist_id, bytes(data))
+    await run_in_threadpool(service.set_photo, artist_id, data)
 
 
 class PhotoCoverIn(BaseModel):

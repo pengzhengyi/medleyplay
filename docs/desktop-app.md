@@ -14,6 +14,7 @@ The app runs on Macs with Apple silicon, on macOS 13 or later.
 - [Updates](#updates)
 - [When something goes wrong](#when-something-goes-wrong)
 - [Uninstall](#uninstall)
+- [Open-source software inside](#open-source-software-inside)
 
 ## Install
 
@@ -59,6 +60,10 @@ window and your browser can both play, as two devices do.
 medleyplay listens only on your Mac until you switch on **Share on Network**.
 Then the menu shows the address other devices open, such as
 `http://192.168.1.20:8000`, with **Copy** beside it.
+
+Devices talk to the server over plain HTTP, so anyone else on the network could
+read what they send it, sign-ins included. Share only on a network you trust,
+such as your home Wi-Fi, not a café's or a hotel's.
 
 The first time, macOS asks whether to let *python3.14* accept incoming network
 connections: that is medleyplay's server. Click **Allow**. macOS asks again
@@ -125,3 +130,18 @@ the Keychain may ask again for the logins the server keeps there.
 Quit medleyplay, then move it from **Applications** to the Trash. Its data folder,
 `~/Music/medleyplay`, stays. Delete it too to remove medleyplay's database,
 covers, downloads, and settings; the music in your own folders stays either way.
+
+## Open-source software inside
+
+The app carries open-source software, each with its license, inside
+`medleyplay.app/Contents/Resources`:
+
+- **FFmpeg,** unmodified, under the GNU LGPL 2.1 or later, in `ffmpeg`. Each
+  release carries its exact source and the script that built it beside the DMG.
+- **Python,** with the libraries built into it, in `python/licenses`, and the
+  server's packages, each in its own folder under `python/lib`.
+- **Electron and Chromium,** in `LICENSE.electron.txt` and
+  `LICENSES.chromium.html`. Chromium's media code includes FFmpeg, under the
+  LGPL; its source is part of
+  [Electron's](https://github.com/electron/electron), at the version the
+  release notes name.

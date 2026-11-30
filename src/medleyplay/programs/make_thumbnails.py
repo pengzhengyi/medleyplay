@@ -19,6 +19,7 @@ from medleyplay.plugin_api import (
     ThumbnailStatus,
     image_kind,
 )
+from medleyplay.plugin_api.covers import SizeLabel
 from medleyplay.plugin_host.job import JobContext, JobProgram
 
 MAX_BATCH: Final = 500
@@ -46,7 +47,7 @@ class Thumbnailed(_Model):
 
     name: CoverName
     status: ThumbnailStatus
-    made: Annotated[tuple[str, ...], Field(max_length=MAX_THUMBNAIL_SIZES)] = ()
+    made: Annotated[tuple[SizeLabel, ...], Field(max_length=MAX_THUMBNAIL_SIZES)] = ()
 
 
 class MadeThumbnailsResult(_Model):

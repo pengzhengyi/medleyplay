@@ -246,7 +246,9 @@ electron-builder's `extraResources`:
   hidden window. `--smoke-hold` then runs the server and waits, so CI can kill the
   app outright and check that the server stops too.
 - **By hand before each release:** a first launch from a quarantined DMG, start
-  at login, *Share on network* with a phone, and the player window's media keys.
+  at login, *Share on network* with a phone, the player window's media keys, and
+  a logout with the app running, which the app must not interrupt and after
+  which the server must have stopped.
 
 ## Delivery
 

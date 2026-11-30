@@ -107,6 +107,13 @@ export class Supervisor {
     this.set({ kind: "stopped" });
   }
 
+  /** Run `work` unawaited; a start that throws rather than refusing leaves the server failed. */
+  private inBackground(work: Promise<void>): void {
+    work.catch(() => {
+      this.set({ kind: "failed", reason: "spawn-failed" });
+    });
+  }
+
   private set(state: State): void {
     this.state = state;
     this.deps.onChange(state);
@@ -126,7 +133,7 @@ export class Supervisor {
     }
     if (run !== this.run) return;
     this.set({ kind: "running", ready });
-    void run.exited.then(() => this.crashed(run));
+    this.inBackground(run.exited.then(() => this.crashed(run)));
   }
 
   private async refused(run: Run, reason: Refusal): Promise<void> {
@@ -138,7 +145,7 @@ export class Supervisor {
       if (theirs !== undefined) {
         this.run = undefined;
         this.set({ kind: "attached", ready: theirs });
-        void this.watchAttached();
+        this.inBackground(this.watchAttached());
         return;
       }
     }

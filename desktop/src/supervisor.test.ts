@@ -317,6 +317,27 @@ describe("the supervisor", () => {
     expect(watched.state).toEqual({ kind: "attached", ready: running });
   });
 
+  it("fails when starting the server again throws rather than refusing", async () => {
+    const server = starts(READY);
+    let calls = 0;
+    const watched = new Supervisor({
+      start: () => {
+        calls += 1;
+        if (calls > 1) throw new Error("spawn EACCES");
+        return server.start();
+      },
+      findRunning: () => Promise.resolve(undefined),
+      clock: new FakeClock(),
+      onChange: () => undefined,
+    });
+    await watched.start();
+
+    server.runs[0]?.crash();
+    await settle();
+
+    expect(watched.state).toEqual({ kind: "failed", reason: "spawn-failed" });
+  });
+
   it("starts again from failed when asked to restart", async () => {
     const server = starts(new ServerRefused("port-busy", 11), READY);
     const { supervisor: watched } = supervisor(server);

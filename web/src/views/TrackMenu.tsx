@@ -108,7 +108,6 @@ export function TrackMenu({
   readonly onNavigate?: () => void;
 }) {
   const t = useWords();
-  const playable = track.availability === "ok";
   const trigger = useRef<HTMLButtonElement>(null);
   const [details, setDetails] = useState<DownloadDetailsTarget>();
   return (
@@ -126,165 +125,21 @@ export function TrackMenu({
       </Menu.Trigger>
       <Menu.Portal container={container}>
         <Menu.Content className="track-menu" align="end" sideOffset={4} collisionPadding={8}>
-          {queueing && (
-            <>
-              <Item
-                icon={<QueueIcon />}
-                disabled={!playable}
-                onSelect={() => {
-                  actions.onPlayNext(track);
-                }}
-              >
-                {t("Play next")}
-              </Item>
-              <Item
-                icon={<ListPlusIcon />}
-                disabled={!playable}
-                onSelect={() => {
-                  actions.onAdd(track);
-                }}
-              >
-                {t("Add to queue")}
-              </Item>
-              <Menu.Separator className="track-menu-line" />
-            </>
-          )}
-          <Item
-            icon={<CrosshairIcon />}
-            onSelect={() => {
-              onNavigate?.();
-              navigate({ view: "library", focus: track.id });
+          <TrackMenuItems
+            track={track}
+            lyricsTrack={lyricsTrack}
+            actions={actions}
+            queueing={queueing}
+            container={container}
+            onNavigate={onNavigate}
+            t={t}
+            onDetails={() => {
+              setDetails({ track: track.id });
             }}
-          >
-            {t("Show in Library")}
-          </Item>
-          {artistNamesOf(track).length > 1 ? (
-            artistNamesOf(track).map((name, place) => (
-              <Item
-                key={name}
-                icon={<MicrophoneStageIcon />}
-                onSelect={() => {
-                  onNavigate?.();
-                  navigate(artistRouteOf(track, place));
-                }}
-              >
-                {t("Go to {{artist}}", { artist: name })}
-              </Item>
-            ))
-          ) : (
-            <Item
-              icon={<MicrophoneStageIcon />}
-              onSelect={() => {
-                onNavigate?.();
-                navigate(artistRouteOf(track, 0));
-              }}
-            >
-              {t("Go to artist")}
-            </Item>
-          )}
-          <Item
-            icon={<VinylRecordIcon />}
-            onSelect={() => {
-              onNavigate?.();
-              navigate({ view: "album", artist: albumArtistOf(track), name: track.album });
+            onMatchLyrics={() => {
+              actions.onMatchLyrics(lyricsTrack, trigger.current);
             }}
-          >
-            {t("Go to album")}
-          </Item>
-          <Menu.Item className="track-menu-item" asChild>
-            <a
-              href={rymSearchOf(track)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={t("Search Rate Your Music in a new tab")}
-            >
-              <span className="track-menu-icon" aria-hidden>
-                <ArrowSquareOutIcon />
-              </span>
-              {t("Open on RYM")}
-            </a>
-          </Menu.Item>
-          {track.video !== null && <OpenTrackSource video={track.video} t={t} />}
-          {track.site !== null && (
-            <Item
-              icon={<FileTextIcon />}
-              onSelect={() => {
-                setDetails({ track: track.id });
-              }}
-            >
-              {t("Download details")}
-            </Item>
-          )}
-          <Menu.Separator className="track-menu-line" />
-          <RateMenu track={track} container={container} onRate={actions.onRate} />
-          <Item
-            icon={<PlaylistIcon />}
-            onSelect={() => {
-              actions.onAddToPlaylist(track);
-            }}
-          >
-            {t("Add to playlist…")}
-          </Item>
-          {lyricsTrack.kind === "song" && (
-            <Item
-              icon={<QuotesIcon />}
-              onSelect={() => {
-                actions.onMatchLyrics(lyricsTrack, trigger.current);
-              }}
-            >
-              {t("Match lyrics…")}
-            </Item>
-          )}
-          <Item
-            icon={<PencilSimpleIcon />}
-            onSelect={() => {
-              actions.onEditDetails(track);
-            }}
-          >
-            {t("Edit details…")}
-          </Item>
-          {LOOKUPS.filter(
-            (lookup) => lookup.enricher !== LYRICS_ENRICHER && actions.canFind(lookup, track),
-          ).map((lookup) => (
-            <Item
-              key={lookup.enricher}
-              icon={<lookup.icon />}
-              onSelect={() => {
-                actions.onFind(lookup, track);
-              }}
-            >
-              {t(lookup.label)}
-            </Item>
-          ))}
-          {/* A split file, and each of its songs, has the Kind its split gives it. */}
-          {!track.split && track.segment_of === null && (
-            <Item
-              icon={<SwapIcon />}
-              onSelect={() => {
-                actions.onSetKind(track, track.kind === "song" ? "album" : "song");
-              }}
-            >
-              {t(track.kind === "song" ? "Mark as album" : "Mark as song")}
-            </Item>
-          )}
-          <Item
-            icon={<ScissorsIcon />}
-            onSelect={() => {
-              actions.onEditSongs(track);
-            }}
-          >
-            {t(track.split || track.segment_of !== null ? "Edit songs…" : "Split into songs…")}
-          </Item>
-          {track.site !== null && !track.joined && (
-            <Item
-              icon={<UploadSimpleIcon />}
-              onSelect={() => {
-                actions.onAddFile(track);
-              }}
-            >
-              {t("Add the file yourself…")}
-            </Item>
-          )}
+          />
         </Menu.Content>
       </Menu.Portal>
       {details !== undefined && (
@@ -296,6 +151,183 @@ export function TrackMenu({
         />
       )}
     </Menu.Root>
+  );
+}
+
+function TrackMenuItems({
+  track,
+  lyricsTrack,
+  actions,
+  queueing,
+  container,
+  onNavigate,
+  t,
+  onDetails,
+  onMatchLyrics,
+}: {
+  readonly track: Track;
+  readonly lyricsTrack: Track;
+  readonly actions: TrackMenuActions;
+  readonly queueing: boolean;
+  readonly container: HTMLElement | null | undefined;
+  readonly onNavigate: (() => void) | undefined;
+  readonly t: Words;
+  readonly onDetails: () => void;
+  readonly onMatchLyrics: () => void;
+}) {
+  const playable = track.availability === "ok";
+  return (
+    <>
+      {queueing && (
+        <>
+          <Item
+            icon={<QueueIcon />}
+            disabled={!playable}
+            onSelect={() => {
+              actions.onPlayNext(track);
+            }}
+          >
+            {t("Play next")}
+          </Item>
+          <Item
+            icon={<ListPlusIcon />}
+            disabled={!playable}
+            onSelect={() => {
+              actions.onAdd(track);
+            }}
+          >
+            {t("Add to queue")}
+          </Item>
+          <Menu.Separator className="track-menu-line" />
+        </>
+      )}
+      <Item
+        icon={<CrosshairIcon />}
+        onSelect={() => {
+          onNavigate?.();
+          navigate({ view: "library", focus: track.id });
+        }}
+      >
+        {t("Show in Library")}
+      </Item>
+      {artistNamesOf(track).length > 1 ? (
+        artistNamesOf(track).map((name, place) => (
+          <Item
+            key={name}
+            icon={<MicrophoneStageIcon />}
+            onSelect={() => {
+              onNavigate?.();
+              navigate(artistRouteOf(track, place));
+            }}
+          >
+            {t("Go to {{artist}}", { artist: name })}
+          </Item>
+        ))
+      ) : (
+        <Item
+          icon={<MicrophoneStageIcon />}
+          onSelect={() => {
+            onNavigate?.();
+            navigate(artistRouteOf(track, 0));
+          }}
+        >
+          {t("Go to artist")}
+        </Item>
+      )}
+      <Item
+        icon={<VinylRecordIcon />}
+        onSelect={() => {
+          onNavigate?.();
+          navigate({ view: "album", artist: albumArtistOf(track), name: track.album });
+        }}
+      >
+        {t("Go to album")}
+      </Item>
+      <Menu.Item className="track-menu-item" asChild>
+        <a
+          href={rymSearchOf(track)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t("Search Rate Your Music in a new tab")}
+        >
+          <span className="track-menu-icon" aria-hidden>
+            <ArrowSquareOutIcon />
+          </span>
+          {t("Open on RYM")}
+        </a>
+      </Menu.Item>
+      {track.video !== null && <OpenTrackSource video={track.video} t={t} />}
+      {track.site !== null && (
+        <Item icon={<FileTextIcon />} onSelect={onDetails}>
+          {t("Download details")}
+        </Item>
+      )}
+      <Menu.Separator className="track-menu-line" />
+      <RateMenu track={track} container={container} onRate={actions.onRate} />
+      <Item
+        icon={<PlaylistIcon />}
+        onSelect={() => {
+          actions.onAddToPlaylist(track);
+        }}
+      >
+        {t("Add to playlist…")}
+      </Item>
+      {lyricsTrack.kind === "song" && (
+        <Item icon={<QuotesIcon />} onSelect={onMatchLyrics}>
+          {t("Match lyrics…")}
+        </Item>
+      )}
+      <Item
+        icon={<PencilSimpleIcon />}
+        onSelect={() => {
+          actions.onEditDetails(track);
+        }}
+      >
+        {t("Edit details…")}
+      </Item>
+      {LOOKUPS.filter(
+        (lookup) => lookup.enricher !== LYRICS_ENRICHER && actions.canFind(lookup, track),
+      ).map((lookup) => (
+        <Item
+          key={lookup.enricher}
+          icon={<lookup.icon />}
+          onSelect={() => {
+            actions.onFind(lookup, track);
+          }}
+        >
+          {t(lookup.label)}
+        </Item>
+      ))}
+      {/* A split file, and each of its songs, has the Kind its split gives it. */}
+      {!track.split && track.segment_of === null && (
+        <Item
+          icon={<SwapIcon />}
+          onSelect={() => {
+            actions.onSetKind(track, track.kind === "song" ? "album" : "song");
+          }}
+        >
+          {t(track.kind === "song" ? "Mark as album" : "Mark as song")}
+        </Item>
+      )}
+      <Item
+        icon={<ScissorsIcon />}
+        onSelect={() => {
+          actions.onEditSongs(track);
+        }}
+      >
+        {t(track.split || track.segment_of !== null ? "Edit songs…" : "Split into songs…")}
+      </Item>
+      {track.site !== null && !track.joined && (
+        <Item
+          icon={<UploadSimpleIcon />}
+          onSelect={() => {
+            actions.onAddFile(track);
+          }}
+        >
+          {t("Add the file yourself…")}
+        </Item>
+      )}
+    </>
   );
 }
 

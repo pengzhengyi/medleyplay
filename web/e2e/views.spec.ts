@@ -1,4 +1,5 @@
 // cspell:ignore charl
+// cspell:ignore posinset setsize
 import { type Page, expect, test } from "@playwright/test";
 
 import type { Features, Mode, Track, WaitingDevice } from "../src/api";
@@ -785,6 +786,23 @@ async function serveLargeGallery(page: Page) {
       },
     }),
   );
+  return tracks;
+}
+
+/** Let a synthetic track response change through the real event-stream listener. */
+async function galleryTrackUpdates(page: Page) {
+  await page.addInitScript(() => {
+    const sources: EventSource[] = [];
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        sources.push(this);
+      }
+    };
+    document.addEventListener("fixture-tracks", () => {
+      for (const source of sources) source.dispatchEvent(new Event("tracks"));
+    });
+  });
 }
 
 /** Check a descendant: the link's own box stays visible when its contents are skipped. */
@@ -802,6 +820,7 @@ test("large album galleries skip offscreen cards while keeping all links reachab
   await serveLargeGallery(page);
 
   await page.goto("/#/albums");
+  await page.getByRole("button", { name: "Show all albums", exact: true }).click();
   const albumList = page.getByRole("list", { name: "Albums" });
   const albumLinks = albumList.getByRole("link");
   await expect(albumLinks).toHaveCount(120);
@@ -826,6 +845,10 @@ test("large album galleries skip offscreen cards while keeping all links reachab
 
   // The link's shadow and focus outline extend outside its list item.
   await page.goto("/#/albums");
+  await expect(page.getByRole("button", { name: "Show all albums", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(albumLinks).toHaveCount(120);
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((chosen) => {
@@ -862,6 +885,603 @@ test("large album galleries skip offscreen cards while keeping all links reachab
   await expect(page.getByRole("heading", { name: "Zoe Second", exact: true })).toBeVisible();
 });
 
+for (const width of [1280, 390]) {
+  test(`windowed Albums keeps every destination reachable with bounded cards at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await serveLargeGallery(page);
+    await page.goto("/#/albums");
+    const gallery = page.getByRole("list", { name: "Albums" });
+    const links = gallery.getByRole("link");
+    await expect(gallery).toHaveClass("album-window");
+    expect(await links.count()).toBeLessThan(80);
+    await expect(gallery.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "120");
+
+    const readCards = () =>
+      links.evaluateAll((anchors) =>
+        anchors.map((a) => ({
+          href: a.getAttribute("href") ?? "",
+          text: a.textContent,
+          image: a.querySelector("img")?.getAttribute("src") ?? null,
+        })),
+      );
+    const cards = new Map<string, { href: string; text: string | null; image: string | null }>();
+    const collect = async () => {
+      for (const card of await readCards()) cards.set(card.href, card);
+    };
+    await collect();
+    const bottom = await gallery.evaluate(
+      (element) => element.getBoundingClientRect().bottom + window.scrollY,
+    );
+    for (let top = 0; top < bottom; top += 300) {
+      await page.evaluate((offset) => {
+        window.scrollTo(0, offset);
+      }, top);
+      await expect
+        .poll(async () =>
+          gallery.evaluate((element) =>
+            [...element.querySelectorAll("[role=listitem]")].some((item) => {
+              const box = item.getBoundingClientRect();
+              return box.top < innerHeight && box.bottom > 100;
+            }),
+          ),
+        )
+        .toBe(true);
+      await collect();
+      expect(await links.count()).toBeLessThan(80);
+    }
+
+    await page.getByRole("button", { name: "Show all albums", exact: true }).click();
+    await expect(links).toHaveCount(120);
+    expect([...cards.values()].sort((a, b) => a.href.localeCompare(b.href))).toEqual(
+      (await readCards()).sort((a, b) => a.href.localeCompare(b.href)),
+    );
+  });
+}
+
+test("windowed Albums tabs across missing rows and preserves native entry and exit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  await toggle.focus();
+
+  for (let index = 1; index <= 120; index++) {
+    await page.keyboard.press("Tab");
+    await expect(gallery.locator(`[aria-posinset="${String(index)}"] a`)).toBeFocused();
+  }
+  await page.keyboard.press("Tab");
+  await expect(gallery.locator(":focus")).toHaveCount(0);
+  const afterGallery = await page.locator(":focus").elementHandle();
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight / 2);
+  });
+  await page.keyboard.press("Shift+Tab");
+  await expect(gallery.locator('[aria-posinset="120"] a')).toBeFocused();
+  await page.keyboard.press("Tab");
+  expect(await afterGallery.evaluate((element) => element === document.activeElement)).toBe(true);
+  await afterGallery.dispose();
+  await page.keyboard.press("Shift+Tab");
+  for (let index = 119; index >= 1; index--) {
+    await page.keyboard.press("Shift+Tab");
+    await expect(gallery.locator(`[aria-posinset="${String(index)}"] a`)).toBeFocused();
+  }
+  await page.keyboard.press("Shift+Tab");
+  await expect(toggle).toBeFocused();
+});
+
+test("windowed Albums restores its anchor after Back and text-size changes", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await serveLargeGallery(page);
+  await page.goto("/#/library");
+  await page.locator('a.view-link[href="#/albums"]').click();
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
+  const album = gallery.getByRole("link", { name: /Album 060/ });
+  await expect(album).toBeFocused();
+  const before = await album.evaluate((link) => link.getBoundingClientRect().top);
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Album 060", exact: true })).toBeVisible();
+  await page.goBack();
+
+  await expect(gallery).toHaveClass("album-window");
+  await expect
+    .poll(async () =>
+      Math.abs((await album.evaluate((link) => link.getBoundingClientRect().top)) - before),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/u);
+  await page.goForward();
+  await expect(gallery).toHaveClass("album-window");
+  await expect
+    .poll(async () =>
+      Math.abs((await album.evaluate((link) => link.getBoundingClientRect().top)) - before),
+    )
+    .toBeLessThanOrEqual(1);
+  const visibleAnchor = await gallery.evaluate((list) => {
+    const top = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+    const item = [...list.querySelectorAll<HTMLElement>("[aria-posinset]")].find(
+      (each) => each.getBoundingClientRect().bottom > top,
+    );
+    if (item === undefined) throw new Error("The gallery must have a visible anchor");
+    return {
+      index: item.getAttribute("aria-posinset"),
+      offset: item.getBoundingClientRect().top - top,
+    };
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("scroll"));
+    document.documentElement.style.fontSize = "125%";
+  });
+  const anchored = gallery.locator(`[aria-posinset="${String(visibleAnchor.index)}"]`);
+  await expect(anchored).toBeInViewport();
+  // Page scrolling rounds coordinates while row widths can remain fractional.
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await anchored.evaluate(
+          (item) =>
+            item.getBoundingClientRect().top -
+            (document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0),
+        )) - visibleAnchor.offset,
+      ),
+    )
+    .toBeLessThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("windowed Albums matches full-list geometry across responsive and text sizes", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const gallery = page.getByRole("list", { name: "Albums" });
+  const measure = () =>
+    gallery.evaluate((element) => {
+      const links = element.querySelectorAll("a");
+      const first = links[0]?.getBoundingClientRect();
+      const last = links[links.length - 1]?.getBoundingClientRect();
+      return {
+        height: element.getBoundingClientRect().height,
+        width: first?.width ?? 0,
+        first: first?.height ?? 0,
+        last: last?.height ?? 0,
+      };
+    });
+
+  for (const width of [1280, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const size of ["100%", "125%"]) {
+      await page.evaluate((fontSize) => {
+        document.documentElement.style.fontSize = fontSize;
+      }, size);
+      await expect(gallery).toHaveClass("album-window");
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                resolve();
+              });
+            });
+          }),
+      );
+      const windowed = await measure();
+      await toggle.click();
+      await expect(gallery.getByRole("link")).toHaveCount(120);
+      const full = await measure();
+
+      expect(Math.abs(windowed.width - full.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(windowed.first - full.first)).toBeLessThanOrEqual(1);
+      expect(Math.abs(windowed.last - full.last)).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(windowed.height - full.height),
+        JSON.stringify({ width, size, windowed, full }),
+      ).toBeLessThanOrEqual(4);
+      await toggle.click();
+      await expect(gallery).toHaveClass("album-window");
+    }
+  }
+});
+
+test("windowed Albums retains focus after scrolling away and regrouping rows", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  await expect(gallery).toHaveClass("album-window");
+  await toggle.focus();
+  for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
+  const focused = gallery.locator('[aria-posinset="60"] a');
+
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await expect(focused).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(gallery.locator('[aria-posinset="61"] a')).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(gallery.locator('[aria-posinset="61"] a')).toBeFocused();
+  await toggle.focus();
+  await page.keyboard.press("Tab");
+  await expect(gallery.locator('[aria-posinset="1"] a')).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(toggle).toBeFocused();
+});
+
+test("windowed Albums does not reclaim focus after a user blurs a card", async ({ page }) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const first = gallery.getByRole("link").first();
+  await first.focus();
+  await first.evaluate((link: HTMLAnchorElement) => {
+    link.blur();
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await expect(gallery.locator(":focus")).toHaveCount(0);
+  await expect(page.locator("body")).toBeFocused();
+});
+
+test("windowed Albums remeasures same-column rows without replacing their links", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const first = await gallery.getByRole("link").first().elementHandle();
+
+  await page.setViewportSize({ width: 1279, height: 844 });
+
+  expect(await first.evaluate((link) => link.isConnected)).toBe(true);
+  await first.dispose();
+});
+
+test("windowed Albums moves focus when a live update removes its album or the entire list", async ({
+  page,
+}) => {
+  await galleryTrackUpdates(page);
+  const tracks = await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  await gallery.getByRole("link", { name: /Album 002/ }).focus();
+
+  tracks.splice(1, 1);
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("fixture-tracks"));
+  });
+
+  await expect(gallery.getByRole("link", { name: /Album 003/ })).toBeFocused();
+  tracks.splice(0);
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("fixture-tracks"));
+  });
+  await expect(page.getByRole("heading", { name: "Albums", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Show all albums", exact: true })).toHaveCount(0);
+});
+
+test("windowed Albums cancels a pending Tab when focus moves to another control", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+
+  const requested = await gallery.evaluate((list) => {
+    const items = [...list.querySelectorAll<HTMLElement>("[aria-posinset]")];
+    const last = items.find(
+      (item, index) =>
+        Number(items[index + 1]?.getAttribute("aria-posinset")) >
+        Number(item.getAttribute("aria-posinset")) + 1,
+    );
+    const link = last?.querySelector("a");
+    if (!link) throw new Error("Fixture must contain an unmounted row after the selected link");
+    link.focus({ preventScroll: true });
+    link.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true }),
+    );
+    document.querySelector<HTMLButtonElement>(".album-reading-mode button")?.focus();
+    return Number(last?.getAttribute("aria-posinset")) + 1;
+  });
+
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(gallery.locator('[aria-posinset="1"] a')).toBeFocused();
+  await expect(gallery.locator(`[aria-posinset="${String(requested)}"] a:focus`)).toHaveCount(0);
+});
+
+test("windowed Albums refreshes metadata and lyrics before and after a card remounts", async ({
+  page,
+}) => {
+  await galleryTrackUpdates(page);
+  const tracks = await serveLargeGallery(page);
+  const favoriteAlbums: { artist: string; name: string }[] = [];
+  await page.route("**/api/favorites", (route) =>
+    route.fulfill({ json: { artists: [], albums: favoriteAlbums } }),
+  );
+  await page.route("**/api/covers/updated-cover*", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="navy"/></svg>',
+    }),
+  );
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  await toggle.focus();
+  for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
+  const track = tracks[30];
+  if (!track) throw new Error("Fixture needs an album outside the pinned boundary rows");
+  tracks[30] = { ...track, album: "Updated album", has_lyrics: true, cover: "updated-cover" };
+  favoriteAlbums.push({ artist: track.artist, name: "Updated album" });
+
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("fixture-tracks"));
+  });
+
+  const changed = gallery.getByRole("link", { name: /Updated album/ });
+  await expect(changed).toBeVisible();
+  await expect(changed.getByRole("img", { name: "Album, All songs have lyrics" })).toBeVisible();
+  await expect(changed.getByTitle("Favorite")).toBeVisible();
+  await expect(changed.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
+  await expect(changed.locator("img")).toHaveJSProperty("naturalWidth", 64);
+  await toggle.focus();
+  await gallery.getByRole("link").last().scrollIntoViewIfNeeded();
+  await expect(changed).toHaveCount(0);
+  await toggle.focus();
+  for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
+  await expect(changed).toBeVisible();
+  await expect(changed.getByRole("img", { name: "Album, All songs have lyrics" })).toBeVisible();
+  await expect(changed.getByTitle("Favorite")).toBeVisible();
+  await expect(changed.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
+  await expect(changed.locator("img")).toHaveJSProperty("naturalWidth", 64);
+  await expect(gallery.getByRole("link", { name: /Album 031/ })).toHaveCount(0);
+});
+
+test("windowed Albums waits for positive width without constructing the full list", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.route("**/assets/*.css", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: `${await response.text()}\n.album-gallery { width: 0 !important; }`,
+    });
+  });
+  await page.goto("/#/albums");
+  await expect(page.locator(".album-loading")).toBeAttached();
+  expect(
+    await page
+      .locator(".album-loading")
+      .evaluate((element) => element.getBoundingClientRect().height >= innerHeight / 2),
+  ).toBe(true);
+  await expect(page.getByRole("list", { name: "Albums" })).toHaveCount(0);
+
+  await page.locator(".album-gallery").evaluate((element: HTMLElement) => {
+    element.style.setProperty("width", "100%", "important");
+  });
+
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  expect(await gallery.getByRole("link").count()).toBeLessThan(80);
+});
+
+test("windowed Albums lets new scroll intent interrupt Back restoration", async ({ page }) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Album 060", exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.addEventListener(
+      "hashchange",
+      () => {
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+          window.scrollTo(0, 0);
+        });
+      },
+      { once: true },
+    );
+  });
+
+  await page.goBack();
+
+  await expect(gallery).toHaveClass("album-window");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("windowed Albums retries a broken cover once per remount without a stationary loop", async ({
+  page,
+}) => {
+  const tracks = await serveLargeGallery(page);
+  const album = tracks[30];
+  if (!album) throw new Error("Fixture needs an album outside the boundary rows");
+  tracks[30] = { ...album, cover: "fixture-broken" };
+  let requests = 0;
+  await page.route("**/api/covers/fixture-broken*", async (route) => {
+    requests++;
+    await route.fulfill({ status: 404, body: "" });
+  });
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  await expect(gallery).toHaveClass("album-window");
+
+  for (let visit = 1; visit <= 3; visit++) {
+    await toggle.focus();
+    for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
+    const link = gallery.getByRole("link", { name: /Album 031/ });
+    await expect.poll(() => requests).toBe(visit);
+    await expect(link.locator("img")).toHaveCount(0);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    expect(requests).toBe(visit);
+    await toggle.focus();
+    await gallery.getByRole("link").last().scrollIntoViewIfNeeded();
+    await expect(link).toHaveCount(0);
+  }
+});
+
+for (const width of [1280, 390]) {
+  test(`windowed Albums keeps keyboard-focused titles clear of the player at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await serveLargeGallery(page);
+    await page.goto("/#/albums");
+    await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+    for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
+    const title = page.getByRole("list", { name: "Albums" }).locator(":focus .group-name");
+
+    const covered = await title.evaluate((element) => {
+      const player = document.querySelector(".player");
+      if (player === null) throw new Error("The fixture must show the player");
+      return element.getBoundingClientRect().bottom > player.getBoundingClientRect().top;
+    });
+
+    expect(covered).toBe(false);
+  });
+}
+
+test("windowed Albums keeps native modified link activation", async ({ page }) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const link = page.getByRole("list", { name: "Albums" }).getByRole("link").first();
+  const original = page.url();
+  const destination = await link.getAttribute("href");
+  if (destination === null) throw new Error("Album link needs a destination");
+  const opened = page.context().waitForEvent("page");
+
+  await link.click({ modifiers: ["ControlOrMeta"] });
+
+  const other = await opened;
+  await expect(other).toHaveURL(new URL(destination, original).href);
+  await expect(page).toHaveURL(original);
+  await other.close();
+});
+
+test("windowed Albums keeps focus and favorite outlines in each theme and motion mode", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const first = gallery.getByRole("link").first();
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      for (const reducedMotion of ["reduce", "no-preference"] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion });
+        await first.hover();
+        await expect(first).not.toHaveCSS("box-shadow", "none");
+        await first.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(first).toBeFocused();
+        await expect(first).toHaveCSS("outline-style", "solid");
+        await expect(first.locator(".cover-tile")).not.toHaveCSS("box-shadow", "none");
+        const allowsOverflow = await first.evaluate((link) =>
+          [link.parentElement, link.closest(".album-row"), link.closest(".album-window")].every(
+            (element) =>
+              element !== null &&
+              getComputedStyle(element).overflow === "visible" &&
+              !getComputedStyle(element).contain.includes("paint"),
+          ),
+        );
+        expect(allowsOverflow).toBe(true);
+      }
+    }
+  }
+});
+
+test("windowed Albums preserves its anchor when the navigation rail changes width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
+  const anchor = await gallery.evaluate((list) => {
+    const before = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+    const item = [...list.querySelectorAll<HTMLElement>("[role=listitem]")].find(
+      (each) => each.getBoundingClientRect().bottom > before,
+    );
+    return {
+      name: item?.querySelector(".group-name")?.textContent.trim() ?? "",
+      offset: (item?.getBoundingClientRect().top ?? 0) - before,
+    };
+  });
+  const album = gallery.getByRole("link").filter({ hasText: anchor.name });
+
+  for (const name of [
+    "Show the views' names",
+    "Show the views' names",
+    "Minimize the rail",
+    "Show the whole rail",
+  ]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect
+      .poll(() =>
+        album.evaluate((link) => {
+          const top = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
+          const band =
+            document.querySelector(".library.rail-minimized .views")?.getBoundingClientRect()
+              .bottom ?? 0;
+          return link.getBoundingClientRect().top - Math.max(top, band);
+        }),
+      )
+      .toBeCloseTo(anchor.offset, 0);
+  }
+});
+
 test("Artists keep their existing rendering and namesake links", async ({ page }) => {
   await serveLargeGallery(page);
   await page.goto("/#/artists");
@@ -880,6 +1500,67 @@ test("Artists keep their existing rendering and namesake links", async ({ page }
   await expect(page.getByRole("button", { name: "Song 120", exact: true })).toBeVisible();
 });
 
+test("windowed Albums translates mounted controls when another tab changes language", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const first = page.getByRole("list", { name: "Albums" }).getByRole("link").first();
+  await expect(first).toBeVisible();
+  const original = await first.elementHandle();
+  const settings = await page.context().newPage();
+  await settings.goto("/#/settings");
+
+  await settings.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh-Hans");
+
+  const gallery = page.getByRole("list", { name: "专辑", exact: true });
+  await expect(gallery).toHaveClass("album-window");
+  await expect(page.getByRole("button", { name: "显示全部专辑", exact: true })).toBeVisible();
+  await expect(gallery.getByRole("link").first()).toContainText("Album 001");
+  await expect(gallery.getByRole("link").first()).toContainText("Artist 001");
+  await expect(gallery.locator(".group-meta").first()).not.toContainText("song");
+  expect(await original.evaluate((link) => link.isConnected)).toBe(true);
+  await original.dispose();
+  await settings.close();
+});
+
+test("windowed Albums releases offscreen card nodes and listeners after repeated scrolling", async ({
+  page,
+}) => {
+  await serveLargeGallery(page);
+  await page.goto("/#/albums");
+  const gallery = page.getByRole("list", { name: "Albums" });
+  await expect(gallery).toHaveClass("album-window");
+  const cdp = await page.context().newCDPSession(page);
+  let previous: { nodes: number; jsEventListeners: number } | undefined;
+
+  for (let batch = 0; batch < 3; batch++) {
+    for (let scroll = 0; scroll < 5; scroll++) {
+      await gallery.getByRole("link").last().scrollIntoViewIfNeeded();
+      await gallery.getByRole("link").first().scrollIntoViewIfNeeded();
+    }
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    await cdp.send("HeapProfiler.collectGarbage");
+    const current = await cdp.send("Memory.getDOMCounters");
+    if (previous !== undefined) {
+      expect(current.nodes).toBeLessThanOrEqual(previous.nodes);
+      expect(current.jsEventListeners).toBeLessThanOrEqual(previous.jsEventListeners);
+    }
+    previous = current;
+  }
+
+  await cdp.detach();
+});
+
 test("search result galleries do not apply offscreen gallery skipping", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await serveLargeGallery(page);
@@ -893,6 +1574,7 @@ test("search result galleries do not apply offscreen gallery skipping", async ({
 test("large albums keep their layout when resized and text is enlarged", async ({ page }) => {
   await serveLargeGallery(page);
   await page.goto("/#/albums");
+  await page.getByRole("button", { name: "Show all albums", exact: true }).click();
   const list = page.locator("ul.deferred-gallery");
   const links = list.getByRole("link");
   await expect(links).toHaveCount(120);
@@ -937,6 +1619,7 @@ test.describe("large galleries on a phone", () => {
   test("skip offscreen cards and match responsive card height", async ({ page }) => {
     await serveLargeGallery(page);
     await page.goto("/#/albums");
+    await page.getByRole("button", { name: "Show all albums", exact: true }).click();
 
     const albumLinks = page.getByRole("list", { name: "Albums" }).getByRole("link");
     await expect(albumLinks).toHaveCount(120);

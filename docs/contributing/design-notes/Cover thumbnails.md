@@ -44,7 +44,7 @@ at about 160.
       512.
 - [x] **Made ahead:** the server compares the kept images with their thumbnails at
       startup, after changes, and after Jobs end, and one Job makes what is missing.
-- [x] **`GET /api/covers/{name}?size=small&recipe=1`** answers with the thumbnail,
+- [x] **`GET /api/covers/{name}?size=small&recipe=2`** answers with the thumbnail,
       kept by the browser as the original is. The recipe in the URL lets a better
       recipe reach browsers that kept the old one.
 - [x] **No wait for a missing thumbnail:** the request is sent on to the original.
@@ -125,11 +125,12 @@ sequenceDiagram
   *done*. A `no-tool` file, holding when the Job ended, pauses reconcile for an
   hour after ffmpeg was missing.
 
-**The `1` is the recipe:** the sizes, the quality, and the rules above. The
+**The `2` is the recipe:** the sizes, the quality, and the rules above. The
 thumbnails folder is `thumbnails/<recipe>/` in the data folder, beside `covers/`,
 not inside it. A new recipe takes a new folder and a new number in the client, so
 old thumbnails are never served by mistake, and a browser that kept them asks for
-the new URL.
+the new URL. Recipe 2 remade every thumbnail after an FFmpeg built without its x86
+assembly made striped ones on Intel Macs.
 
 ## Serving a thumbnail
 

@@ -132,7 +132,11 @@ def test_a_thumbnail_made_is_served_and_kept_by_the_browser_for_good(
 
 @pytest.mark.parametrize(
     "query",
-    ["size=medium&recipe=1", "size=small&recipe=0", "size=small&recipe=2"],
+    [
+        f"size=medium&recipe={THUMBNAIL_RECIPE}",
+        f"size=small&recipe={THUMBNAIL_RECIPE - 1}",
+        f"size=small&recipe={THUMBNAIL_RECIPE + 1}",
+    ],
     ids=["a size not made yet", "an older recipe", "a newer recipe"],
 )
 def test_a_thumbnail_not_there_sends_the_browser_to_the_original_unkept(
@@ -150,7 +154,7 @@ def test_a_thumbnail_not_there_sends_the_browser_to_the_original_unkept(
 
 @pytest.mark.parametrize(
     "query",
-    ["size=large&recipe=1", "size=small", "recipe=1"],
+    [f"size=large&recipe={THUMBNAIL_RECIPE}", "size=small", f"recipe={THUMBNAIL_RECIPE}"],
     ids=["an unknown size", "no recipe", "no size"],
 )
 def test_a_thumbnail_asked_for_wrongly_is_refused(
@@ -167,7 +171,9 @@ def test_a_thumbnail_asked_for_wrongly_is_refused(
 def test_a_thumbnail_of_no_kept_image_is_not_found(client: TestClient) -> None:
     set_up_as_alice(client)
 
-    response = client.get(f"/api/covers/{'0' * 64}?size=small&recipe=1", follow_redirects=False)
+    response = client.get(
+        f"/api/covers/{'0' * 64}?size=small&recipe={THUMBNAIL_RECIPE}", follow_redirects=False
+    )
 
     assert response.status_code == 404
 
@@ -180,7 +186,9 @@ def test_an_image_done_without_a_size_sends_the_browser_to_the_original_for_good
     name = _kept_with_thumbnail(client, catalog, tmp_path)
     (tmp_path / "data" / "thumbnails" / str(THUMBNAIL_RECIPE) / f"{name}.{mark}").touch()
 
-    response = client.get(f"/api/covers/{name}?size=medium&recipe=1", follow_redirects=False)
+    response = client.get(
+        f"/api/covers/{name}?size=medium&recipe={THUMBNAIL_RECIPE}", follow_redirects=False
+    )
 
     assert response.status_code == 307
     assert response.headers["location"] == f"/api/covers/{name}"

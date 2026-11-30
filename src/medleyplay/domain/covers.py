@@ -44,7 +44,7 @@ def is_cover_id(name: str) -> bool:
     return _COVER_ID.fullmatch(name) is not None
 
 
-THUMBNAIL_RECIPE: Final = 1
+THUMBNAIL_RECIPE: Final = 2
 """The number of how thumbnails are made: their sizes, their quality, and their rules.
 
 A thumbnail's URL carries it, so a new recipe reaches browsers that kept the old one.

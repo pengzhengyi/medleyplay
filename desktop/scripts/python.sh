@@ -8,6 +8,11 @@
 # preview installs. Bytecode is compiled here, valid whatever the files' times,
 # so the server never writes into the app; the console scripts uv writes carry
 # this machine's paths, so they go, and the app runs `python -m medleyplay`.
+#
+# CPython has libraries built into it (OpenSSL, SQLite, libffi, and more) whose
+# licenses ask to travel with it. python-build-standalone keeps those only in the
+# full archive of the same build, so they're fetched from it, checked against the
+# release's SHA256SUMS, and put in licenses/.
 set -euo pipefail
 
 PYTHON="3.14"
@@ -23,6 +28,18 @@ installed=("$work"/pythons/cpython-"$PYTHON".*)
 rm -rf "$output"
 cp -R "${installed[0]}" "$output"
 python="$output/bin/python3"
+
+# cpython-3.14.9-macos-aarch64-none, built by python-build-standalone release BUILD.
+IFS=- read -r _ version _ arch _ <<<"$(basename "${installed[0]}")"
+build="$(cat "$output/BUILD")"
+full="cpython-${version}+${build}-${arch}-apple-darwin-pgo+lto-full.tar.zst"
+releases="https://github.com/astral-sh/python-build-standalone/releases/download/${build}"
+curl -sSfL --retry 3 -o "$work/SHA256SUMS" "$releases/SHA256SUMS"
+curl -sSfL --retry 3 -o "$work/$full" "$releases/${full//+/%2B}"
+(cd "$work" && grep -F "  $full" SHA256SUMS | shasum -a 256 -c -)
+mkdir -p "$work/full"
+zstd -dc "$work/$full" | tar -x -C "$work/full" python/licenses
+cp -R "$work/full/python/licenses" "$output/licenses"
 
 (cd "$repo/web" && npm run -s build)
 (cd "$repo" && uv build -q --wheel --out-dir "$work/wheel")

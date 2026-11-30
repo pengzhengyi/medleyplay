@@ -42,7 +42,7 @@ def test_a_cover_is_served_as_its_bytes_say_and_kept_by_the_browser_for_good(
 
     assert response.content == PNG
     assert response.headers["content-type"] == "image/png"
-    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers.get_list("x-content-type-options") == ["nosniff"]
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
 
 
@@ -125,7 +125,7 @@ def test_a_thumbnail_made_is_served_and_kept_by_the_browser_for_good(
     assert response.status_code == 200
     assert response.content == SMALL_JPEG
     assert response.headers["content-type"] == "image/jpeg"
-    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers.get_list("x-content-type-options") == ["nosniff"]
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
 
 

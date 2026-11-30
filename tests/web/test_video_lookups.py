@@ -682,6 +682,9 @@ def test_a_saved_lookup_adds_only_the_parts_confirmed_by_its_owner(
     )
     assert other.status_code == 202
     assert other.json()["id"] != job_id
+    other_id = JobId(other.json()["id"])
+    # Finished before the Mode goes Offline below, which would hold it while it runs.
+    site.wait_for(other_id, JobState.SUCCEEDED)
 
     sign_in(site_client, "bob")
     assert [saved["id"] for saved in site_client.get(LOOKUPS).json()] == [job_id]
@@ -697,8 +700,6 @@ def test_a_saved_lookup_adds_only_the_parts_confirmed_by_its_owner(
     assert site_client.get(LOOKUPS).json() == []
     assert site_client.post(path, json=CHOICE).status_code == 404
     sign_in(site_client, "alice")
-    other_id = JobId(other.json()["id"])
-    site.wait_for(other_id, JobState.SUCCEEDED)
     parts = site_client.get(f"{LOOKUPS}/{other_id}").json()["result"]["parts"]
     assert parts[1]["track_id"] == added.json()[0]["track_id"]
     duplicate = site_client.post(f"{LOOKUPS}/{other_id}", json=CHOICE)

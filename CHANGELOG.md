@@ -1068,6 +1068,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Voice control can say a Clean up section button's title and count as shown,
   such as "Tidy names 1".
 - The cover confirmation names the album instead of counting songs.
+- A menu open on a Library row stays open when a song is added or removed above
+  it, for example from another device. Before, the menu closed.
 - Album **Auto-Match lyrics** opens in the Songs window, with a scrollable
   list and a close button that stays in view.
 - Skip repeated navigation by keyboard. Light-theme controls and error messages

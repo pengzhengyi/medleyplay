@@ -580,6 +580,26 @@ describe("a Track whose download failed", () => {
     expect(screen.getByRole("menu")).toHaveTextContent("Bilibili refused the login.");
   });
 
+  it("stays open when a song is added above it", async () => {
+    serve({ "GET /api/tracks/4/download": { body: downloadOf(4, "failed", "Refused.") } });
+    const { actions, rerender } = renderTable([FAILED]);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Download failed: why, and what to do, for Night Drive" }),
+    );
+    await screen.findByText("Refused.");
+
+    rerender(
+      <TrackTable
+        tracks={[trackOf(9, "Added elsewhere"), FAILED]}
+        playingId={undefined}
+        actions={actions}
+        empty={<p>No music yet.</p>}
+      />,
+    );
+
+    expect(screen.getByRole("menu")).toHaveTextContent("Refused.");
+  });
+
   it("offers to add the file", async () => {
     const { actions } = await openWhy();
 

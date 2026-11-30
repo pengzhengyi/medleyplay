@@ -70,7 +70,9 @@ from medleyplay.web import (
     storage,
 )
 from medleyplay.web.deps import Services
+from medleyplay.web.limits import MAX_REQUEST_BODY
 from medleyplay.web.pages import CLIENT_DIR, client_app
+from medleyplay.web.security_headers import SecurityHeaders
 
 _STATUS_OF: Final[tuple[tuple[type[MedleyplayError], int], ...]] = (
     (InvalidInputError, status.HTTP_422_UNPROCESSABLE_CONTENT),
@@ -158,9 +160,18 @@ def create_app(
     Checking the Host header blocks DNS rebinding; checking the device admits
     only those the household let in; checking a state-changing request's Origin
     against its Host blocks other sites' pages from using a signed-in browser.
+    Every answer refuses to be framed by another site's page, and a body is at most
+    `MAX_REQUEST_BODY` unless its route reads its own. FastAPI answers a body over
+    the limit, and an unhandled error, outside the app's middleware, so those two
+    answers go without the security headers; they carry no page to frame.
     """
     hosts = tuple(allowed_hosts)
-    app = FastAPI(title="medleyplay", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="medleyplay",
+        version=__version__,
+        lifespan=lifespan,
+        max_body_size=MAX_REQUEST_BODY,
+    )
     app.state.services = services
     app.state.allowed_hosts = hosts
     if lan is not None:
@@ -170,10 +181,12 @@ def create_app(
     app.mount("/", client_app(client_dir))
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)  # type: ignore[arg-type] # Starlette types handlers for any Exception
     app.add_exception_handler(MedleyplayError, _handle_domain_error)  # type: ignore[arg-type] # Starlette types handlers for any Exception
-    # The last added runs first: the Host check, then the device check, then the Origin check.
+    # The last added runs first: the security headers go on every answer, the Host check's
+    # included; then the device check, then the Origin check.
     app.middleware("http")(_refuse_cross_origin_writes)
     app.middleware("http")(devices.admit_devices)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
+    app.add_middleware(SecurityHeaders)
     return app
 
 

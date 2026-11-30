@@ -3,11 +3,13 @@
 import csv
 import io
 
+import pytest
 from fastapi.testclient import TestClient
 
 from medleyplay.application.catalog import CatalogService
 from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.rym import MAX_EXPORT_BYTES
+from medleyplay.web.limits import MAX_REQUEST_BODY
 from tests.support.api import add_bob, set_up_as_alice, sign_in
 from tests.support.factories import SourceKeyFactory, TrackDetailsFactory
 from tests.support.rym import EXPORT_2020, export_of, row
@@ -79,14 +81,18 @@ def test_an_export_this_server_cannot_read_is_refused_saying_why(client: TestCli
     assert "'Artist'" in answer.json()["detail"]
 
 
-def test_an_export_over_its_size_is_refused_before_it_is_read(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    "size", [MAX_EXPORT_BYTES + 1, MAX_REQUEST_BODY + 1], ids=["over its size", "over any body's"]
+)
+def test_an_export_over_its_size_is_refused_before_it_is_read_saying_why(
+    client: TestClient, size: int
+) -> None:
     set_up_as_alice(client)
 
-    answer = client.post(
-        "/api/ratings/import/preview", content=b" " * (MAX_EXPORT_BYTES + 1), headers=CSV
-    )
+    answer = client.post("/api/ratings/import/preview", content=b" " * size, headers=CSV)
 
     assert answer.status_code == 413
+    assert answer.json()["detail"] == "A Rate Your Music export is at most 5 MiB."
 
 
 def test_an_albums_rating_and_review_are_found_by_its_library_name(client: TestClient) -> None:

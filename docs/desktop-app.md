@@ -60,6 +60,10 @@ medleyplay listens only on your Mac until you switch on **Share on Network**.
 Then the menu shows the address other devices open, such as
 `http://192.168.1.20:8000`, with **Copy** beside it.
 
+Devices talk to the server over plain HTTP, so anyone else on the network could
+read what they send it, sign-ins included. Share only on a network you trust,
+such as your home Wi-Fi, not a café's or a hotel's.
+
 The first time, macOS asks whether to let *python3.14* accept incoming network
 connections: that is medleyplay's server. Click **Allow**. macOS asks again
 after each update, because the app isn't signed by Apple yet.

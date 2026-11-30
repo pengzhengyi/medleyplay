@@ -52,6 +52,11 @@ controls work through the Media Session API. Add a host name the server should
 answer to, such as a router's DNS name, with
 `MEDLEYPLAY_ALLOWED_HOSTS=music.home`.
 
+> [!IMPORTANT]
+> Devices talk to the server over plain HTTP, so anyone else on the network
+> could read what they send it, sign-ins included. Share the server only on a
+> network you trust, such as your home Wi-Fi.
+
 On macOS, the opt-in [LAN sharing pilot](docs/contributing/design-notes/Devices.md#macos-lan-sharing)
 keeps the server private to the Mac and lets you authorize **Medleyplay Share**
 separately in the firewall.

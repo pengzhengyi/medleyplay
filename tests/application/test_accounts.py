@@ -130,6 +130,19 @@ def test_five_failed_sign_ins_throttle_even_the_right_password(accounts: Account
         accounts.sign_in("bob", PASSWORD)
 
 
+def test_failed_sign_ins_from_one_address_leave_the_account_open_from_another(
+    accounts: AccountService,
+) -> None:
+    _, bob = _household(accounts)
+    for _ in range(5):
+        with pytest.raises(SignInRefusedError):
+            accounts.sign_in("bob", "wrong password", client="192.168.1.66")
+
+    signed_in = accounts.sign_in("bob", PASSWORD, client="192.168.1.20")
+
+    assert signed_in.account == bob
+
+
 def test_signing_in_rehashes_a_password_hashed_with_old_parameters(
     units: sessionmaker[Session], hasher: PasswordHash, clock: FakeClock
 ) -> None:

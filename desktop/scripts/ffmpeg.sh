@@ -16,7 +16,8 @@
 #
 # On an Intel Mac FFmpeg needs NASM for its x86 assembly. Without it, FFmpeg falls
 # back to inline code whose picture scaling returns garbage, so thumbnails come out
-# striped; the build stops instead.
+# striped; the build stops instead. CI builds only for Apple silicon, so the Intel
+# path is checked by hand: build here, then run the app's --smoke check.
 set -euo pipefail
 
 VERSION="8.1.3"

@@ -28,11 +28,31 @@ describe("the smoke run's fixture check", () => {
     ).toEqual([expect.stringContaining("by up to 187")]);
   });
 
-  it("fails when the thumbnail couldn't be read back", () => {
+  it("passes a thumbnail that strays no more than JPEG's own loss", () => {
     expect(
-      fixtureProblems(PASSED.replace('"worst": 3', '"worst": null')),
-    ).toEqual([expect.stringContaining("couldn't be read back")]);
+      fixtureProblems(PASSED.replace('"worst": 3', '"worst": 24')),
+    ).toEqual([]);
   });
+
+  it("fails a thumbnail that strays just past JPEG's own loss", () => {
+    expect(
+      fixtureProblems(PASSED.replace('"worst": 3', '"worst": 25')),
+    ).toEqual([expect.stringContaining("by up to 25")]);
+  });
+
+  it.each(["cover", "thumbnail"])(
+    "names the %s when it couldn't be read back",
+    (file) => {
+      const said = PASSED.replace(
+        '"worst": 3',
+        `"worst": null, "unread": "${file}"`,
+      );
+
+      expect(fixtureProblems(said)).toEqual([
+        `The ${file} couldn't be read back.`,
+      ]);
+    },
+  );
 
   it("fails when ffprobe reads no AAC stream", () => {
     expect(fixtureProblems(PASSED.replace('["aac"]', "[]"))).toEqual([

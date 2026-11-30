@@ -6,8 +6,8 @@
  * Python that makes a cover of one color and a song with the app's FFmpeg, thumbnails
  * the cover through the server's own thumbnailer, and probes the song with the app's
  * ffprobe. It prints what each said, as one line of JSON, with `worst`: how far the
- * thumbnail's farthest pixel strays from the cover's color, on a 0–255 scale, or null
- * when the thumbnail couldn't be read back.
+ * thumbnail's farthest pixel strays from the cover's color, on a 0–255 scale. When the
+ * cover or the thumbnail couldn't be read back, `worst` is null and `unread` names it.
  *
  * A thumbnail of one color can only be that color, so `worst` catches an FFmpeg that
  * makes thumbnails yet scales them wrong, as one built without its x86 assembly did.
@@ -44,11 +44,12 @@ def rgb(path):
 
 color = rgb(cover)[:3]
 pixels = rgb(os.path.join(folder, "0" * 64 + "-small"))
-worst = (
-    max(abs(value - color[i % 3]) for i, value in enumerate(pixels))
-    if len(color) == 3 and pixels and len(pixels) % 3 == 0
+unread = (
+    "cover" if len(color) != 3
+    else "thumbnail" if not pixels or len(pixels) % 3 != 0
     else None
 )
+worst = None if unread else max(abs(value - color[i % 3]) for i, value in enumerate(pixels))
 probed = subprocess.run(
     ["ffprobe", "-v", "error", "-show_streams", "-of", "json", song],
     capture_output=True, text=True, check=True,
@@ -57,6 +58,7 @@ streams = json.loads(probed.stdout)["streams"]
 print(json.dumps({
     "thumbnails": made.model_dump(mode="json"),
     "worst": worst,
+    "unread": unread,
     "codecs": [s["codec_name"] for s in streams],
 }))
 `;
@@ -69,6 +71,7 @@ export function fixtureProblems(output: string): string[] {
   let said: {
     thumbnails?: { status?: unknown; made?: unknown };
     worst?: unknown;
+    unread?: unknown;
     codecs?: unknown;
   };
   try {
@@ -84,7 +87,8 @@ export function fixtureProblems(output: string): string[] {
     );
   }
   if (typeof said.worst !== "number") {
-    problems.push("The thumbnail couldn't be read back.");
+    const file = said.unread === "cover" ? "cover" : "thumbnail";
+    problems.push(`The ${file} couldn't be read back.`);
   } else if (said.worst > MOST_STRAY) {
     problems.push(
       `The thumbnail strays from the cover's one color by up to ${String(said.worst)}, of 255: ` +

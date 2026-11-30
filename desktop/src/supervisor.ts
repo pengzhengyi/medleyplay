@@ -4,7 +4,8 @@
  * A crash starts the server again after 2, 5, then 30 seconds; a fourth crash within ten
  * minutes leaves it failed until someone restarts it. A refusal (folder in use, port
  * busy, a server that can't be started) is told, not retried; a data folder another
- * server already uses means attaching to that server instead.
+ * server already uses means attaching to that server instead, and starting the app's own
+ * once that server has gone.
  */
 
 import { type Ready, type Refusal, ServerRefused } from "./server.js";
@@ -42,12 +43,16 @@ export interface SupervisorDeps {
 const BACKOFF_MS = [2_000, 5_000, 30_000];
 const CRASH_WINDOW_MS = 10 * 60_000;
 const CRASH_LIMIT = 4;
+/** How often to check that the server attached to still runs. */
+const ATTACHED_CHECK_MS = 30_000;
 
 export class Supervisor {
   state: State = { kind: "stopped" };
   private run: Run | undefined;
   private crashes: number[] = [];
   private wanted = false;
+  /** Counts attachments, so a check of an earlier one stops once another begins. */
+  private attachment = 0;
 
   constructor(private readonly deps: SupervisorDeps) {}
 
@@ -100,6 +105,7 @@ export class Supervisor {
       if (theirs !== undefined) {
         this.run = undefined;
         this.set({ kind: "attached", ready: theirs });
+        void this.watchAttached();
         return;
       }
     }
@@ -109,6 +115,23 @@ export class Supervisor {
       return;
     }
     this.set({ kind: "failed", reason: reason === "folder-in-use" ? "failed" : reason });
+  }
+
+  /** Start the app's own server once the one attached to has gone. */
+  private async watchAttached(): Promise<void> {
+    this.attachment += 1;
+    const attachment = this.attachment;
+    const still = () => this.wanted && this.state.kind === "attached" && attachment === this.attachment;
+    while (still()) {
+      await this.deps.clock.wait(ATTACHED_CHECK_MS);
+      if (!still()) return;
+      const theirs = await this.deps.findRunning();
+      if (!still()) return;
+      if (theirs === undefined) {
+        await this.launch();
+        return;
+      }
+    }
   }
 
   private async crashed(run: Run): Promise<void> {

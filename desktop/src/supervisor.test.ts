@@ -46,10 +46,15 @@ function starts(...outcomes: (Ready | ServerRefused)[]): {
   };
 }
 
-/** A clock the test moves: waits finish at once and are recorded. */
+/**
+ * A clock the test moves: waits are recorded and finish at once, or, once `hold` is
+ * set, only when the test calls `pass`.
+ */
 class FakeClock {
   time = 0;
+  hold = false;
   readonly waits: number[] = [];
+  private held: (() => void)[] = [];
 
   now(): number {
     return this.time;
@@ -57,8 +62,23 @@ class FakeClock {
 
   wait(ms: number): Promise<void> {
     this.waits.push(ms);
-    this.time += ms;
-    return Promise.resolve();
+    if (!this.hold) {
+      this.time += ms;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.held.push(() => {
+        this.time += ms;
+        resolve();
+      });
+    });
+  }
+
+  /** Let the waits held so far finish. */
+  pass(): void {
+    const held = this.held;
+    this.held = [];
+    for (const finish of held) finish();
   }
 }
 
@@ -69,13 +89,14 @@ async function settle(): Promise<void> {
 
 function supervisor(
   server: ReturnType<typeof starts>,
-  options: { clock?: FakeClock; running?: Ready } = {},
+  options: { clock?: FakeClock; running?: Ready | (() => Ready | undefined) } = {},
 ): { supervisor: Supervisor; states: State[]; clock: FakeClock } {
   const clock = options.clock ?? new FakeClock();
   const states: State[] = [];
   const created = new Supervisor({
     start: server.start,
-    findRunning: () => Promise.resolve(options.running),
+    findRunning: () =>
+      Promise.resolve(typeof options.running === "function" ? options.running() : options.running),
     clock,
     onChange: (state) => states.push(state),
   });
@@ -137,12 +158,47 @@ describe("the supervisor", () => {
 
   it("attaches to the server already running on the data folder", async () => {
     const theirs: Ready = { ...READY, pid: 7, version: "0.9.0" };
+    const clock = new FakeClock();
+    clock.hold = true;
     const server = starts(new ServerRefused("folder-in-use", 10));
-    const { supervisor: watched } = supervisor(server, { running: theirs });
+    const { supervisor: watched } = supervisor(server, { clock, running: theirs });
 
     await watched.start();
 
     expect(watched.state).toEqual({ kind: "attached", ready: theirs });
+  });
+
+  it("starts its own server once the one it attached to has stopped", async () => {
+    const theirs: Ready = { ...READY, pid: 7, version: "0.9.0" };
+    let running: Ready | undefined = theirs;
+    const clock = new FakeClock();
+    clock.hold = true;
+    const server = starts(new ServerRefused("folder-in-use", 10), READY);
+    const { supervisor: watched } = supervisor(server, { clock, running: () => running });
+    await watched.start();
+
+    running = undefined;
+    clock.pass();
+    await settle();
+
+    expect(clock.waits).toEqual([30_000]);
+    expect(watched.state).toEqual({ kind: "running", ready: READY });
+  });
+
+  it("stays attached while the other server still runs", async () => {
+    const theirs: Ready = { ...READY, pid: 7, version: "0.9.0" };
+    const clock = new FakeClock();
+    clock.hold = true;
+    const server = starts(new ServerRefused("folder-in-use", 10));
+    const { supervisor: watched } = supervisor(server, { clock, running: theirs });
+    await watched.start();
+
+    clock.pass();
+    await settle();
+
+    expect(clock.waits).toEqual([30_000, 30_000]);
+    expect(watched.state).toEqual({ kind: "attached", ready: theirs });
+    expect(server.runs).toHaveLength(1);
   });
 
   it.each([

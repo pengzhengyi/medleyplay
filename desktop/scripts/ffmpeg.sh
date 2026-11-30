@@ -13,11 +13,21 @@
 # code does all of it. Without --enable-gpl or --enable-nonfree the build is LGPL.
 # --disable-autodetect keeps libraries a developer installed (Homebrew's, say)
 # out of it, so the binaries run on any Mac.
+#
+# On an Intel Mac FFmpeg needs NASM for its x86 assembly. Without it, FFmpeg falls
+# back to inline code whose picture scaling returns garbage, so thumbnails come out
+# striped; the build stops instead. CI builds only for Apple silicon, so the Intel
+# path is checked by hand: build here, then run the app's --smoke check.
 set -euo pipefail
 
 VERSION="8.1.3"
 SHA256="7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3"
 SOURCE="https://ffmpeg.org/releases/ffmpeg-${VERSION}.tar.xz"
+
+if [[ "$(uname -m)" == "x86_64" ]] && ! command -v nasm >/dev/null; then
+  echo "FFmpeg needs NASM on an Intel Mac: brew install nasm" >&2
+  exit 1
+fi
 
 output="$(mkdir -p "$1" && cd "$1" && pwd)"
 source_out="$(mkdir -p "$2" && cd "$2" && pwd)"
@@ -40,7 +50,6 @@ cd "ffmpeg-${VERSION}"
   --disable-autodetect \
   --enable-zlib \
   --enable-audiotoolbox \
-  --disable-x86asm \
   --disable-doc \
   --disable-debug \
   --disable-ffplay \

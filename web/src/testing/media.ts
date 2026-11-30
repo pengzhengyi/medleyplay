@@ -2,7 +2,8 @@
 
 /**
  * Stand in for a browser's media playback on `element`: time moves only when the test
- * says, play and pause take effect at once, and each pause and each new file is counted.
+ * says, play and pause take effect at once, a seek is announced as a browser announces it,
+ * and each pause and each new file is counted.
  */
 export function fakeMedia(element: HTMLAudioElement) {
   let time = 0;
@@ -15,6 +16,7 @@ export function fakeMedia(element: HTMLAudioElement) {
       get: () => time,
       set: (seconds: number) => {
         time = seconds;
+        queueMicrotask(() => element.dispatchEvent(new Event("seeking")));
       },
     },
     duration: { get: () => 600 },

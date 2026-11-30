@@ -567,6 +567,49 @@ describe("playing songs inside one file", () => {
     }
   });
 
+  it("saves the position a seek moves to before playing on from it", async () => {
+    serve(ANSWERS);
+    const saved = vi.spyOn(storage, "saveQueue");
+    try {
+      const { player } = renderPlayer([OTHER, FIRST]);
+      act(() => {
+        player().playList([OTHER, FIRST], 0);
+      });
+      await playing(player, OTHER);
+
+      act(() => {
+        player().seek(30);
+      });
+
+      await waitFor(() => {
+        expect(saved).toHaveBeenLastCalledWith({ queue: player().queue, seconds: 30 });
+      });
+    } finally {
+      saved.mockRestore();
+    }
+  });
+
+  it("saves the position when the page goes away between saves", async () => {
+    serve(ANSWERS);
+    const saved = vi.spyOn(storage, "saveQueue");
+    try {
+      const { media, player } = renderPlayer([OTHER, FIRST]);
+      act(() => {
+        player().playList([OTHER, FIRST], 0);
+      });
+      await playing(player, OTHER);
+      act(() => {
+        media.playTo(3);
+      });
+
+      window.dispatchEvent(new PageTransitionEvent("pagehide"));
+
+      expect(saved).toHaveBeenLastCalledWith({ queue: player().queue, seconds: 3 });
+    } finally {
+      saved.mockRestore();
+    }
+  });
+
   it("keeps queue commands stable while elapsed time changes", async () => {
     serve(ANSWERS);
     const { media, player } = renderPlayer([FIRST, SECOND, OTHER]);

@@ -300,16 +300,38 @@ export function usePlayer(
     void sendPlays();
   }, []);
 
+  // Playing saves the position only every few seconds; a seek, or a page going away,
+  // saves where it is at once, so a reload or reopen resumes there.
+  const savePosition = useEffectEvent(() => {
+    const element = audio.current;
+    if (
+      element === null ||
+      loadedKey.current === undefined ||
+      waitingMetadata.current ||
+      resumeAt.current !== undefined
+    ) {
+      return;
+    }
+    lastSaved.current = positionIn(stretch.current, element.currentTime);
+    void saveQueue({ queue, seconds: lastSaved.current });
+  });
+
   // A page put away may be closed without warning, so the time listened so far goes now.
   useEffect(() => {
     const whenHidden = () => {
       if (document.visibilityState === "hidden") {
         reportNow(true);
+        savePosition();
       }
     };
+    const whenLeft = () => {
+      savePosition();
+    };
     document.addEventListener("visibilitychange", whenHidden);
+    window.addEventListener("pagehide", whenLeft);
     return () => {
       document.removeEventListener("visibilitychange", whenHidden);
+      window.removeEventListener("pagehide", whenLeft);
     };
   }, []);
 
@@ -740,6 +762,12 @@ export function usePlayer(
         "timeupdate",
         () => {
           onTime(element);
+        },
+      ],
+      [
+        "seeking",
+        () => {
+          savePosition();
         },
       ],
       [

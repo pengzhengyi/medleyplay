@@ -68,7 +68,9 @@ export function SecretInput({ label, secret, labelClassName, ref, ...input }: Se
   const boxClass = labelClassName === undefined ? "secret-field" : `secret-field ${labelClassName}`;
   return (
     <div className={boxClass}>
-      <label htmlFor={inputId}>{label}</label>
+      <label className="secret-label" htmlFor={inputId}>
+        {label}
+      </label>
       <span className="secret-input">
         <input
           {...input}
@@ -81,7 +83,7 @@ export function SecretInput({ label, secret, labelClassName, ref, ...input }: Se
         />
         <button
           type="button"
-          className="icon"
+          className="icon secret-toggle"
           aria-label={t(names.show)}
           aria-pressed={shown}
           title={t(shown ? names.hide : names.show)}

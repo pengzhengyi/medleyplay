@@ -2711,7 +2711,7 @@ button[aria-disabled="true"] {
   margin-bottom: calc(var(--pico-spacing) * 0.375);
 }
 
-.secret-field > label {
+.secret-label {
   margin: 0;
 }
 
@@ -2726,11 +2726,11 @@ button[aria-disabled="true"] {
   padding-inline-end: 3rem;
 }
 
-.secret-input > button.icon {
+.secret-toggle {
   position: absolute;
-  inset-block: 0;
+  top: 50%;
   inset-inline-end: 0.25rem;
-  margin-block: auto;
+  translate: 0 -50%;
 }
 
 :is(.mark-name, .ai-provider-body) .secret-input {

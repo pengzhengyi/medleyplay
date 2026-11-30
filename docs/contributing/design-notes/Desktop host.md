@@ -1,11 +1,11 @@
 # Desktop host
 
-> [!IMPORTANT]
-> **Status: approved, in progress.** A desktop app for the computer that runs
-> the server: it starts and watches the server, opens the player in a window of
-> its own or in the browser, shares the server on the network when asked,
-> starts at login, and tells when an update is out. It ships for macOS on Apple
-> silicon first; Windows and Linux follow. Other devices keep playing in their
+> [!NOTE]
+> **Status: implemented for macOS; Windows and Linux are planned.** A desktop
+> app for the computer that runs the server: it starts and watches the server,
+> opens the player in a window of its own or in the browser, shares the server
+> on the network when asked, starts at login, and tells when an update is out.
+> It ships for macOS on Apple silicon first; Windows and Linux follow. Other devices keep playing in their
 > browser, or in the player installed from it (see
 > [Web client](<Web client.md#installing-the-player>)).
 
@@ -56,7 +56,7 @@ flowchart LR
   Server -- "one JSON ready line" --> Supervisor
   Tray --> Player["Player window\nhttp://127.0.0.1:port/"]
   Tray --> Browser[Default browser]
-  Updates -- "latest-mac.yml" --> Releases[(GitHub Releases)]
+  Updates -- "release list" --> Releases[(GitHub Releases)]
 ```
 
 | Part | Responsibility |
@@ -143,7 +143,7 @@ client.
 | *Show data folder* | Opens it in Finder; *Open log* comes later |
 | *Restart server* | Restarts a server the app started |
 | *Start at login* (switch) | Electron's login item; shows when macOS needs approval |
-| *Check for updates* | See [Updates and releases](#updates-and-releases) |
+| *Check for Updates…*, or *Update to medleyplay v…* | See [Updates and releases](#updates-and-releases) |
 | *Quit medleyplay* | Stops the server and quits |
 
 - **Closing the player window leaves medleyplay running** in the menu bar; the
@@ -199,15 +199,30 @@ electron-builder's `extraResources`:
 
 ## Updates and releases
 
-- **A release is a tag** `desktop-v<version>`: a workflow on a macOS runner
-  builds the web client, the wheel, Python and FFmpeg, packs a DMG and a ZIP
-  with electron-builder 26, and attaches them and `latest-mac.yml` to a draft
-  release, which a person publishes.
-- **The app checks** with electron-updater, at start and every six hours, with
-  `autoDownload` off: macOS installs updates only for signed apps. When a newer
-  release is out, the menu shows *Update to v…*, which opens its release page.
-- **Trust rests on HTTPS and GitHub Releases.** The feed names each package's
-  SHA-512; signed feeds wait for a stable electron-builder that has them.
+- **A release is a tag** `desktop-v<major>.<minor>.<patch>`. The Desktop
+  workflow takes the version from the tag, for the app and for the server it
+  carries, so the two say the same, and builds, packs, and checks the app as on
+  every run. It then makes a DMG and a ZIP from that same app,
+  with `electron-builder --prepackaged`, and a `SHA256SUMS`. A separate job, the
+  only one allowed to write, attaches them to a draft release, which a person
+  publishes. Every run makes the DMG and ZIP, so a release never meets a
+  packaging step for the first time.
+- **The app checks** GitHub's list of the repository's releases a minute after
+  it starts, then every six hours, after a sleep when the last check is over an
+  hour old, and when asked with *Check for Updates…*. It
+  takes the newest published release tagged `desktop-v…` that is newer than
+  itself. It passes over drafts, prereleases, and the repository's other
+  releases. When one is out, the menu shows *Update to medleyplay v…*, which
+  opens its release page: macOS installs updates only for signed apps. An
+  asked-for check says when the app is up to date or the check failed; a
+  scheduled one stays quiet.
+- **No updater library yet.** electron-updater reads the repository's single
+  *latest* release, which may one day be the server's rather than the app's. A
+  check that only reports needs nothing more than the release list. Windows,
+  where updates can install themselves, brings electron-updater with its own
+  feed.
+- **Trust rests on HTTPS and GitHub Releases.** The check sends no more than a
+  generic user agent, and opens only pages of the repository's releases.
 - **A server update is an app update.** The server and the app ship together.
 
 ## Security

@@ -14,6 +14,8 @@ export type Action =
   | "restart"
   | "toggle-login"
   | "login-settings"
+  | "check-updates"
+  | "open-update"
   | "quit";
 
 export interface Item {
@@ -27,6 +29,12 @@ export interface Item {
 /** Whether the app opens at login, as macOS reports its login item. */
 export type LoginStatus = "enabled" | "requires-approval" | "not-registered" | "not-found";
 
+/** Where the update check stands: not checking, checking, or a newer release is out. */
+export type UpdateView =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "available"; version: string };
+
 export interface MenuView {
   state: State;
   appVersion: string;
@@ -35,6 +43,7 @@ export interface MenuView {
   /** The address other devices use, or `undefined` when none is known. */
   address: string | undefined;
   login: LoginStatus;
+  update: UpdateView;
 }
 
 const SEPARATOR: Item = { label: "", type: "separator" };
@@ -72,6 +81,17 @@ function status(state: State, port: number | undefined): string {
  */
 export function canRestart(state: State): boolean {
   return state.kind !== "attached" && state.kind !== "starting" && state.kind !== "stopping";
+}
+
+function updateItem(update: UpdateView): Item {
+  switch (update.kind) {
+    case "available":
+      return { label: `Update to medleyplay ${update.version}…`, action: "open-update", enabled: true };
+    case "checking":
+      return { label: "Checking for Updates…", enabled: false };
+    case "idle":
+      return { label: "Check for Updates…", action: "check-updates", enabled: true };
+  }
 }
 
 /** Return the menu's items, top to bottom. */
@@ -121,6 +141,6 @@ export function menuItems(view: MenuView): Item[] {
   if (view.login === "requires-approval") {
     items.push({ label: "Allow in Login Items…", action: "login-settings", enabled: true });
   }
-  items.push(SEPARATOR, { label: "Quit medleyplay", action: "quit", enabled: true });
+  items.push(SEPARATOR, updateItem(view.update), { label: "Quit medleyplay", action: "quit", enabled: true });
   return items;
 }

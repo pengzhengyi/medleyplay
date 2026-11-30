@@ -21,6 +21,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   Menu,
   type MenuItemConstructorOptions,
   nativeImage,
@@ -32,12 +33,20 @@ import {
 } from "electron";
 
 import { infoCommand, pythonCommand, type Runtime, serverCommand } from "./command.js";
-import { type Action, canRestart, type Item, type LoginStatus, menuItems } from "./menu.js";
+import {
+  type Action,
+  canRestart,
+  type Item,
+  type LoginStatus,
+  menuItems,
+  type UpdateView,
+} from "./menu.js";
 import { APP_SCHEME, appPage, playerPage, RESTART } from "./player.js";
 import { type Child, type Ready, runningServer, ServerProcess } from "./server.js";
 import { lanAddress, loadSettings, saveSettings, type Settings } from "./settings.js";
 import { FIXTURE_CHECK, fixtureProblems } from "./smoke.js";
 import { type Run, type State, Supervisor } from "./supervisor.js";
+import { newerRelease, RELEASES, type Release } from "./updates.js";
 
 const run = promisify(execFile);
 
@@ -46,6 +55,12 @@ const INFO_TIMEOUT_MS = 15_000;
 const PLAYER_SESSION = "persist:player";
 /** The permissions the player may have; it needs none to play. */
 const PERMITTED = new Set(["clipboard-sanitized-write", "fullscreen"]);
+/** The first update check waits for the app to settle; later ones come every six hours. */
+const FIRST_CHECK_MS = 60_000;
+const CHECK_EVERY_MS = 6 * 60 * 60_000;
+const CHECK_TIMEOUT_MS = 15_000;
+/** After sleep, a check comes at once if the last one is this old; timers don't run asleep. */
+const CHECK_AFTER_SLEEP_MS = 60 * 60_000;
 const LOGIN_ITEMS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
 const LOGIN_STATUSES = new Set<string>(["enabled", "requires-approval", "not-registered", "not-found"]);
 
@@ -57,6 +72,10 @@ let supervisor: Supervisor;
 let tray: Tray | undefined;
 let player: BrowserWindow | undefined;
 let quitting = false;
+let update: UpdateView = { kind: "idle" };
+let release: Release | undefined;
+/** When the last check began, by the wall clock, which goes on while the Mac sleeps. */
+let lastCheck = 0;
 
 function runtime(): Runtime {
   if (app.isPackaged) return { packaged: process.resourcesPath };
@@ -168,6 +187,7 @@ function refreshMenu(): void {
     shared: settings.shared,
     address: address(),
     login: loginStatus(),
+    update,
   });
   tray.setContextMenu(Menu.buildFromTemplate(items.map(template)));
 }
@@ -291,10 +311,56 @@ async function perform(action: Action): Promise<void> {
     case "login-settings":
       void shell.openExternal(LOGIN_ITEMS_PANE);
       return;
+    case "check-updates":
+      await checkForUpdates(true);
+      return;
+    case "open-update":
+      if (release !== undefined) openOutside(release.url);
+      return;
     case "quit":
       await stopAndQuit();
       return;
   }
+}
+
+/**
+ * Ask GitHub whether a newer release is out. Only an asked-for check says when there is
+ * none, or when it couldn't tell; a scheduled one stays quiet.
+ */
+async function checkForUpdates(asked: boolean): Promise<void> {
+  if (update.kind === "checking") return;
+  const before = update;
+  lastCheck = Date.now();
+  update = { kind: "checking" };
+  refreshMenu();
+  try {
+    const answer = await fetch(RELEASES, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "medleyplay-desktop" },
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    if (!answer.ok) throw new Error(`GitHub answered ${String(answer.status)}.`);
+    release = newerRelease(await answer.json(), app.getVersion());
+    update = release === undefined ? { kind: "idle" } : { kind: "available", version: release.version };
+    if (asked && release === undefined) {
+      // Without a Dock icon, a dialog may open behind other apps.
+      app.focus({ steal: true });
+      void dialog.showMessageBox({
+        message: "medleyplay is up to date",
+        detail: `Version ${app.getVersion()} is the newest.`,
+      });
+    }
+  } catch {
+    update = before;
+    if (asked) {
+      app.focus({ steal: true });
+      void dialog.showMessageBox({
+        type: "warning",
+        message: "medleyplay couldn't check for updates",
+        detail: "Check the connection to the internet, then try again.",
+      });
+    }
+  }
+  refreshMenu();
 }
 
 /** Stop a server the app started, giving it time to finish its Jobs, then quit. */
@@ -413,13 +479,24 @@ async function main(): Promise<void> {
   app.on("second-instance", openPlayer);
   app.on("activate", openPlayer);
   // Addresses may change while asleep: show the one the network gives now.
-  powerMonitor.on("resume", refreshMenu);
+  powerMonitor.on("resume", () => {
+    refreshMenu();
+    if (app.isPackaged && Date.now() - lastCheck > CHECK_AFTER_SLEEP_MS) {
+      void checkForUpdates(false);
+    }
+  });
   // Waiting for the server here would cancel a logout or shutdown: let the quit go on.
   // Closing the server's input still stops it cleanly, after the app has gone.
   powerMonitor.on("shutdown", () => {
     quitting = true;
     void supervisor.stop();
   });
+  if (app.isPackaged) {
+    setTimeout(() => {
+      void checkForUpdates(false);
+      setInterval(() => void checkForUpdates(false), CHECK_EVERY_MS);
+    }, FIRST_CHECK_MS);
+  }
   await supervisor.start();
 }
 

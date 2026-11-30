@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- medleyplay for Macs with Apple silicon: an app that carries and runs the
+  server, lives in the menu bar, and opens the player in a window of its own or
+  in the browser. Its menu shares the server on the network, restarts it, starts
+  medleyplay at login, and says when a newer release is out. Releases are on the
+  project's GitHub releases page.
+
 - `server run --announce-ready` prints one JSON line once the server listens, for
   an app that starts it. Any command refused because another server or operation
   is using the data folder now exits with 10, and a server whose port can't be

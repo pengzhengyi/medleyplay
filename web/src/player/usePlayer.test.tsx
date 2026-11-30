@@ -532,6 +532,7 @@ describe("dismissed downloads in the queue", () => {
         expect(player().status.kind).toBe("paused");
         expect(element.currentTime).toBe(12);
       });
+      save.mockClear();
 
       replaceCatalog([OTHER, DISMISSED]);
 
@@ -905,6 +906,49 @@ describe("playing songs inside one file", () => {
 
       expect(player().queue.entries.map((entry) => entry.trackId)).toEqual([OTHER.id]);
       expect(saved).toHaveBeenLastCalledWith({ queue: player().queue, seconds: 12 });
+    } finally {
+      saved.mockRestore();
+    }
+  });
+
+  it("saves the position a seek moves to before playing on from it", async () => {
+    serve(ANSWERS);
+    const saved = vi.spyOn(storage, "saveQueue");
+    try {
+      const { player } = renderPlayer([OTHER, FIRST]);
+      act(() => {
+        player().playList([OTHER, FIRST], 0);
+      });
+      await playing(player, OTHER);
+
+      act(() => {
+        player().seek(30);
+      });
+
+      await waitFor(() => {
+        expect(saved).toHaveBeenLastCalledWith({ queue: player().queue, seconds: 30 });
+      });
+    } finally {
+      saved.mockRestore();
+    }
+  });
+
+  it("saves the position when the page goes away between saves", async () => {
+    serve(ANSWERS);
+    const saved = vi.spyOn(storage, "saveQueue");
+    try {
+      const { media, player } = renderPlayer([OTHER, FIRST]);
+      act(() => {
+        player().playList([OTHER, FIRST], 0);
+      });
+      await playing(player, OTHER);
+      act(() => {
+        media.playTo(3);
+      });
+
+      window.dispatchEvent(new PageTransitionEvent("pagehide"));
+
+      expect(saved).toHaveBeenLastCalledWith({ queue: player().queue, seconds: 3 });
     } finally {
       saved.mockRestore();
     }

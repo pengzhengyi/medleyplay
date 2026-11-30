@@ -3,21 +3,28 @@
 Play music on your local network, from your own files and from Bilibili.
 
 > [!NOTE]
-> **Status: rewrite in progress.** The 2019 prototype has been retired, and the
-> new player is being designed. Nothing here is usable yet; see
-> [`CHANGELOG.md`](CHANGELOG.md) for what has changed.
+> **Status: early releases.** medleyplay plays a household's music day to day,
+> and still changes between releases; see [`CHANGELOG.md`](CHANGELOG.md).
+
+## The Mac app
+
+On a Mac with Apple silicon, the medleyplay app runs the server for you and
+lives in the menu bar. Download it from the project's
+[releases](https://github.com/pengzhengyi/medleyplay/releases); see
+[medleyplay for Mac](docs/desktop-app.md) for installing it, sharing on your
+network, and what to do when a device can't connect.
 
 ## Running the server
 
-Run the server on macOS or Linux. Windows can connect to either host using
-current Chrome or Edge. See the [compatibility matrix](docs/contributing/design-notes/Compatibility.md)
+Run the server on macOS, Linux, or Windows. Other devices play in current
+Chrome, Edge, or Safari. See the [compatibility matrix](docs/contributing/design-notes/Compatibility.md)
 for what is checked in Chrome, Edge, and WebKit, and how to verify Safari.
 
 The server keeps its data (its database, covers, downloads, and its config file,
-`medleyplay.toml`) in one folder: by default `~/Music/medleyplay` on macOS, and
-`$XDG_DATA_HOME/medleyplay` on Linux. Select another with `--data-dir <folder>`
-or `MEDLEYPLAY_DATA_DIR`. An existing Library in the former macOS location is
-used without moving it.
+`medleyplay.toml`) in one folder: by default `~/Music/medleyplay` on macOS,
+`$XDG_DATA_HOME/medleyplay` on Linux, and `%LOCALAPPDATA%\medleyplay\data` on
+Windows. Select another with `--data-dir <folder>` or `MEDLEYPLAY_DATA_DIR`. An
+existing Library in the former macOS location is used without moving it.
 
 ```bash
 uv run medleyplay                         # interactive command shell

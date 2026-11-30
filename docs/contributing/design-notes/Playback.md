@@ -519,9 +519,9 @@ its stale answer must not change audio.
 Use public player tests for request timing and media behavior, with controlled
 promises rather than sleeps. Retain existing preparation, restoration, and
 album-boundary tests. Compare separate production builds on one quiet runner
-with synthetic local audio, distinguishing unprefetched source switches from
-same-source segment seeks. Record request start, server timing, response/body
-timing, and browser media readiness separately. Do not require a new `playing`
+with synthetic local audio, comparing source switches and same-source segment
+seeks whose answers have not been prefetched. Record request start, server timing,
+response/body timing, and browser media readiness separately. Do not require a new `playing`
 event for a same-source seek or claim to measure physical speaker audibility.
 
 Use five alternating baseline/candidate pairs per source-switch and same-source

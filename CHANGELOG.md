@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project's GitHub releases page.
 
 - `server run --announce-ready` prints one JSON line once the server listens, for
-  an app that starts it. Any command refused because another server or operation
+  an app that starts it, naming the server's log file when it captures one. Any command refused because another server or operation
   is using the data folder now exits with 10, and a server whose port can't be
   used exits with 11, rather than 1.
 
@@ -1058,10 +1058,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Downloads, lookups, and other Jobs keep running after the database is busy for a
   moment. Before, one such moment stopped every Job until the server restarted.
+- A Job that finishes while the database is busy waits for it and keeps its
+  result. Before, the Job failed with "database is locked".
+- A reload or reopen right after a seek resumes where the seek went. Before, a
+  reload within half a second resumed where the song was before.
 - Keep the **Up next** header inset and hide scrolled songs behind it. Compact
   **Up next** puts the timer and **Clear Up next** in the header, leaving the
   second row for the song and its actions.
+- Voice control can say a Clean up section button's title and count as shown,
+  such as "Tidy names 1".
 - The cover confirmation names the album instead of counting songs.
+- A menu open on a Library row stays open when a song is added or removed above
+  it, for example from another device. Before, the menu closed.
 - Album **Auto-Match lyrics** opens in the Songs window, with a scrollable
   list and a close button that stays in view.
 - Skip repeated navigation by keyboard. Light-theme controls and error messages

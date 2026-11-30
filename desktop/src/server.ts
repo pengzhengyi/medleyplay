@@ -22,6 +22,8 @@ export interface Ready {
   pid: number;
   dataDir: string;
   version: string;
+  /** The file the server captures its messages in, when it captures them. */
+  log?: string;
 }
 
 /** Why a server stopped before it was ready, or never started. */
@@ -59,7 +61,7 @@ function objectIn(text: string): Record<string, unknown> | undefined {
 
 /** Return the server `fields` describe, if they name all it needs. */
 function serverIn(fields: Record<string, unknown>): Ready | undefined {
-  const { port, pid, data_dir: dataDir, version } = fields;
+  const { port, pid, data_dir: dataDir, version, log } = fields;
   if (
     typeof port !== "number" ||
     typeof pid !== "number" ||
@@ -68,7 +70,7 @@ function serverIn(fields: Record<string, unknown>): Ready | undefined {
   ) {
     return undefined;
   }
-  return { port, pid, dataDir, version };
+  return { port, pid, dataDir, version, ...(typeof log === "string" ? { log } : {}) };
 }
 
 /** Return what a line of the server's output says if it is the ready line. */

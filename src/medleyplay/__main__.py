@@ -24,7 +24,7 @@ from medleyplay.console_client import safe_text
 from medleyplay.console_commands import DataDir, add_console_commands, repl_sessions
 from medleyplay.console_config import add_config_commands
 from medleyplay.console_lifecycle import add_server_commands, add_service_commands
-from medleyplay.console_logs import capture_logs
+from medleyplay.console_logs import capture_logs, server_log
 from medleyplay.console_names import InstanceName, select_folder
 from medleyplay.console_preview import DryRun, preview
 from medleyplay.domain.devices import Admission
@@ -453,14 +453,19 @@ def _is_unusable_port(error: OSError) -> bool:
     return error.errno in {errno.EADDRINUSE, errno.EACCES}
 
 
-def announce_ready(out: TextIO, data_dir: Path, port: int) -> None:
-    """Write the one line an app that started the server waits for."""
+def announce_ready(out: TextIO, data_dir: Path, port: int, log: Path | None) -> None:
+    """Write the one line an app that started the server waits for.
+
+    It names the file the server's messages go to, `null` when it captures none, so
+    the app can open it.
+    """
     line = {
         "ready": True,
         "port": port,
         "pid": os.getpid(),
         "data_dir": str(data_dir),
         "version": __version__,
+        "log": None if log is None else str(log),
     }
     out.write(json.dumps(line) + "\n")
     out.flush()
@@ -559,7 +564,8 @@ def _stoppable_server(
             await super().startup(sockets=sockets)
             if self.started and settings.announce_ready:
                 port = int(sockets[0].getsockname()[1]) if sockets else config.port
-                announce_ready(sys.stdout, settings.data_dir, port)
+                log = server_log(settings.data_dir) if settings.capture_log else None
+                announce_ready(sys.stdout, settings.data_dir, port, log)
 
     server = AnnouncingServer(config)
 

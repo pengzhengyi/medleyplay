@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-PpjShiMKx66w58+Gg9kAspA1ogDbKaSR93FHveepPPI='; script-src 'sha256-I2vwki5yazOpxC9+Q6zzb4MUxhzR687tApO0SCiYoYg='" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-PpjShiMKx66w58+Gg9kAspA1ogDbKaSR93FHveepPPI='; script-src 'sha256-/Iu+q4ymBhFIooxnyNRK4z4b+eBoWg3YKsLLVGC2zRI='" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>medleyplay</title>
     <style>
@@ -78,6 +78,11 @@
           true,
         ],
         failed: ["medleyplay stopped while starting", "It stopped before it was ready.", true],
+        "folder-held": [
+          "Another program is using the data folder",
+          "A medleyplay command may still be running. Wait for it to finish, then restart the server.",
+          true,
+        ],
         "spawn-failed": [
           "medleyplay couldn't start",
           "Its own Python couldn't be started. Install the app again.",

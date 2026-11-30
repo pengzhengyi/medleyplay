@@ -191,7 +191,8 @@ def _complete(
 ) -> None:
     """Move each thumbnail made into place, and mark each image the thumbnailer answered for.
 
-    No database work: the Job's row is all the transaction changes.
+    No database work: the Job's row is all the transaction changes. Run again after its
+    transaction failed, it keeps the thumbnails the first run already moved.
     """
     del db
     work = jobs_folder / str(job.id)
@@ -200,9 +201,10 @@ def _complete(
         match image.status:
             case ThumbnailStatus.OK:
                 made = [work / f"{image.name}-{label}" for label in image.made]
-                if all(_is_thumbnail(path) for path in made):
+                if all(_is_thumbnail(path) or _moved(path, folder) for path in made):
                     for path in made:
-                        replace(path, folder / path.name)
+                        if path.exists():
+                            replace(path, folder / path.name)
                     _mark(folder / f"{image.name}{_MADE}")
                 else:
                     _mark(folder / f"{image.name}{_UNREADABLE}")
@@ -227,6 +229,11 @@ def _is_thumbnail(path: Path) -> bool:
             return cover_type(file.read(12)) in {CoverType.JPEG, CoverType.PNG}
     except OSError:
         return False
+
+
+def _moved(made: Path, folder: Path) -> bool:
+    """Whether the thumbnail `made` is gone from the Job's folder because it is in `folder`."""
+    return not made.exists() and _is_thumbnail(folder / made.name)
 
 
 def _mark(path: Path) -> None:

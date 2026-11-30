@@ -60,7 +60,9 @@ jobs:
         working-directory: desktop
         run: npm ci
 
-      - name: Take the app's version from the release tag
+      # The app and the server it carries say the same version, so the menu's
+      # warning about a server of another version stays for one that really is.
+      - name: Take the app's and the server's version from the release tag
         if: startsWith(github.ref, 'refs/tags/desktop-v')
         working-directory: desktop
         run: |
@@ -70,6 +72,7 @@ jobs:
             exit 1
           fi
           npm version "$version" --no-git-tag-version
+          (cd .. && uv version "$version" --no-sync)
 
       - name: Type-check and test the desktop app
         working-directory: desktop
@@ -170,6 +173,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#desktop-v}"
+          # A run again replaces the files of the draft the first run made.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" release/* \
             --draft \
             --verify-tag \
@@ -180,6 +188,8 @@ jobs:
           1. Download the DMG, open it, and drag medleyplay to Applications.
           2. Open medleyplay. macOS says it can't check the app, because Apple hasn't signed it yet.
           3. Open System Settings › Privacy & Security, and click **Open Anyway** beside medleyplay.
+
+          If macOS says the app is damaged instead, run `xattr -dr com.apple.quarantine /Applications/medleyplay.app` in Terminal, then open it again.
 
           SHA256SUMS lists each file's checksum. See CHANGELOG.md for what changed.
           EOF

@@ -47,6 +47,6 @@ describe("a newer release of the app", () => {
   });
 
   it("is asked of the repository's releases", () => {
-    expect(RELEASES).toBe("https://api.github.com/repos/pengzhengyi/medleyplay/releases?per_page=30");
+    expect(RELEASES).toBe("https://api.github.com/repos/pengzhengyi/medleyplay/releases?per_page=100");
   });
 });

@@ -7,7 +7,7 @@
  */
 
 /** The repository's releases, newest first, as GitHub's API lists them. */
-export const RELEASES = "https://api.github.com/repos/pengzhengyi/medleyplay/releases?per_page=30";
+export const RELEASES = "https://api.github.com/repos/pengzhengyi/medleyplay/releases?per_page=100";
 
 const PAGES = "https://github.com/pengzhengyi/medleyplay/releases/";
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;

@@ -59,6 +59,8 @@ const PERMITTED = new Set(["clipboard-sanitized-write", "fullscreen"]);
 const FIRST_CHECK_MS = 60_000;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
 const CHECK_TIMEOUT_MS = 15_000;
+/** After sleep, a check comes at once if the last one is this old; timers don't run asleep. */
+const CHECK_AFTER_SLEEP_MS = 60 * 60_000;
 const LOGIN_ITEMS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
 const LOGIN_STATUSES = new Set<string>(["enabled", "requires-approval", "not-registered", "not-found"]);
 
@@ -72,6 +74,8 @@ let player: BrowserWindow | undefined;
 let quitting = false;
 let update: UpdateView = { kind: "idle" };
 let release: Release | undefined;
+/** When the last check began, by the wall clock, which goes on while the Mac sleeps. */
+let lastCheck = 0;
 
 function runtime(): Runtime {
   if (app.isPackaged) return { packaged: process.resourcesPath };
@@ -326,6 +330,7 @@ async function perform(action: Action): Promise<void> {
 async function checkForUpdates(asked: boolean): Promise<void> {
   if (update.kind === "checking") return;
   const before = update;
+  lastCheck = Date.now();
   update = { kind: "checking" };
   refreshMenu();
   try {
@@ -337,6 +342,8 @@ async function checkForUpdates(asked: boolean): Promise<void> {
     release = newerRelease(await answer.json(), app.getVersion());
     update = release === undefined ? { kind: "idle" } : { kind: "available", version: release.version };
     if (asked && release === undefined) {
+      // Without a Dock icon, a dialog may open behind other apps.
+      app.focus({ steal: true });
       void dialog.showMessageBox({
         message: "medleyplay is up to date",
         detail: `Version ${app.getVersion()} is the newest.`,
@@ -345,6 +352,7 @@ async function checkForUpdates(asked: boolean): Promise<void> {
   } catch {
     update = before;
     if (asked) {
+      app.focus({ steal: true });
       void dialog.showMessageBox({
         type: "warning",
         message: "medleyplay couldn't check for updates",
@@ -471,7 +479,12 @@ async function main(): Promise<void> {
   app.on("second-instance", openPlayer);
   app.on("activate", openPlayer);
   // Addresses may change while asleep: show the one the network gives now.
-  powerMonitor.on("resume", refreshMenu);
+  powerMonitor.on("resume", () => {
+    refreshMenu();
+    if (app.isPackaged && Date.now() - lastCheck > CHECK_AFTER_SLEEP_MS) {
+      void checkForUpdates(false);
+    }
+  });
   // Waiting for the server here would cancel a logout or shutdown: let the quit go on.
   // Closing the server's input still stops it cleanly, after the app has gone.
   powerMonitor.on("shutdown", () => {

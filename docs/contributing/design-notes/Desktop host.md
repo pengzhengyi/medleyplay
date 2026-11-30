@@ -200,14 +200,16 @@ electron-builder's `extraResources`:
 ## Updates and releases
 
 - **A release is a tag** `desktop-v<major>.<minor>.<patch>`. The Desktop
-  workflow takes the app's version from the tag and builds, packs, and checks
-  the app as on every run. It then makes a DMG and a ZIP from that same app,
+  workflow takes the version from the tag, for the app and for the server it
+  carries, so the two say the same, and builds, packs, and checks the app as on
+  every run. It then makes a DMG and a ZIP from that same app,
   with `electron-builder --prepackaged`, and a `SHA256SUMS`. A separate job, the
   only one allowed to write, attaches them to a draft release, which a person
   publishes. Every run makes the DMG and ZIP, so a release never meets a
   packaging step for the first time.
 - **The app checks** GitHub's list of the repository's releases a minute after
-  it starts, then every six hours, and when asked with *Check for Updates…*. It
+  it starts, then every six hours, after a sleep when the last check is over an
+  hour old, and when asked with *Check for Updates…*. It
   takes the newest published release tagged `desktop-v…` that is newer than
   itself. It passes over drafts, prereleases, and the repository's other
   releases. When one is out, the menu shows *Update to medleyplay v…*, which

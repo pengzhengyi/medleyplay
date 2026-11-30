@@ -317,7 +317,12 @@ async function perform(action: Action): Promise<void> {
       return;
     }
     case "open-log":
-      if (server?.log !== undefined && isServerLog(server.log)) void shell.openPath(server.log);
+      if (server?.log === undefined) return;
+      if (isServerLog(server.log)) {
+        void shell.openPath(server.log);
+      } else {
+        shell.showItemInFolder(server.log);
+      }
       return;
     case "connect-help":
       openOutside(CONNECT_HELP);

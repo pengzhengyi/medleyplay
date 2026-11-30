@@ -416,8 +416,8 @@ and the full views are in [Web client](Web%20client.md).
 
 ### Explicit selection lookups
 
-> [!IMPORTANT]
-> **In progress.** Start an explicit selection's playback lookup before rendering
+> [!NOTE]
+> **Implemented.** Start an explicit selection's playback lookup before rendering
 > its queue change. The playback effect still owns the audio element.
 
 #### Goal and boundaries
@@ -521,7 +521,7 @@ its item closes the menu.
 This avoids unnecessary rendering without deferring queue commands, changing
 audio ownership, or retaining old callback closures.
 
-The song table uses React's default shallow memoization. Playback progress,
+The Library's song table uses React's default shallow memoization. Playback progress,
 duration, and lyrics updates do not redraw unchanged rows. The Library forwards
 event callbacks through a ref updated after commit, so a row's actions still
 invoke the latest handlers. Lookup eligibility, lookup status, downloads, and
@@ -549,7 +549,7 @@ element stable so it does not defeat shallow memoization.
 - [x] Playback-only updates reuse the unchanged song table and catalog-derived
   lists; actions stay current and data, filters, segments, and language still
   update the view.
-- [ ] Paired production measurements show a repeatable benefit, without
+- [x] Paired production measurements show a repeatable benefit, without
   slowing warm Next or increasing post-action memory materially.
 
 Use public player tests for request timing and media behavior, with controlled
@@ -557,18 +557,20 @@ promises rather than sleeps. Retain existing preparation, restoration, and
 album-boundary tests. Compare separate production builds on one quiet runner
 with synthetic local audio, comparing source switches and same-source segment
 seeks whose answers have not been prefetched. Record request start, server timing,
-response/body timing, and browser media readiness separately. Do not require a new `playing`
-event for a same-source seek or claim to measure physical speaker audibility.
+response/body timing, and browser media readiness separately. Do not require a
+new `playing` event for a same-source seek or claim to measure physical speaker
+audibility.
 
 Use five alternating baseline/candidate pairs per source-switch and same-source
 case at 7,000 Tracks, with warmup separate and every measured sample retained.
-Require at least 50% median paired reduction in request-start delay for both
-cases. Require at least 20% median readiness reduction for same-source seeks
-and at least 35 ms for source switches, with every readiness pair improving.
+Require at least 50% median paired reduction in both lookup-call and native
+request-start delay for both cases. Request instrumentation must not delay
+network dispatch until rendering finishes. Require at least 20% median readiness
+reduction for same-source seeks and at least 35 ms for source switches, with every
+readiness pair improving.
 The source-switch floor reflects its longer, unavoidable media-loading work.
-Warm Next and
-frame opportunities may not regress by more than 5% or 15 ms, whichever is
-larger. Post-action retained memory may grow by at most 5% of the positive
+Warm Next and frame opportunities may not regress by more than 5% or 15 ms,
+whichever is larger. Post-action retained memory may grow by at most 5% of the positive
 baseline footprint or 2 MiB, whichever is larger. Use the existing quiet
 four-CPU runner protocol and keep profiles separate from timing samples.
 

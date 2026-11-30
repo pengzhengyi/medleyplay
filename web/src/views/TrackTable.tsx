@@ -428,6 +428,18 @@ export function TrackTable({
     [tracks, songsIn, nested],
   );
 
+  // A Playlist may hold a Track twice, so a row is a Track and how often it came before.
+  // Unlike its place, that stays when a song is added or removed elsewhere, so the other
+  // rows, and any menu open in them, stay.
+  const repeats = useMemo(() => {
+    const seen = new Map<number, number>();
+    return data.map((track) => {
+      const before = seen.get(track.id) ?? 0;
+      seen.set(track.id, before + 1);
+      return before;
+    });
+  }, [data]);
+
   const table = useTable({
     features,
     columns: COLUMNS,
@@ -439,8 +451,9 @@ export function TrackTable({
     getSubRows: (track) => (track.split ? songsIn?.get(track.id) : undefined),
     // A split file stays while a filter keeps any of its songs, showing only those.
     filterFromLeafRows: nested,
-    // A Playlist may hold a Track twice, so a row is a Track at its place.
-    getRowId: (track, index) => `${String(track.id)}:${String(index)}`,
+    // A song under a split file keeps its place in the file.
+    getRowId: (track, index, parent) =>
+      `${String(track.id)}:${String(parent === undefined ? (repeats[index] ?? index) : index)}`,
     enableMultiSort: false,
     columnResizeMode: "onChange",
     // A grouped column stays where it is, rather than moving first.

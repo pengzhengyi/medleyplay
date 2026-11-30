@@ -107,7 +107,7 @@ export class Supervisor {
     this.set({ kind: "stopped" });
   }
 
-  /** Run `work` unawaited; a start that throws rather than refusing leaves the server failed. */
+  /** Run `work` without waiting; a start that throws rather than refusing leaves the server failed. */
   private inBackground(work: Promise<void>): void {
     work.catch(() => {
       this.set({ kind: "failed", reason: "spawn-failed" });

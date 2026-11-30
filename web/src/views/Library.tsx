@@ -9,7 +9,7 @@ import {
   KeyboardIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AI_ENRICHER,
@@ -89,7 +89,7 @@ import { type ShortcutHandlers, Shortcuts } from "./Shortcuts";
 import { REPEATS, shuffleSaid } from "./playModes";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { WaitingDevices } from "./WaitingDevices";
-import type { TrackActions } from "./TrackTable";
+import { type LibraryTrackActions, useLibraryTrackActions } from "./useLibraryTrackActions";
 import { CurrentView } from "./Views";
 import { AiSetUpContext } from "./aiSetUp";
 import { DeviceManagement, useDeviceManagement } from "./deviceManagement";
@@ -599,7 +599,22 @@ export function Library({
     () => new Map(library.downloading.map((download) => [download.track_id, download])),
     [library.downloading],
   );
-  const actions: TrackActions = {
+  const canFind = useCallback(
+    (lookup: Lookup, track: Track) =>
+      (library.findable.get(lookup.enricher)?.has(track.id) ?? false) ||
+      (library.askedRecently.get(lookup.enricher)?.has(track.id) ?? false),
+    [library.findable, library.askedRecently],
+  );
+  const online = library.mode?.online !== false;
+  const statusOf = useCallback(
+    (track: Track) => coverStatusOf(library.lookups.get(track.id), online, t),
+    [library.lookups, online, t],
+  );
+  const downloadOf = useCallback(
+    (track: Track) => downloadsByTrack.get(track.id),
+    [downloadsByTrack],
+  );
+  const currentActions = {
     onPlay: player.playList,
     onPlayAll: player.playAll,
     onPlayNext: player.playNext,
@@ -622,13 +637,10 @@ export function Library({
     onUploadAlbumCover: uploadAlbumCover,
     onKeepDownloaded: library.keepDownloaded,
     // The AI asked about a Track lately is offered too, asked again once someone agrees.
-    canFind: (lookup: Lookup, track: Track) =>
-      (library.findable.get(lookup.enricher)?.has(track.id) ?? false) ||
-      (library.askedRecently.get(lookup.enricher)?.has(track.id) ?? false),
+    canFind,
     // The song's cover shows the lookup as it goes; screen readers hear it asked.
-    statusOf: (track: Track) =>
-      coverStatusOf(library.lookups.get(track.id), library.mode?.online !== false, t),
-    downloadOf: (track: Track) => downloadsByTrack.get(track.id),
+    statusOf,
+    downloadOf,
     onFind: (lookup: Lookup, track: Track) => {
       if (library.askedRecently.get(lookup.enricher)?.has(track.id) ?? false) {
         setAskingAgain({ lookup, track });
@@ -659,7 +671,8 @@ export function Library({
         setEditing({ track, panel: "songs" });
       }
     },
-  };
+  } satisfies LibraryTrackActions;
+  const actions = useLibraryTrackActions(currentActions);
   /** The way to the songs of `track`'s file from its details, and the editor to show. */
   const songsOf = (track: Track) => {
     // Read from the Library, so a file split while its details are open says so.

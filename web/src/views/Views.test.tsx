@@ -95,6 +95,43 @@ function open(
   return served;
 }
 
+describe("Library catalog-derived content", () => {
+  it("refreshes header totals when the catalog or language changes", async () => {
+    const first = trackOf(1, "First", { duration_ms: 60_000 });
+    const second = trackOf(2, "Second", { duration_ms: 120_000 });
+    const props = viewPropsOf({ tracks: [first] });
+    const view = render(<CurrentView {...props} />);
+    render(<LanguageSelect />);
+    const language = screen.getByRole("combobox", { name: "Language" });
+    const header = screen.getByRole("heading", { name: "Library", level: 2 }).closest("header");
+    expect(header).toHaveTextContent("1 song, 1 min");
+
+    view.rerender(<CurrentView {...props} tracks={[first, second]} />);
+
+    expect(header).toHaveTextContent("2 songs, 3 min");
+    try {
+      await userEvent.selectOptions(language, "zh-Hans");
+      expect(header).toHaveTextContent("2 首歌曲，3 分钟");
+    } finally {
+      await userEvent.selectOptions(language, "auto");
+    }
+  });
+
+  it("updates a split file's album link when the album gains or loses songs", () => {
+    const file = trackOf(1, "File", { split: true, kind: "album" });
+    const child = trackOf(2, "Song", { segment_of: 1 });
+    const props = viewPropsOf({ tracks: [file] });
+    const view = render(<CurrentView {...props} />);
+    expect(screen.queryByRole("link", { name: "Blue" })).toBeNull();
+
+    view.rerender(<CurrentView {...props} tracks={[file, child]} />);
+
+    expect(screen.getByRole("link", { name: "Blue" })).toBeVisible();
+    view.rerender(<CurrentView {...props} tracks={[file]} />);
+    expect(screen.queryByRole("link", { name: "Blue" })).toBeNull();
+  });
+});
+
 describe("matching lyrics from a song menu", () => {
   it("searches and shows a permitted AI pick from an album row without saving automatically", async () => {
     const option = lyricsOptionOf({ title: "Melt", text: "Here comes the morning" });

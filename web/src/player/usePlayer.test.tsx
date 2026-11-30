@@ -1,7 +1,7 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Track } from "../api";
+import { api, type Track } from "../api";
 import { fileUnit } from "../library/playOrder";
 import { fakeMedia, fakeSystemMedia } from "../testing/media";
 import { serve, trackOf } from "../testing/server";
@@ -41,7 +41,13 @@ function ready(source: number, start: number | null, end: number | null) {
   };
 }
 
-function renderPlayer(tracks: readonly Track[], loaded = true) {
+function renderPlayer(
+  tracks: readonly Track[],
+  loaded = true,
+  onSignedOut: () => void = () => {
+    throw new Error("Signed out.");
+  },
+) {
   const shown: { player?: Player; enableAudio?: (enabled: boolean) => void } = {};
   function Page({
     catalog,
@@ -50,13 +56,7 @@ function renderPlayer(tracks: readonly Track[], loaded = true) {
     readonly catalog: ReadonlyMap<number, Track>;
     readonly loaded: boolean;
   }) {
-    const [player, audio, enableAudio] = usePlayer(
-      catalog,
-      () => {
-        throw new Error("Signed out.");
-      },
-      loaded,
-    );
+    const [player, audio, enableAudio] = usePlayer(catalog, onSignedOut, loaded);
     shown.player = player;
     shown.enableAudio = enableAudio;
     return <audio ref={audio} />;
@@ -95,6 +95,349 @@ const playing = (player: () => Player, track: Track) =>
     expect(now.queue.entries[now.queue.position]?.trackId).toBe(track.id);
     expect(now.status.kind).toBe("playing");
   });
+
+function heldResponse() {
+  let release: () => void = () => undefined;
+  const after = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { after, release };
+}
+
+describe("explicit selection lookups", () => {
+  for (const command of ["playNow", "playList"] as const) {
+    it(`${command} starts its lookup before the queue render commits`, async () => {
+      const held = heldResponse();
+      const { calls } = serve({
+        "POST /api/tracks/7/playback": { body: ready(7, null, null), after: held.after },
+      });
+      const { player } = renderPlayer([OTHER]);
+
+      act(() => {
+        if (command === "playNow") player().playNow(OTHER);
+        else player().playList([OTHER], 0);
+        expect(calls.filter((call) => call === "POST /api/tracks/7/playback")).toHaveLength(1);
+      });
+      held.release();
+
+      await playing(player, OTHER);
+      expect(calls.filter((call) => call === "POST /api/tracks/7/playback")).toHaveLength(1);
+    });
+  }
+
+  it("starts an arbitrary queue lookup once for repeated selection before commit", async () => {
+    const { calls } = serve(ANSWERS);
+    const { element, player } = renderPlayer([FIRST, SECOND, OTHER]);
+    act(() => {
+      player().playList([FIRST, SECOND, OTHER], 0);
+    });
+    await playing(player, FIRST);
+    const target = player().queue.entries[2]?.key ?? "";
+
+    act(() => {
+      player().playAt(target, 5);
+      player().playAt(target, 8);
+      expect(calls.filter((call) => call === "POST /api/tracks/7/playback")).toHaveLength(1);
+    });
+
+    await playing(player, OTHER);
+    expect(element.currentTime).toBe(8);
+    expect(calls.filter((call) => call === "POST /api/tracks/7/playback")).toHaveLength(1);
+  });
+
+  it("uses the committed Track snapshot rather than the selection argument", async () => {
+    const { calls } = serve(ANSWERS);
+    const { element, player } = renderPlayer([SECOND]);
+
+    act(() => {
+      player().playNow({ ...SECOND, segment_start_ms: 90_000 });
+    });
+
+    await playing(player, SECOND);
+    expect(element.currentTime).toBe(30);
+    expect(calls.filter((call) => call === "POST /api/tracks/155/playback")).toHaveLength(1);
+  });
+
+  it("ignores a superseded early lookup rejection without signing out the active selection", async () => {
+    const held = heldResponse();
+    const signOut = vi.fn();
+    const { calls } = serve({
+      ...ANSWERS,
+      "POST /api/tracks/7/playback": {
+        status: 401,
+        body: { detail: "Discarded lookup failed." },
+        after: held.after,
+      },
+    });
+    const { element, player } = renderPlayer([OTHER, FIRST], true, signOut);
+
+    act(() => {
+      player().playNow(OTHER);
+      player().playNow(FIRST);
+    });
+    await playing(player, FIRST);
+    await act(async () => {
+      held.release();
+      await held.after;
+    });
+
+    expect(calls).toContain("POST /api/tracks/7/playback");
+    expect(signOut).not.toHaveBeenCalled();
+    expect(player().status.kind).toBe("playing");
+    expect(element.src).toContain("/api/sources/104/audio");
+  });
+
+  it("ignores an early answer when the selected song boundaries change before commit", async () => {
+    const third = trackOf(156, "Third song", {
+      segment_of: 104,
+      segment_start_ms: 60_000,
+      duration_ms: 30_000,
+    });
+    const held = heldResponse();
+    let start = 60_000;
+    const { calls } = serve({
+      ...ANSWERS,
+      "POST /api/tracks/156/playback": () => ({
+        body: ready(104, start, start + 30_000),
+        ...(start === 60_000 ? { after: held.after } : {}),
+      }),
+    });
+    const { element, player, replaceCatalog } = renderPlayer([FIRST, SECOND, third]);
+    act(() => {
+      player().playList([FIRST, SECOND, third], 0);
+    });
+    await playing(player, FIRST);
+    const target = player().queue.entries[2]?.key ?? "";
+
+    act(() => {
+      player().playAt(target, 2);
+      start = 90_000;
+      replaceCatalog([FIRST, SECOND, { ...third, segment_start_ms: start }]);
+    });
+    await playing(player, third);
+    await act(async () => {
+      held.release();
+      await held.after;
+    });
+
+    expect(element.currentTime).toBe(92);
+    expect(calls.filter((call) => call === "POST /api/tracks/156/playback")).toHaveLength(2);
+  });
+
+  it("reports a synchronous lookup failure without throwing from the selection command", async () => {
+    const request = vi.spyOn(api, "playback").mockImplementation(() => {
+      throw new Error("Lookup could not start.");
+    });
+    try {
+      const { player } = renderPlayer([OTHER]);
+
+      act(() => {
+        expect(() => {
+          player().playNow(OTHER);
+        }).not.toThrow();
+      });
+
+      await waitFor(() => {
+        expect(player().status).toEqual({ kind: "failed", message: "Lookup could not start." });
+      });
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("keeps a completed next-song answer and current-entry seeks free of new lookups", async () => {
+    const { calls } = serve(ANSWERS);
+    const { element, player } = renderPlayer([FIRST, SECOND]);
+    act(() => {
+      player().playList([FIRST, SECOND], 0);
+    });
+    await playing(player, FIRST);
+    await act(() => Promise.resolve());
+    const target = player().queue.entries[1]?.key ?? "";
+
+    act(() => {
+      player().playAt(target, 4);
+    });
+    await playing(player, SECOND);
+    act(() => {
+      player().playAt(target, 7);
+    });
+
+    expect(element.currentTime).toBe(37);
+    expect(calls.filter((call) => call === "POST /api/tracks/155/playback")).toHaveLength(1);
+  });
+
+  it("leaves a pending next-song lookup to the existing post-commit path", async () => {
+    const held = heldResponse();
+    const { calls } = serve({
+      ...ANSWERS,
+      "POST /api/tracks/155/playback": { body: ready(104, 30_000, 60_000), after: held.after },
+    });
+    const { player } = renderPlayer([FIRST, SECOND]);
+    act(() => {
+      player().playList([FIRST, SECOND], 0);
+    });
+    await playing(player, FIRST);
+    await waitFor(() => {
+      expect(calls.filter((call) => call === "POST /api/tracks/155/playback")).toHaveLength(1);
+    });
+    const target = player().queue.entries[1]?.key ?? "";
+
+    act(() => {
+      player().playAt(target, 0);
+      expect(calls.filter((call) => call === "POST /api/tracks/155/playback")).toHaveLength(1);
+    });
+    expect(calls.filter((call) => call === "POST /api/tracks/155/playback")).toHaveLength(2);
+    held.release();
+
+    await playing(player, SECOND);
+  });
+
+  it.each([401, 500])(
+    "reports a current lookup error %s after a Remote-to-Client round trip",
+    async (status) => {
+      const held = heldResponse();
+      const signOut = vi.fn();
+      serve({
+        "POST /api/tracks/7/playback": {
+          status,
+          body: { detail: "Lookup failed." },
+          after: held.after,
+        },
+      });
+      const { player, setAudioEnabled } = renderPlayer([OTHER], true, signOut);
+
+      act(() => {
+        player().playNow(OTHER);
+        setAudioEnabled(false);
+        setAudioEnabled(true);
+      });
+      held.release();
+
+      if (status === 401)
+        await waitFor(() => {
+          expect(signOut).toHaveBeenCalledOnce();
+        });
+      else
+        await waitFor(() => {
+          expect(player().status).toEqual({ kind: "failed", message: "Lookup failed." });
+        });
+    },
+  );
+
+  it("does not autoplay a selection made while local audio is disabled", async () => {
+    const { calls } = serve(ANSWERS);
+    const { element, player, setAudioEnabled } = renderPlayer([OTHER]);
+
+    act(() => {
+      setAudioEnabled(false);
+      player().playNow(OTHER);
+      expect(calls).not.toContain("POST /api/tracks/7/playback");
+      setAudioEnabled(true);
+    });
+
+    await waitFor(() => {
+      expect(player().status.kind).toBe("paused");
+    });
+    expect(element.paused).toBe(true);
+    act(() => {
+      player().toggle();
+    });
+    await playing(player, OTHER);
+  });
+
+  it.each([200, 401])("ignores an early lookup result %s after unmount", async (status) => {
+    const held = heldResponse();
+    const signOut = vi.fn();
+    serve({
+      "POST /api/tracks/7/playback": {
+        status,
+        body: status === 200 ? ready(7, null, null) : { detail: "Expired." },
+        after: held.after,
+      },
+    });
+    const { element, media, player, unmount } = renderPlayer([OTHER], true, signOut);
+    act(() => {
+      player().playNow(OTHER);
+    });
+
+    unmount();
+    await act(async () => {
+      held.release();
+      await held.after;
+    });
+
+    expect(media.loads).toBe(0);
+    expect(element.paused).toBe(true);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("discards a canceled selection when the committed current entry stays the same", async () => {
+    const first = heldResponse();
+    let reads = 0;
+    const { calls } = serve({
+      ...ANSWERS,
+      "POST /api/tracks/154/playback": { body: ready(104, 0, 30_000), after: first.after },
+      "POST /api/tracks/155/playback": () => ({
+        body: ready(++reads === 1 ? 104 : 204, 30_000, 60_000),
+      }),
+    });
+    const { element, player } = renderPlayer([OTHER, FIRST, SECOND]);
+    act(() => {
+      player().playList([OTHER, FIRST, SECOND], 1);
+    });
+    const original = player().queue.entries[1]?.key;
+    const target = player().queue.entries[2]?.key ?? "";
+
+    act(() => {
+      player().playAt(target, 0);
+      expect(calls).toContain("POST /api/tracks/155/playback");
+      player().previous();
+    });
+    expect(player().queue.entries[player().queue.position]?.key).toBe(original);
+    first.release();
+    await playing(player, FIRST);
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    act(() => {
+      player().next();
+    });
+
+    await playing(player, SECOND);
+    expect(element.src).toContain("/api/sources/204/audio");
+  });
+
+  it("discards a selection replaced by the same handoff queue before commit", async () => {
+    let reads = 0;
+    serve({
+      ...ANSWERS,
+      "POST /api/tracks/7/playback": () => ({ body: ready(++reads === 1 ? 7 : 77, null, null) }),
+    });
+    const { element, player } = renderPlayer([FIRST, SECOND, OTHER]);
+    act(() => {
+      player().playList([FIRST, SECOND, OTHER], 0);
+    });
+    await playing(player, FIRST);
+    const original = player().handoff();
+    if (!original) throw new Error("Missing playing handoff.");
+    const target = player().queue.entries[2]?.key ?? "";
+
+    act(() => {
+      player().playAt(target, 0);
+      expect(reads).toBe(1);
+      player().take(original, true);
+    });
+    await act(() => Promise.resolve());
+    act(() => {
+      player().playAt(target, 0);
+    });
+
+    await playing(player, OTHER);
+    expect(reads).toBe(2);
+    expect(element.src).toContain("/api/sources/77/audio");
+  });
+});
 
 describe("suspending local audio in Remote mode", () => {
   it("keeps a pending song paused even when Client is selected again before it loads", async () => {

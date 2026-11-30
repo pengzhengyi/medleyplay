@@ -1,10 +1,10 @@
 // cspell:ignore supercell
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LYRICS_ENRICHER } from "../api";
-import { artistIdOf, trackOf } from "../testing/server";
+import { artistIdOf, serve, trackOf } from "../testing/server";
 import { TrackMenu, type TrackMenuActions } from "./TrackMenu";
 
 /** Melt by ryo, on the album Supercell, which is listed under its album artist, supercell. */
@@ -18,15 +18,15 @@ function renderMenu(queueing = true, track = MELT, findable: readonly string[] =
     onAddToPlaylist: vi.fn(),
     onEditDetails: vi.fn(),
     onMatchLyrics: vi.fn(),
-    canFind: (lookup) => findable.includes(lookup.enricher),
+    canFind: vi.fn<TrackMenuActions["canFind"]>((lookup) => findable.includes(lookup.enricher)),
     onFind: vi.fn(),
     onEditSongs: vi.fn(),
     onAddFile: vi.fn(),
     onSetKind: vi.fn(),
     onRate: vi.fn(),
   };
-  render(<TrackMenu track={track} actions={actions} queueing={queueing} />);
-  return actions;
+  const { rerender } = render(<TrackMenu track={track} actions={actions} queueing={queueing} />);
+  return { ...actions, rerender };
 }
 
 const open = async () => {
@@ -39,6 +39,51 @@ afterEach(() => {
 });
 
 describe("a song's menu", () => {
+  it("checks lookup eligibility only when opened, using the latest song and actions", async () => {
+    const original = renderMenu();
+    expect(original.canFind).not.toHaveBeenCalled();
+    await open();
+    expect(original.canFind).toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    const updated = { ...MELT, title: "Updated title" };
+    const latest: TrackMenuActions = {
+      ...original,
+      canFind: vi.fn<TrackMenuActions["canFind"]>(
+        (lookup) => lookup.enricher === "bilibili-details",
+      ),
+      onFind: vi.fn(),
+    };
+
+    original.rerender(<TrackMenu track={updated} actions={latest} queueing />);
+
+    expect(latest.canFind).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Updated title" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Find details online" }));
+    expect(latest.onFind).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ enricher: "bilibili-details" }),
+      updated,
+    );
+    expect(original.onFind).not.toHaveBeenCalled();
+  });
+
+  it("keeps Download details open after its menu item closes the menu", async () => {
+    serve({ "GET /api/tracks/1/download": { status: 404 } });
+    renderMenu(true, { ...MELT, site: "bilibili" });
+    await open();
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Download details" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Download details" });
+    expect(
+      await within(dialog).findByText("Only the requester or an admin can see this trace."),
+    ).toBeVisible();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(dialog).toBeVisible();
+  });
+
   it("marks a song as an album, for one whose Kind was guessed wrong", async () => {
     const actions = renderMenu();
     await open();

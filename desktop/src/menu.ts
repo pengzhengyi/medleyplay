@@ -70,6 +70,11 @@ export function menuItems(view: MenuView): Item[] {
   const ours = state.kind !== "attached";
   const items: Item[] = [
     { label: status(state, ready?.port), enabled: false },
+  ];
+  if (state.kind === "attached" && state.ready.version !== view.appVersion) {
+    items.push({ label: `This app is medleyplay ${view.appVersion}`, enabled: false });
+  }
+  items.push(
     SEPARATOR,
     { label: "Open Player", action: "open-player", enabled: ready !== undefined },
     { label: "Open in Browser", action: "open-browser", enabled: ready !== undefined },
@@ -81,7 +86,7 @@ export function menuItems(view: MenuView): Item[] {
       action: "toggle-share",
       enabled: ours && state.kind !== "starting",
     },
-  ];
+  );
   if (view.shared && view.address !== undefined && state.kind === "running") {
     items.push({ label: `Copy ${view.address}`, action: "copy-address", enabled: true });
   }

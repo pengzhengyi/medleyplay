@@ -65,6 +65,20 @@ describe("the menu-bar menu", () => {
     expect(item(items, "Open Player").enabled).toBe(true);
   });
 
+  it("warns when the server started elsewhere is another version than the app", () => {
+    const items = menuItems(
+      view({ state: { kind: "attached", ready: { ...READY, version: "0.9.0" } }, appVersion: "1.0.0" }),
+    );
+
+    expect(item(items, "This app is medleyplay 1.0.0").enabled).toBe(false);
+  });
+
+  it("gives no warning when the server started elsewhere is the app's version", () => {
+    const items = menuItems(view({ state: { kind: "attached", ready: READY }, appVersion: "1.0.0" }));
+
+    expect(labels(items).some((label) => label.startsWith("This app is"))).toBe(false);
+  });
+
   it("shows the address other devices use while sharing on the network", () => {
     const items = menuItems(view({ shared: true }));
 

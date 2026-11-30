@@ -3,7 +3,14 @@ import { PassThrough } from "node:stream";
 
 import { describe, expect, it } from "vitest";
 
-import { type Child, FOLDER_IN_USE, PORT_BUSY, readyLine, ServerProcess } from "./server.js";
+import {
+  type Child,
+  FOLDER_IN_USE,
+  PORT_BUSY,
+  readyLine,
+  runningServer,
+  ServerProcess,
+} from "./server.js";
 
 /** A child process the test controls: what it prints, and when and how it exits. */
 class FakeChild extends EventEmitter implements Child {
@@ -161,5 +168,29 @@ describe("a server the app starts", () => {
 
     expect(child.killed).toBe(true);
     expect(stopped).toBe(137);
+  });
+});
+
+/** What `server info --json` prints for a server started from a terminal. */
+const INFO = `{"schema": 1, "data_dir": "/Users/a/Music/medleyplay", "name": "official", "id": 50,
+  "pid": 43181, "version": "0.9.0", "host": "127.0.0.1", "port": 8000, "background": true,
+  "account_api": true, "captured": true, "state": "ready", "launch": "detached"}`;
+
+describe("the server already running on the data folder", () => {
+  it("is read from what server info prints", () => {
+    expect(runningServer(INFO)).toEqual({
+      port: 8000,
+      pid: 43181,
+      dataDir: "/Users/a/Music/medleyplay",
+      version: "0.9.0",
+    });
+  });
+
+  it.each([
+    ["a server that is stopping", INFO.replace('"ready"', '"stopping"')],
+    ["a server with no port", INFO.replace('"port": 8000', '"port": null')],
+    ["a message rather than JSON", "No verifiable server answered for this folder."],
+  ])("is unknown for %s", (_, text) => {
+    expect(runningServer(text)).toBeUndefined();
   });
 });

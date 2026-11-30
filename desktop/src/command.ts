@@ -7,14 +7,17 @@ import { delimiter, join } from "node:path";
 /** Where the server comes from: the app's own resources, or a checkout run through uv. */
 export type Runtime = { packaged: string } | { development: string; scratch: string };
 
-export interface CommandOptions {
+interface PythonOptions {
   runtime: Runtime;
-  port: number;
-  /** Whether the server listens on the network, not only on this computer. */
-  shared: boolean;
   /** A data folder the person chose; otherwise the server's own default. */
   dataDir?: string;
   environment: Record<string, string | undefined>;
+}
+
+export interface CommandOptions extends PythonOptions {
+  port: number;
+  /** Whether the server listens on the network, not only on this computer. */
+  shared: boolean;
 }
 
 export interface Command {
@@ -32,11 +35,17 @@ const RUN = [
   "--announce-ready",
   "--capture-log",
 ];
+const INFO = ["-m", "medleyplay", "server", "info", "--json"];
 
-/** Return how to start the server. */
-export function serverCommand(options: CommandOptions): Command {
-  const { runtime, port, shared, environment } = options;
-  const listen = ["--host", shared ? "0.0.0.0" : "127.0.0.1", "--port", String(port)];
+/**
+ * Return how to run the app's Python with `args`, then the data folder.
+ *
+ * Packaged, it is the app's own Python with the app's FFmpeg first on the path.
+ * During development it is the checkout's, through uv, on a scratch data folder, so
+ * a developer's run never touches real data.
+ */
+export function pythonCommand(options: PythonOptions, args: readonly string[]): Command {
+  const { runtime, environment } = options;
   // Bytecode is compiled into the app when it is built; nothing writes into the app later.
   const quiet = { PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1" };
   if ("packaged" in runtime) {
@@ -46,11 +55,10 @@ export function serverCommand(options: CommandOptions): Command {
       .join(delimiter);
     return {
       file: join(runtime.packaged, "python", "bin", "python3"),
-      args: [...RUN, ...listen, ...folder],
+      args: [...args, ...folder],
       env: { ...environment, PATH: path, ...quiet },
     };
   }
-  // During development the server never touches real data.
   return {
     file: "uv",
     args: [
@@ -58,11 +66,21 @@ export function serverCommand(options: CommandOptions): Command {
       "--project",
       runtime.development,
       "python",
-      ...RUN,
-      ...listen,
+      ...args,
       "--data-dir",
       options.dataDir ?? runtime.scratch,
     ],
     env: { ...environment, ...quiet },
   };
+}
+
+/** Return how to start the server. */
+export function serverCommand(options: CommandOptions): Command {
+  const listen = ["--host", options.shared ? "0.0.0.0" : "127.0.0.1", "--port", String(options.port)];
+  return pythonCommand(options, [...RUN, ...listen]);
+}
+
+/** Return how to ask about the server already running on the data folder. */
+export function infoCommand(options: PythonOptions): Command {
+  return pythonCommand(options, INFO);
 }

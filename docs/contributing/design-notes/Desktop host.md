@@ -61,7 +61,7 @@ flowchart LR
 
 | Part | Responsibility |
 | --- | --- |
-| `Supervisor` | Starts the server as a child, knows its state (*starting*, *running*, *attached*, *stopped*, *failed*), restarts it after a crash, stops it on quit |
+| `Supervisor` | Starts the server as a child, knows its state (*starting*, *running*, *attached*, *stopping*, *stopped*, *failed*), restarts it after a crash, stops it on quit |
 | `Tray` | The menu-bar icon and menu |
 | `PlayerWindow` | One window showing the server's page, or the offline page while the server is down |
 | `UpdateCheck` | Finds a newer release and offers it |
@@ -85,20 +85,29 @@ again brings the player window forward.
 - **The lock decides, not a check first.** The app always spawns; the data
   folder's instance lock refuses a second server, which then exits with its own
   code, *folder in use* (10). The app then finds that server with
-  `server list --json` and *attaches*: it shows and opens that server, says
+  `server info --json` and *attaches*: it shows and opens that server, says
   which version it is and warns when it differs from the app's, and never stops
-  it.
+  it. Every 30 seconds it checks that server still runs, follows it if it has
+  started again on another port or version, and starts its own once it has gone.
+  A folder in use with no server to attach to, as when a command holds it for a
+  moment, counts as a crash and is tried again.
 - **The port is fixed,** 8000 unless chosen in the menu. A port taken by another
   program makes the server exit with its own code, *port busy* (11), and the menu
-  says so and offers *Choose another port*. The app never moves to another port
+  and the offline page say so; the port is kept in the app's `settings.json`, and
+  a menu item to choose it comes later. The app never moves to another port
   by itself: the port is part of the address other devices and installed
   players keep.
-- **A crash restarts the server** after 2, 5, then 30 seconds; a fourth crash
+- **A crash restarts the server** after 2, 5, then 30 seconds, showing
+  *starting* through the wait; a fourth crash
   within ten minutes leaves it *failed* until *Restart*. Only an unexpected exit
   is a crash: *folder in use*, *port busy*, and a refused configuration are
   told, not retried.
 - **Quitting waits.** *Quit* and a restart close the server's input and wait up
-  to 15 seconds for it to exit, so its Jobs end cleanly and its lock is free.
+  to 15 seconds for it to exit, so its Jobs end cleanly and its lock is free;
+  the menu says *stopping* meanwhile. Stops and starts run one at a time, so two
+  restarts never leave a server running unseen. A logout or shutdown isn't held
+  up: the app quits at once, and the server, its input closed, stops cleanly on
+  its own.
 - **After sleep** (`powerMonitor`'s `resume`), the app reads the server's
   addresses again; timers use a monotonic clock.
 - **The data folder** is the server's own default unless chosen, and the
@@ -113,12 +122,12 @@ The app's server listens on this computer only (`--host 127.0.0.1`) until
 **Share on network** is switched on in the menu. Switching it on restarts the
 server listening on every interface, and macOS then asks whether to let the
 app's Python accept connections. The menu shows the address other devices use,
-with *Copy*. Switching it off restarts the server on loopback.
+with *Copy*. Switching it off restarts the server on loopback. The choice is
+kept in the app's `settings.json`, in its user-data folder.
 
 An unsigned app's signature changes with each update, so macOS asks again after
-an update. When devices can't connect while sharing is on, the menu's
-*Can't connect?* opens a page of the project's help that explains the firewall
-setting.
+an update. A *Can't connect?* item that opens the project's help on the
+firewall setting comes later.
 
 ## The tray menu and the player window
 
@@ -131,7 +140,7 @@ client.
 | *Open player* | Opens or brings forward the player window |
 | *Open in browser* | Opens `http://127.0.0.1:<port>/` in the default browser |
 | *Share on network* (switch) and the address with *Copy* | See [Sharing on the network](#sharing-on-the-network) |
-| *Show data folder*, *Open log* | Finder and Console |
+| *Show data folder* | Opens it in Finder; *Open log* comes later |
 | *Restart server* | Restarts a server the app started |
 | *Start at login* (switch) | Electron's login item; shows when macOS needs approval |
 | *Check for updates* | See [Updates and releases](#updates-and-releases) |
@@ -214,9 +223,12 @@ electron-builder's `extraResources`:
     need.
 - **Electron's fuses** turn off `RunAsNode`, `NODE_OPTIONS`, and the inspect
   arguments.
-- **The offline page** is a local file with a strict Content Security Policy;
-  its one button reaches the main process through a navigation the main process
-  intercepts, so it needs no preload.
+- **The offline page** is served by the main process on the app's own scheme,
+  `medleyplay-app://pages/offline.html`, because a `file:` page can't read the
+  app's ASAR archive once `grantFileProtocolExtraPrivileges` is off. Its Content
+  Security Policy allows nothing but its own inline script and style, pinned by
+  hash. Its one button is a `medleyplay:restart` link whose navigation the main
+  process intercepts, so it needs no preload.
 - **No secret reaches the app.** It holds no account or key.
 
 ## Testing
@@ -228,11 +240,15 @@ electron-builder's `extraResources`:
 - **A smoke test in CI** on the packed app: `--smoke` runs the bundled server
   on a scratch data folder and a free port, waits for its ready line, checks
   that the page answers and that the bundled `ffmpeg` and `ffprobe` run, and
-  quits; CI then checks that the app's signature still holds. Step 2 adds a
-  fixture the server probes and draws a thumbnail from, and a run that kills the
-  app outright and checks that the server stops too.
+  quits; CI then checks that the app's signature still holds. It also makes a
+  cover and a song with the bundled FFmpeg, thumbnails the cover through the
+  server's own thumbnailer, probes the song, and loads the offline page in a
+  hidden window. `--smoke-hold` then runs the server and waits, so CI can kill the
+  app outright and check that the server stops too.
 - **By hand before each release:** a first launch from a quarantined DMG, start
-  at login, *Share on network* with a phone, and the player window's media keys.
+  at login, *Share on network* with a phone, the player window's media keys, and
+  a logout with the app running, which the app must not interrupt and after
+  which the server must have stopped.
 
 ## Delivery
 

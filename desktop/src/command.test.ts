@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { serverCommand } from "./command.js";
+import { infoCommand, serverCommand } from "./command.js";
 
 const RUN = [
   "-m",
@@ -81,5 +81,49 @@ describe("the command that starts the server", () => {
     });
 
     expect(args.slice(-2)).toEqual(["--data-dir", "/Volumes/Music/medleyplay"]);
+  });
+});
+
+describe("the command that finds the server already on the data folder", () => {
+  it("asks the app's own Python about the server on the server's default folder", () => {
+    const command = infoCommand({
+      runtime: { packaged: "/r" },
+      environment: { PATH: "/usr/bin" },
+    });
+
+    expect(command.file).toBe("/r/python/bin/python3");
+    expect(command.args).toEqual(["-m", "medleyplay", "server", "info", "--json"]);
+  });
+
+  it("asks about the folder the person chose", () => {
+    const { args } = infoCommand({
+      runtime: { packaged: "/r" },
+      dataDir: "/Volumes/Music/medleyplay",
+      environment: {},
+    });
+
+    expect(args.slice(-2)).toEqual(["--data-dir", "/Volumes/Music/medleyplay"]);
+  });
+
+  it("asks about the scratch folder during development", () => {
+    const command = infoCommand({
+      runtime: { development: "/src/medleyplay", scratch: "/tmp/medleyplay-desktop" },
+      environment: {},
+    });
+
+    expect(command.file).toBe("uv");
+    expect(command.args).toEqual([
+      "run",
+      "--project",
+      "/src/medleyplay",
+      "python",
+      "-m",
+      "medleyplay",
+      "server",
+      "info",
+      "--json",
+      "--data-dir",
+      "/tmp/medleyplay-desktop",
+    ]);
   });
 });

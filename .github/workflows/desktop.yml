@@ -92,13 +92,17 @@ jobs:
         working-directory: desktop
         run: codesign --verify --deep --strict --verbose=1 release/mac-arm64/medleyplay.app
 
-      - name: Start the packed app's server once
+      - name: Start the packed app's server, thumbnail a cover, and read a song
         working-directory: desktop
         run: |
           app=release/mac-arm64/medleyplay.app
           "$app/Contents/MacOS/medleyplay" --smoke
           # Nothing the server did may break the app's seal.
           codesign --verify --deep --strict "$app"
+
+      - name: Check the server stops when the app is killed
+        working-directory: desktop
+        run: scripts/kill-check.sh release/mac-arm64/medleyplay.app
 
       - name: Record the app's size
         working-directory: desktop

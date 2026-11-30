@@ -2701,6 +2701,33 @@ button[aria-disabled="true"] {
   margin: 0;
 }
 
+/*
+ * A field for a secret, with an eye inside its end that shows what's typed. The
+ * wrapper keeps the margins Pico gives a labelled field, so the eye centers on the
+ * field itself; forms that set their fields' margins to none do the same here.
+ */
+.secret-input {
+  position: relative;
+  display: block;
+  margin: calc(var(--pico-spacing) * 0.25) 0 var(--pico-spacing);
+}
+
+.secret-input > input {
+  margin: 0;
+  padding-inline-end: 2.75rem;
+}
+
+.secret-input > button.icon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.25rem;
+  margin-block: auto;
+}
+
+:is(.mark-name, .ai-provider-body) .secret-input {
+  margin: 0;
+}
+
 .mark-metered input,
 .proxy-form input {
   margin: 0;

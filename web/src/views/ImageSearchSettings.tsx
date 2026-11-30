@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import { classOf, useNote } from "../useNote";
 import { useWords } from "../locale";
+import { SecretInput } from "./SecretInput";
 
 export function ImageSearchSettings() {
   const t = useWords();
@@ -84,19 +85,17 @@ export function ImageSearchSettings() {
       </p>
       {(configured === false || editing) && (
         <>
-          <label>
-            {t("Tavily API key")}
-            <input
-              ref={keyInput}
-              type="password"
-              autoComplete="off"
-              value={key}
-              disabled={saving !== undefined}
-              onChange={(event) => {
-                setKey(event.currentTarget.value);
-              }}
-            />
-          </label>
+          <SecretInput
+            ref={keyInput}
+            label={t("Tavily API key")}
+            secret={t("key")}
+            autoComplete="off"
+            value={key}
+            disabled={saving !== undefined}
+            onChange={(event) => {
+              setKey(event.currentTarget.value);
+            }}
+          />
           <a href="https://app.tavily.com/" target="_blank" rel="noreferrer">
             {t("Get a Tavily key")}
           </a>

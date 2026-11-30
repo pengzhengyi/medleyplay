@@ -8,6 +8,7 @@ import { type SubmitEvent, useEffect, useId, useState } from "react";
 import { type Account, ApiError, api } from "../api";
 import { type Words, useWords } from "../locale";
 import { LanguageSelect } from "./LanguageSelect";
+import { SecretInput } from "./SecretInput";
 
 const USERNAME_RULE =
   "Use 1 to 32 characters: letters (A–Z), digits, periods, underscores, or hyphens. Start with a letter or digit.";
@@ -165,16 +166,14 @@ export function SignIn({ onSignedIn }: { readonly onSignedIn: (account: Account)
               {t(DISPLAY_NAME_RULE)}
             </small>
           )}
-          <label>
-            {t("Password")}
-            <input
-              name="password"
-              type="password"
-              autoComplete={firstRun ? "new-password" : "current-password"}
-              required
-              aria-describedby={firstRun ? `${help}-password` : undefined}
-            />
-          </label>
+          <SecretInput
+            label={t("Password")}
+            secret={t("password")}
+            name="password"
+            autoComplete={firstRun ? "new-password" : "current-password"}
+            required
+            aria-describedby={firstRun ? `${help}-password` : undefined}
+          />
           {firstRun && (
             <small className="hint" id={`${help}-password`}>
               {t(PASSWORD_RULE)}

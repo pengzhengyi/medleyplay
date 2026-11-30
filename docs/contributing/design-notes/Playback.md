@@ -546,7 +546,7 @@ element stable so it does not defeat shallow memoization.
   audio-mode changes cannot start stale audio or suppress a current lookup error.
 - [x] Closed song menus do not build their items or query lookup eligibility;
   opening them uses current data and preserves navigation, focus, and dialogs.
-- [ ] Playback-only updates reuse the unchanged song table and catalog-derived
+- [x] Playback-only updates reuse the unchanged song table and catalog-derived
   lists; actions stay current and data, filters, segments, and language still
   update the view.
 - [ ] Paired production measurements show a repeatable benefit, without

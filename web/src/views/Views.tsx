@@ -54,6 +54,8 @@ import {
   fold,
   search,
   albumArtistOf,
+  songsOf,
+  tracksOfAlbum,
   tracksOfArtist,
 } from "../library/views";
 import { albumUnit, bySong, everyAlbum, inLibraryOrder, songsByFile } from "../library/playOrder";
@@ -174,13 +176,21 @@ export function CurrentView(given: ViewProps) {
     () => playingPages(tracks, links, playingId, nextId),
     [tracks, links, playingId, nextId],
   );
+  const songs = useMemo(() => songsOf(tracks), [tracks]);
+  const actions = useMemo(
+    () => ({
+      ...given.actions,
+      hasAlbum: (artist: string, name: string) => tracksOfAlbum(songs, artist, name).length > 0,
+    }),
+    [given.actions, songs],
+  );
   return (
     <>
       {[...pages.pictures].map((cover) => (
         <link key={cover} rel="prefetch" as="image" href={coverUrl(cover, "medium")} />
       ))}
       <LocalArtistProfiles value={profiles}>
-        <Fragment key={key}>{viewOf(given, pages, profiles, t)}</Fragment>
+        <Fragment key={key}>{viewOf({ ...given, actions }, pages, profiles, t)}</Fragment>
       </LocalArtistProfiles>
     </>
   );
@@ -208,10 +218,6 @@ function viewOf(
   const props = {
     ...given,
     tracks: pages.songs,
-    actions: {
-      ...given.actions,
-      hasAlbum: (artist: string, name: string) => pages.album(artist, name).songs.length > 0,
-    },
   };
   const { route } = props;
   switch (route.view) {
@@ -562,25 +568,29 @@ function viewOf(
   }
 }
 
+const EMPTY_LIBRARY = <NoMusic />;
+
 /** Every song and album, a split file's songs folded under it. */
 function LibraryItems({ tracks, playingId, actions, route, links }: ViewProps) {
   const t = useWords();
   const items = useMemo(() => tracks.filter((track) => track.segment_of === null), [tracks]);
   const songsIn = useMemo(() => songsByFile(tracks), [tracks]);
-  const played = inLibraryOrder(items, songsIn);
-  const albums = items.filter((track) => track.kind === "album").length;
+  const length = useMemo(() => {
+    const played = inLibraryOrder(items, songsIn);
+    const albums = items.filter((track) => track.kind === "album").length;
+    return formatLibraryLength(albums, bySong(played).length, durationOf(played), t);
+  }, [items, songsIn, t]);
   return (
     <>
       <ViewHeading title={t("Library")} railNamed>
-        {items.length > 0 &&
-          formatLibraryLength(albums, bySong(played).length, durationOf(played), t)}
+        {items.length > 0 && length}
       </ViewHeading>
       <TrackTable
         tracks={items}
         songsIn={songsIn}
         playingId={playingId}
         actions={actions}
-        empty={<NoMusic />}
+        empty={EMPTY_LIBRARY}
         focus={route.view === "library" ? route.focus : undefined}
         onFocused={showFocused}
         asked={

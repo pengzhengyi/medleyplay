@@ -108,6 +108,10 @@ test(
       expect(await playing(phone)).toBe(false);
       expect(await playing(page)).toBe(true);
 
+      await phone.getByRole("button", { name: "Charlie", exact: true }).click();
+      await expect(player(page).getByText("Charlie", { exact: true })).toBeVisible();
+      expect(await playing(phone)).toBe(false);
+
       await player(phone).getByRole("button", { name: "Pause", exact: true }).click();
       await expect.poll(() => playing(page)).toBe(false);
       await player(phone).getByRole("button", { name: "Play", exact: true }).click();

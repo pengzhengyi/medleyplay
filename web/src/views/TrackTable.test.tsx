@@ -57,6 +57,67 @@ beforeEach(() => {
 });
 
 describe("the song table", () => {
+  it("moves the playing marker without scanning folded songs again", async () => {
+    const far = trackOf(2, "Hidden song", { artist: "Other artist" });
+    const tracks = [trackOf(1, "Visible song"), far];
+    const availability = vi.fn(() => "ok");
+    Object.defineProperty(far, "availability", { get: availability });
+    const view = renderTable(tracks);
+    await userEvent.selectOptions(screen.getByLabelText("Group by"), "Artist");
+    await userEvent.click(screen.getByRole("button", { name: /^Other artist · 1 song/u }));
+    expect(screen.queryByRole("button", { name: "Hidden song" })).toBeNull();
+    expect(availability).toHaveBeenCalled();
+    availability.mockClear();
+
+    view.rerender(
+      <TrackTable tracks={tracks} playingId={1} actions={view.actions} empty={<p>No songs.</p>} />,
+    );
+
+    expect(availability).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Visible song" }).closest("tr")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("refreshes Play all when a Track becomes available", async () => {
+    const view = renderTable();
+    const updated = TRACKS.map((track) => ({ ...track, availability: "ok" as const }));
+
+    view.rerender(
+      <TrackTable tracks={updated} playingId={1} actions={view.actions} empty={<p>No songs.</p>} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Play all" }));
+
+    expect(view.actions.onPlayAll).toHaveBeenCalledExactlyOnceWith(updated, false);
+  });
+
+  it("refreshes Play all when the nested song map changes", async () => {
+    const file = trackOf(1, "Album", { split: true, kind: "album" });
+    const first = trackOf(2, "First", { segment_of: 1 });
+    const second = trackOf(3, "Second", { segment_of: 1 });
+    const files = [file];
+    const view = renderTable(files, undefined, new Map(), new Map([[1, [first, second]]]));
+    const songs = new Map([[1, [first, { ...second, availability: "missing" as const }]]]);
+
+    view.rerender(
+      <TrackTable
+        tracks={files}
+        songsIn={songs}
+        playingId={undefined}
+        actions={view.actions}
+        empty={<p>No songs.</p>}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Play all" }));
+
+    expect(view.actions.onPlayAll).toHaveBeenCalledExactlyOnceWith(
+      [first],
+      false,
+      expect.any(Function),
+    );
+  });
+
   it("sets and resets a column width without dragging the heading", async () => {
     const view = renderTable();
     const user = userEvent.setup();

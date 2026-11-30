@@ -61,6 +61,8 @@ const CHECK_EVERY_MS = 6 * 60 * 60_000;
 const CHECK_TIMEOUT_MS = 15_000;
 /** After sleep, a check comes at once if the last one is this old; timers don't run asleep. */
 const CHECK_AFTER_SLEEP_MS = 60 * 60_000;
+const CONNECT_HELP =
+  "https://github.com/pengzhengyi/medleyplay/blob/main/docs/desktop-app.md#when-devices-cant-connect";
 const LOGIN_ITEMS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
 const LOGIN_STATUSES = new Set<string>(["enabled", "requires-approval", "not-registered", "not-found"]);
 
@@ -308,6 +310,12 @@ async function perform(action: Action): Promise<void> {
       refreshMenu();
       return;
     }
+    case "open-log":
+      if (server?.log !== undefined) void shell.openPath(server.log);
+      return;
+    case "connect-help":
+      openOutside(CONNECT_HELP);
+      return;
     case "login-settings":
       void shell.openExternal(LOGIN_ITEMS_PANE);
       return;

@@ -14,6 +14,8 @@ export type Action =
   | "restart"
   | "toggle-login"
   | "login-settings"
+  | "open-log"
+  | "connect-help"
   | "check-updates"
   | "open-update"
   | "quit";
@@ -66,6 +68,8 @@ function status(state: State, port: number | undefined): string {
           return `Port ${String(port ?? 8000)} is used by another program`;
         case "crashed":
           return "medleyplay stopped after crashing";
+        case "folder-held":
+          return "Another program is using the data folder";
         case "spawn-failed":
           return "medleyplay couldn't start";
         case "failed":
@@ -121,9 +125,13 @@ export function menuItems(view: MenuView): Item[] {
   if (view.shared && view.address !== undefined && state.kind === "running") {
     items.push({ label: `Copy ${view.address}`, action: "copy-address", enabled: true });
   }
+  if (view.shared) {
+    items.push({ label: "Can't Connect?", action: "connect-help", enabled: true });
+  }
   items.push(
     SEPARATOR,
     { label: "Show Data Folder", action: "show-data-folder", enabled: ready !== undefined },
+    { label: "Open Log", action: "open-log", enabled: ready?.log !== undefined },
     {
       label: "Restart Server",
       action: "restart",

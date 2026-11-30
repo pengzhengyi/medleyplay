@@ -68,6 +68,16 @@ describe("the ready line", () => {
     });
   });
 
+  it("names the server's log file when it captures one", () => {
+    const line = READY.replace("}", ', "log": "/tmp/medleyplay-501-ab/server.log"}');
+
+    expect(readyLine(line)?.log).toBe("/tmp/medleyplay-501-ab/server.log");
+  });
+
+  it("names no log file for a server that captures none", () => {
+    expect(readyLine(READY.replace("}", ', "log": null}'))).not.toHaveProperty("log");
+  });
+
   it.each([
     ["any other output", "INFO:     Started server process [4242]"],
     ["JSON that isn't the ready line", `{"ready": false}`],

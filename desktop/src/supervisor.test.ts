@@ -229,6 +229,31 @@ describe("the supervisor", () => {
     expect(server.runs[0]?.stopped).toBe(true);
   });
 
+  it("ignores how a start it stopped while starting ends", async () => {
+    let refuse: (refusal: ServerRefused) => void = () => undefined;
+    const first = new FakeRun(
+      new Promise<Ready>((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    const later = starts(READY);
+    let calls = 0;
+    const watched = new Supervisor({
+      start: () => (calls++ === 0 ? first : later.start()),
+      findRunning: () => Promise.resolve(undefined),
+      clock: new FakeClock(),
+      onChange: () => undefined,
+    });
+    const starting = watched.start();
+
+    await watched.restart();
+    refuse(new ServerRefused("port-busy", 11));
+    await starting;
+    await settle();
+
+    expect(watched.state).toEqual({ kind: "running", ready: READY });
+  });
+
   it("starts again from failed when asked to restart", async () => {
     const server = starts(new ServerRefused("port-busy", 11), READY);
     const { supervisor: watched } = supervisor(server);

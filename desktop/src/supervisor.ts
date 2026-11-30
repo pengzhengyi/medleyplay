@@ -100,8 +100,11 @@ export class Supervisor {
   }
 
   private async refused(run: Run, reason: Refusal): Promise<void> {
+    // A start stopped or replaced while starting no longer says what the server does.
+    if (run !== this.run) return;
     if (reason === "folder-in-use") {
       const theirs = await this.deps.findRunning();
+      if (run !== this.run) return;
       if (theirs !== undefined) {
         this.run = undefined;
         this.set({ kind: "attached", ready: theirs });

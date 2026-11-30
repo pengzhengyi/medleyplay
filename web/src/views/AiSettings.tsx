@@ -369,9 +369,8 @@ export function AiSettings({ onChanged }: { readonly onChanged: () => void }) {
               <SecretInput
                 labelClassName="mark-name"
                 label={t(isCopilot(baseUrl) ? "GitHub token" : "Key")}
-                secret={t(isCopilot(baseUrl) ? "token" : "key")}
+                secret={isCopilot(baseUrl) ? "token" : "key"}
                 autoComplete="off"
-                spellCheck={false}
                 value={key}
                 maxLength={512}
                 readOnly={submitting}

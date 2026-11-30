@@ -130,9 +130,8 @@ export function BilibiliSettings() {
             <SecretInput
               labelClassName="mark-name"
               label={t(proxy === null ? "Proxy URL" : "New proxy URL")}
-              secret={t("proxy URL")}
+              secret="proxy URL"
               autoComplete="off"
-              spellCheck={false}
               value={url}
               maxLength={512}
               placeholder="socks5h://user:password@127.0.0.1:7890"

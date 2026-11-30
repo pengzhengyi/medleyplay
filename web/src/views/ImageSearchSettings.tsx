@@ -88,7 +88,7 @@ export function ImageSearchSettings() {
           <SecretInput
             ref={keyInput}
             label={t("Tavily API key")}
-            secret={t("key")}
+            secret="key"
             autoComplete="off"
             value={key}
             disabled={saving !== undefined}

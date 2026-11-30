@@ -2702,10 +2702,19 @@ button[aria-disabled="true"] {
 }
 
 /*
- * A field for a secret, with an eye inside its end that shows what's typed. The
- * wrapper keeps the margins Pico gives a labelled field, so the eye centers on the
- * field itself; forms that set their fields' margins to none do the same here.
+ * A field for a secret: its label, then the field with an eye inside its end that
+ * shows what's typed. The spacing is what Pico gives a label holding its field, so
+ * the eye centers on the field; boxes that set their own spacing (a grid with a gap)
+ * set none here.
  */
+:where(.secret-field) {
+  margin-bottom: calc(var(--pico-spacing) * 0.375);
+}
+
+.secret-field > label {
+  margin: 0;
+}
+
 .secret-input {
   position: relative;
   display: block;
@@ -2714,7 +2723,7 @@ button[aria-disabled="true"] {
 
 .secret-input > input {
   margin: 0;
-  padding-inline-end: 2.75rem;
+  padding-inline-end: 3rem;
 }
 
 .secret-input > button.icon {

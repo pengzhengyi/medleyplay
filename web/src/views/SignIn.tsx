@@ -168,7 +168,7 @@ export function SignIn({ onSignedIn }: { readonly onSignedIn: (account: Account)
           )}
           <SecretInput
             label={t("Password")}
-            secret={t("password")}
+            secret="password"
             name="password"
             autoComplete={firstRun ? "new-password" : "current-password"}
             required

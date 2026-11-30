@@ -346,9 +346,8 @@ export function AiProviderCard({
               <SecretInput
                 labelClassName="mark-name"
                 label={t("New key")}
-                secret={t("key")}
+                secret="key"
                 autoComplete="off"
-                spellCheck={false}
                 maxLength={512}
                 value={key}
                 onChange={(event) => {

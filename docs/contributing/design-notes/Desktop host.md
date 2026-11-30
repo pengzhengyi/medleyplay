@@ -141,7 +141,7 @@ client.
 | *Open player* | Opens or brings forward the player window |
 | *Open in browser* | Opens `http://127.0.0.1:<port>/` in the default browser |
 | *Share on network* (switch) and the address with *Copy* | See [Sharing on the network](#sharing-on-the-network) |
-| *Show data folder*, *Open log* | Finder, and Console with the log file the ready line names |
+| *Show data folder*, *Open log* | Finder, and Console with the log file the ready line names. Opening a file or package launches it, so the app opens only a regular `server.log` and a folder without an extension, and reveals any other data folder in Finder instead |
 | *Restart server* | Restarts a server the app started |
 | *Start at login* (switch) | Electron's login item; shows when macOS needs approval |
 | *Check for Updates…*, or *Update to medleyplay v…* | See [Updates and releases](#updates-and-releases) |

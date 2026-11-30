@@ -44,7 +44,7 @@ Click the waveform in the menu bar.
 | **Share on Network** | Lets other devices on your network play |
 | **Copy** *address* | Copies the address other devices open |
 | **Can't Connect?** | Opens [When devices can't connect](#when-devices-cant-connect) |
-| **Show Data Folder** | Shows your Library's folder in Finder |
+| **Show Data Folder** | Shows medleyplay's data folder in Finder |
 | **Open Log** | Opens the server's log in Console |
 | **Restart Server** | Stops the server, then starts it again |
 | **Start at Login** | Starts medleyplay, in the menu bar, when you log in |
@@ -60,7 +60,7 @@ medleyplay listens only on your Mac until you switch on **Share on Network**.
 Then the menu shows the address other devices open, such as
 `http://192.168.1.20:8000`, with **Copy** beside it.
 
-The first time, macOS asks whether to let *python3* accept incoming network
+The first time, macOS asks whether to let *python3.14* accept incoming network
 connections: that is medleyplay's server. Click **Allow**. macOS asks again
 after each update, because the app isn't signed by Apple yet.
 
@@ -74,14 +74,14 @@ Check these, in order:
 3. **The address is the one the menu shows**, port included. Addresses can
    change after your Mac sleeps or moves to another network.
 4. **The firewall lets the server in.** Open **System Settings › Network ›
-   Firewall › Options**. If *python3* is listed as blocking incoming
+   Firewall › Options**. If *python3.14* is listed as blocking incoming
    connections, set it to allow them. If it isn't listed, switch **Share on
    Network** off and on again, and click **Allow** when macOS asks.
 
 ## Your music and settings
 
-The server keeps your Library in `~/Music/medleyplay`: its database, covers,
-downloads, and its config file. The app uses the same folder as a server you
+The server keeps its data in `~/Music/medleyplay`: its database, covers,
+downloads, and its config file. Your own music stays in the folders you added. The app uses the same folder as a server you
 start yourself, so you can switch between them.
 
 When a medleyplay server is already running on that folder, started from a
@@ -99,16 +99,16 @@ The app's own settings are in
 ```
 
 To use another port, quit medleyplay, change `port`, and open it again. Add
-`"dataDir": "/path/to/folder"` to keep the Library elsewhere.
+`"dataDir": "/path/to/folder"` to keep the data folder elsewhere.
 
 ## Updates
 
 medleyplay checks for a newer release when it starts and every few hours. When
 one is out, the menu shows **Update to medleyplay** *version*, which opens its
 release page. Download its DMG and replace the app in **Applications**; your
-Library and settings stay.
+data and settings stay.
 
-After an update, macOS may ask again to let *python3* accept connections, and
+After an update, macOS may ask again to let *python3.14* accept connections, and
 the Keychain may ask again for the logins the server keeps there.
 
 ## When something goes wrong
@@ -118,9 +118,10 @@ the Keychain may ask again for the logins the server keeps there.
 - *Another program is using the data folder*: a medleyplay command may still be
   running. Wait for it to finish, then choose **Restart Server**.
 - *medleyplay stopped after crashing*: choose **Open Log** to see why, then
-  **Restart Server**.
+  **Restart Server**. The log is cleared when the Mac restarts.
 
 ## Uninstall
 
-Quit medleyplay, then move it from **Applications** to the Trash. Your Library
-in `~/Music/medleyplay` stays; delete it too to remove your music and data.
+Quit medleyplay, then move it from **Applications** to the Trash. Its data folder,
+`~/Music/medleyplay`, stays. Delete it too to remove medleyplay's database,
+covers, downloads, and settings; the music in your own folders stays either way.

@@ -41,6 +41,7 @@ import {
   menuItems,
   type UpdateView,
 } from "./menu.js";
+import { isPlainFolder, isServerLog } from "./opening.js";
 import { APP_SCHEME, appPage, playerPage, RESTART } from "./player.js";
 import { type Child, type Ready, runningServer, ServerProcess } from "./server.js";
 import { lanAddress, loadSettings, saveSettings, type Settings } from "./settings.js";
@@ -299,7 +300,12 @@ async function perform(action: Action): Promise<void> {
       return;
     }
     case "show-data-folder":
-      if (server !== undefined) void shell.openPath(server.dataDir);
+      if (server === undefined) return;
+      if (isPlainFolder(server.dataDir)) {
+        void shell.openPath(server.dataDir);
+      } else {
+        shell.showItemInFolder(server.dataDir);
+      }
       return;
     case "restart":
       await supervisor.restart();
@@ -311,7 +317,7 @@ async function perform(action: Action): Promise<void> {
       return;
     }
     case "open-log":
-      if (server?.log !== undefined) void shell.openPath(server.log);
+      if (server?.log !== undefined && isServerLog(server.log)) void shell.openPath(server.log);
       return;
     case "connect-help":
       openOutside(CONNECT_HELP);

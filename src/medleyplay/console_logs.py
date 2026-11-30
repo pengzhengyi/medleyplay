@@ -43,10 +43,15 @@ class _RotatingLog(RotatingFileHandler):
         return size > 0 and size + len(message) + 1 > self.maxBytes
 
 
+def server_log(folder: Path) -> Path:
+    """Return the file a server on `folder` captures its messages in."""
+    return private_runtime(folder) / "server.log"
+
+
 @contextmanager
 def capture_logs(folder: Path) -> Iterator[None]:
     """Capture application messages for a detached or managed server."""
-    path = private_runtime(folder) / "server.log"
+    path = server_log(folder)
     handler = _RotatingLog(path, maxBytes=_LOG_BYTES, backupCount=_BACKUPS, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     root = logging.getLogger()
@@ -82,7 +87,7 @@ def read_server_log(
         message = "No running server with a verifiable log answered for this folder."
         raise LocalControlError(message)
     try:
-        path = private_runtime(client.data_dir) / "server.log"
+        path = server_log(client.data_dir)
         with ExitStack() as opened:
             log = opened.enter_context(_read(path))
             after = _try_ready(client) if ready is not None else None

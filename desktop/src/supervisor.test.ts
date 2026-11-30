@@ -301,6 +301,17 @@ describe("the supervisor", () => {
     expect(watched.state).toEqual({ kind: "running", ready: READY });
   });
 
+  it("says another program holds the folder once it stays held through the retries", async () => {
+    const held = new ServerRefused("folder-in-use", 10);
+    const server = starts(held, held, held, held);
+    const { supervisor: watched } = supervisor(server);
+
+    await watched.start();
+    await settle();
+
+    expect(watched.state).toEqual({ kind: "failed", reason: "folder-held" });
+  });
+
   it("follows the server attached to when it starts again elsewhere", async () => {
     const theirs: Ready = { ...READY, pid: 7, version: "0.9.0" };
     let running: Ready = theirs;

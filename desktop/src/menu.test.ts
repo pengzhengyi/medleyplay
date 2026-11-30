@@ -108,6 +108,29 @@ describe("the menu-bar menu", () => {
     });
   });
 
+  it("opens the server's log once it names one", () => {
+    const withLog = menuItems(view({ state: { kind: "running", ready: { ...READY, log: "/tmp/s.log" } } }));
+    const withoutLog = menuItems(view());
+
+    expect(item(withLog, "Open Log")).toMatchObject({ enabled: true, action: "open-log" });
+    expect(item(withoutLog, "Open Log").enabled).toBe(false);
+  });
+
+  it("helps when devices can't connect while sharing", () => {
+    const sharing = menuItems(view({ shared: true }));
+    const notSharing = menuItems(view({ shared: false }));
+
+    expect(item(sharing, "Can't Connect?")).toMatchObject({ action: "connect-help" });
+    expect(labels(notSharing)).not.toContain("Can't Connect?");
+  });
+
+  it("says another program holds the data folder", () => {
+    const items = menuItems(view({ state: { kind: "failed", reason: "folder-held" } }));
+
+    expect(item(items, "Another program is using the data folder").enabled).toBe(false);
+    expect(item(items, "Restart Server").enabled).toBe(true);
+  });
+
   it("shows no address while the server listens on this computer only", () => {
     const items = menuItems(view({ shared: false }));
 

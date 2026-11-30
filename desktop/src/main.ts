@@ -1,33 +1,62 @@
 /**
- * @file The app's main process: one copy of the app, its server, and the player window.
+ * @file The app's main process: one copy of the app, its menu-bar menu, its server, and the
+ * player window.
  *
- * `--smoke` starts the server on a scratch data folder, checks it answers and that the
- * bundled FFmpeg runs, and quits with 0, for CI. `--dev` runs the checkout's server
- * through uv on a scratch data folder.
+ * `--smoke` starts the server on a scratch data folder, checks it answers, that the
+ * bundled FFmpeg makes a thumbnail and reads a song, and that the offline page shows,
+ * and quits with 0, for CI.
+ * `--smoke-hold` starts the server the same way, prints its process id, and waits to be
+ * killed, so CI can check the server stops with the app. `--dev` runs the checkout's
+ * server through uv on a scratch data folder.
  */
 
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
-import { app, BrowserWindow, dialog, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  Menu,
+  type MenuItemConstructorOptions,
+  nativeImage,
+  powerMonitor,
+  protocol,
+  session,
+  shell,
+  Tray,
+} from "electron";
 
-import { type Runtime, serverCommand } from "./command.js";
-import { type Child, type Ready, ServerProcess, ServerRefused } from "./server.js";
+import { infoCommand, pythonCommand, type Runtime, serverCommand } from "./command.js";
+import { type Action, type Item, type LoginStatus, menuItems } from "./menu.js";
+import { APP_SCHEME, appPage, playerPage, RESTART } from "./player.js";
+import { type Child, type Ready, runningServer, ServerProcess } from "./server.js";
+import { lanAddress, loadSettings, saveSettings, type Settings } from "./settings.js";
+import { FIXTURE_CHECK, fixtureProblems } from "./smoke.js";
+import { type Run, type State, Supervisor } from "./supervisor.js";
 
-const PORT = 8000;
+const run = promisify(execFile);
+
 const STOP_GRACE_MS = 15_000;
+const INFO_TIMEOUT_MS = 15_000;
 const PLAYER_SESSION = "persist:player";
 /** The permissions the player may have; it needs none to play. */
 const PERMITTED = new Set(["clipboard-sanitized-write", "fullscreen"]);
+const LOGIN_ITEMS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
+const LOGIN_STATUSES = new Set<string>(["enabled", "requires-approval", "not-registered", "not-found"]);
 
 const smoke = process.argv.includes("--smoke");
+const hold = process.argv.includes("--smoke-hold");
 
-let server: ServerProcess | undefined;
+let settings: Settings;
+let supervisor: Supervisor;
+let tray: Tray | undefined;
 let player: BrowserWindow | undefined;
 let quitting = false;
-let stderrTail = "";
 
 function runtime(): Runtime {
   if (app.isPackaged) return { packaged: process.resourcesPath };
@@ -35,6 +64,14 @@ function runtime(): Runtime {
     development: join(app.getAppPath(), ".."),
     scratch: join(app.getPath("temp"), "medleyplay-desktop"),
   };
+}
+
+function staticFile(name: string): string {
+  return join(app.getAppPath(), "static", name);
+}
+
+function folderOption(dataDir: string | undefined): { dataDir?: string } {
+  return dataDir === undefined ? {} : { dataDir };
 }
 
 /** Find a port free right now, for a smoke run beside a server already on 8000. */
@@ -52,26 +89,87 @@ function freePort(): Promise<number> {
   });
 }
 
-function startServer(port: number, dataDir?: string): Promise<Ready> {
+/** Start the server once, on `port` and `dataDir`, listening on the network if `shared`. */
+function startRun(port: number, shared: boolean, dataDir: string | undefined): Run {
   const command = serverCommand({
     runtime: runtime(),
     port,
-    shared: false,
+    shared,
     environment: process.env,
-    ...(dataDir === undefined ? {} : { dataDir }),
+    ...folderOption(dataDir),
   });
-  server = new ServerProcess(() => {
+  const server = new ServerProcess(() => {
     const child = spawn(command.file, command.args, {
       env: command.env,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (text: string) => {
-      stderrTail = (stderrTail + text).slice(-4000);
-    });
+    // The server's log goes to its captured log file; what it prints here is only drained.
+    child.stderr.resume();
     return child as Child;
   });
-  return server.start();
+  const ready = server.start();
+  return {
+    ready,
+    exited: server.whenExited(),
+    stop: async () => {
+      await server.stop(STOP_GRACE_MS);
+    },
+  };
+}
+
+/** The server another program runs on the data folder, as `server info` describes it. */
+async function findRunning(): Promise<Ready | undefined> {
+  const command = infoCommand({
+    runtime: runtime(),
+    environment: process.env,
+    ...folderOption(settings.dataDir),
+  });
+  try {
+    const { stdout } = await run(command.file, command.args, {
+      env: command.env,
+      timeout: INFO_TIMEOUT_MS,
+    });
+    return runningServer(stdout);
+  } catch {
+    return undefined;
+  }
+}
+
+function ready(state: State): Ready | undefined {
+  return state.kind === "running" || state.kind === "attached" ? state.ready : undefined;
+}
+
+function loginStatus(): LoginStatus {
+  const login = app.getLoginItemSettings();
+  if (LOGIN_STATUSES.has(login.status)) return login.status as LoginStatus;
+  return login.openAtLogin ? "enabled" : "not-registered";
+}
+
+function address(): string | undefined {
+  return lanAddress(networkInterfaces(), ready(supervisor.state)?.port ?? settings.port);
+}
+
+function template(item: Item): MenuItemConstructorOptions {
+  const { action } = item;
+  return {
+    label: item.label,
+    type: item.type ?? "normal",
+    enabled: item.enabled ?? true,
+    checked: item.checked ?? false,
+    ...(action === undefined ? {} : { click: () => void perform(action) }),
+  };
+}
+
+function refreshMenu(): void {
+  if (tray === undefined) return;
+  const items = menuItems({
+    state: supervisor.state,
+    appVersion: app.getVersion(),
+    shared: settings.shared,
+    address: address(),
+    login: loginStatus(),
+  });
+  tray.setContextMenu(Menu.buildFromTemplate(items.map(template)));
 }
 
 function openOutside(url: string): void {
@@ -79,19 +177,23 @@ function openOutside(url: string): void {
   if (protocol === "http:" || protocol === "https:") void shell.openExternal(url);
 }
 
-/** Open the player window, or bring it forward; it only ever shows the server's pages. */
-function openPlayer(ready: Ready): void {
-  if (player !== undefined && !player.isDestroyed()) {
-    player.show();
-    player.focus();
-    return;
-  }
-  const origin = `http://127.0.0.1:${String(ready.port)}`;
-  const window = new BrowserWindow({
+/** Serve the app's own pages to the player's session; anything else isn't found. */
+function serveAppPages(): void {
+  session.fromPartition(PLAYER_SESSION).protocol.handle(APP_SCHEME, (request) => {
+    const name = appPage(request.url);
+    if (name === undefined) return new Response(null, { status: 404 });
+    return new Response(readFileSync(staticFile(name)), {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  });
+}
+
+function playerWindow(show: boolean): BrowserWindow {
+  return new BrowserWindow({
     width: 1280,
     height: 820,
     title: "medleyplay",
-    show: false,
+    show,
     webPreferences: {
       partition: PLAYER_SESSION,
       contextIsolation: true,
@@ -99,12 +201,34 @@ function openPlayer(ready: Ready): void {
       nodeIntegration: false,
     },
   });
-  const inside = (url: string) => url === origin || url.startsWith(`${origin}/`);
+}
+
+/** Show in the player window what the server's state allows: the player, or the offline page. */
+function showState(state: State): void {
+  if (player === undefined || player.isDestroyed()) return;
+  const page = playerPage(state, settings.port);
+  if (player.webContents.getURL() !== page) void player.loadURL(page);
+}
+
+/** Open the player window, or bring it forward; it only ever shows the server's pages. */
+function openPlayer(): void {
+  if (player !== undefined && !player.isDestroyed()) {
+    player.show();
+    player.focus();
+    return;
+  }
+  const window = playerWindow(false);
+  const inside = (url: string) => {
+    const server = ready(supervisor.state);
+    if (server === undefined) return false;
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    return url === origin || url.startsWith(`${origin}/`);
+  };
   const keepInside = (event: Electron.Event, url: string) => {
-    if (!inside(url)) {
-      event.preventDefault();
-      openOutside(url);
-    }
+    if (inside(url)) return;
+    event.preventDefault();
+    if (url === RESTART) void perform("restart");
+    else openOutside(url);
   };
   window.webContents.on("will-navigate", keepInside);
   window.webContents.on("will-redirect", keepInside);
@@ -117,96 +241,187 @@ function openPlayer(ready: Ready): void {
   });
   window.on("closed", () => {
     player = undefined;
+    // Closing the window leaves medleyplay running in the menu bar, with no Dock icon.
+    app.dock?.hide();
   });
-  void window.loadURL(`${origin}/`);
+  void app.dock?.show();
   player = window;
+  showState(supervisor.state);
 }
 
-function explain(error: unknown): string {
-  if (!(error instanceof ServerRefused)) return String(error);
-  switch (error.reason) {
-    case "folder-in-use":
-      return "medleyplay is already running on this data folder, started from a terminal or as a service. Stop it first, then open the app again.";
-    case "port-busy":
-      return `Port ${String(PORT)} is in use by another program. Quit that program, then open the app again.`;
-    case "failed":
-      return `The medleyplay server stopped while starting.\n\n${stderrTail.trim()}`;
-    case "spawn-failed":
-      return app.isPackaged
-        ? "medleyplay's own Python couldn't be started. Install the app again."
-        : "The server couldn't be started: uv isn't on the PATH.";
+async function perform(action: Action): Promise<void> {
+  const server = ready(supervisor.state);
+  switch (action) {
+    case "open-player":
+      openPlayer();
+      return;
+    case "open-browser":
+      if (server !== undefined) void shell.openExternal(`http://127.0.0.1:${String(server.port)}/`);
+      return;
+    case "toggle-share":
+      settings = { ...settings, shared: !settings.shared };
+      saveSettings(app.getPath("userData"), settings);
+      await supervisor.restart();
+      return;
+    case "copy-address": {
+      const shown = address();
+      if (shown !== undefined) clipboard.writeText(shown);
+      return;
+    }
+    case "show-data-folder":
+      if (server !== undefined) void shell.openPath(server.dataDir);
+      return;
+    case "restart":
+      await supervisor.restart();
+      return;
+    case "toggle-login": {
+      const status = loginStatus();
+      app.setLoginItemSettings({ openAtLogin: status !== "enabled" && status !== "requires-approval" });
+      refreshMenu();
+      return;
+    }
+    case "login-settings":
+      void shell.openExternal(LOGIN_ITEMS_PANE);
+      return;
+    case "quit":
+      await stopAndQuit();
+      return;
   }
 }
 
-/** Stop the server, giving it time to finish its Jobs, then quit. */
+/** Stop a server the app started, giving it time to finish its Jobs, then quit. */
 async function stopAndQuit(code = 0): Promise<void> {
   quitting = true;
-  await server?.stop(STOP_GRACE_MS);
+  await supervisor.stop();
   app.exit(code);
 }
 
-async function runSmoke(): Promise<number> {
-  const scratch = mkdtempSync(join(app.getPath("temp"), "medleyplay-smoke-"));
-  const ready = await startServer(await freePort(), scratch);
-  const page = await fetch(`http://127.0.0.1:${String(ready.port)}/`);
+/** Watch the server; each start reads `current()` again, so a changed setting takes effect. */
+function supervise(current: () => Settings): Supervisor {
+  return new Supervisor({
+    start: () => {
+      const { port, shared, dataDir } = current();
+      return startRun(port, shared, dataDir);
+    },
+    findRunning,
+    clock: {
+      now: () => performance.now(),
+      wait: (ms) =>
+        new Promise((resolve) => {
+          setTimeout(resolve, ms);
+        }),
+    },
+    onChange: (state) => {
+      refreshMenu();
+      showState(state);
+    },
+  });
+}
+
+/** Check the packed app's server, FFmpeg, and the server's thumbnailer; return the exit code. */
+async function runSmoke(scratch: string, server: Ready): Promise<number> {
+  const page = await fetch(`http://127.0.0.1:${String(server.port)}/`);
   if (page.status !== 200) throw new Error(`The player page answered ${String(page.status)}.`);
   if (app.isPackaged) {
-    for (const program of ["ffmpeg", "ffprobe"]) {
-      const run = spawnSync(join(process.resourcesPath, "ffmpeg", program), ["-version"]);
-      if (run.status !== 0) throw new Error(`The bundled ${program} didn't run.`);
-    }
+    const command = pythonCommand({ runtime: runtime(), environment: process.env }, [
+      // Not the current folder on the import path; the environment still applies.
+      "-P",
+      "-c",
+      FIXTURE_CHECK,
+      scratch,
+    ]);
+    const { stdout } = await run(command.file, command.args, { env: command.env });
+    const problems = fixtureProblems(stdout);
+    if (problems.length > 0) throw new Error(problems.join("\n"));
   }
-  console.log(`smoke: medleyplay ${ready.version} answered on port ${String(ready.port)}`);
+  await checkOfflinePage(scratch);
+  console.log(`smoke: medleyplay ${server.version} answered on port ${String(server.port)}`);
   return 0;
 }
 
-async function run(): Promise<void> {
-  await app.whenReady();
-  session.fromPartition(PLAYER_SESSION).setPermissionRequestHandler((_, permission, decide) => {
-    decide(PERMITTED.has(permission));
-  });
-  if (smoke) {
-    let code = 1;
-    try {
-      code = await runSmoke();
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      console.error(explain(error));
-    }
-    await stopAndQuit(code);
-    return;
-  }
-  let ready: Ready;
+/** Check the offline page shows in a hidden player window, and keep a picture of it. */
+async function checkOfflinePage(scratch: string): Promise<void> {
+  const window = playerWindow(false);
   try {
-    ready = await startServer(PORT);
-  } catch (error) {
-    dialog.showErrorBox("medleyplay couldn't start", explain(error));
+    await window.loadURL(playerPage({ kind: "failed", reason: "port-busy" }, 8000));
+    const title: unknown = await window.webContents.executeJavaScript(
+      'document.getElementById("title").textContent',
+    );
+    if (title !== "Port 8000 is used by another program") {
+      throw new Error(`The offline page shows ${JSON.stringify(title)}.`);
+    }
+    writeFileSync(join(scratch, "offline.png"), (await window.webContents.capturePage()).toPNG());
+    console.log(`smoke: the offline page shows; its picture is ${join(scratch, "offline.png")}`);
+  } finally {
+    window.destroy();
+  }
+}
+
+async function smokeRun(): Promise<void> {
+  const scratch = mkdtempSync(join(app.getPath("temp"), "medleyplay-smoke-"));
+  const port = await freePort();
+  settings = { port, shared: false, dataDir: scratch };
+  supervisor = supervise(() => settings);
+  await supervisor.start();
+  const server = ready(supervisor.state);
+  if (server === undefined) {
+    console.error(`smoke: the server didn't start (${JSON.stringify(supervisor.state)})`);
     await stopAndQuit(1);
     return;
   }
-  void server?.whenExited().then(() => {
-    if (!quitting) {
-      dialog.showErrorBox("medleyplay stopped", explain(new ServerRefused("failed", null)));
-      void stopAndQuit(1);
-    }
-  });
-  openPlayer(ready);
-  app.on("second-instance", () => {
-    openPlayer(ready);
-  });
+  if (hold) {
+    console.log(`smoke-hold: server pid ${String(server.pid)}`);
+    return;
+  }
+  let code = 1;
+  try {
+    code = await runSmoke(scratch, server);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+  }
+  await stopAndQuit(code);
 }
+
+async function main(): Promise<void> {
+  await app.whenReady();
+  serveAppPages();
+  session.fromPartition(PLAYER_SESSION).setPermissionRequestHandler((_, permission, decide) => {
+    decide(PERMITTED.has(permission));
+  });
+  if (smoke || hold) {
+    await smokeRun();
+    return;
+  }
+  app.dock?.hide();
+  settings = loadSettings(app.getPath("userData"));
+  supervisor = supervise(() => settings);
+  tray = new Tray(nativeImage.createFromPath(staticFile("trayTemplate.png")));
+  tray.setToolTip("medleyplay");
+  refreshMenu();
+  const atLogin = app.getLoginItemSettings().wasOpenedAtLogin;
+  if (!atLogin) openPlayer();
+  app.on("second-instance", openPlayer);
+  app.on("activate", openPlayer);
+  // Addresses may change while asleep: show the one the network gives now.
+  powerMonitor.on("resume", refreshMenu);
+  await supervisor.start();
+}
+
+// Before the app is ready: the app's pages are a standard, secure origin of their own.
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true } },
+]);
 
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
-  app.on("window-all-closed", () => {
-    void stopAndQuit();
-  });
+  // The app lives in the menu bar: closing its last window doesn't quit it.
+  app.on("window-all-closed", () => undefined);
   app.on("before-quit", (event) => {
     if (!quitting) {
       event.preventDefault();
       void stopAndQuit();
     }
   });
-  void run();
+  void main();
 }

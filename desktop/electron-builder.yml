@@ -7,6 +7,7 @@ directories:
 files:
   - dist/**/*.js
   - "!dist/**/*.test.js"
+  - static/**/*
   - package.json
 # Outside the ASAR archive, where the server and FFmpeg run from:
 # scripts/python.sh and scripts/ffmpeg.sh fill these folders.

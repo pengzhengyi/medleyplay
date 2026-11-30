@@ -377,11 +377,11 @@ class JobRunner:
         sweep_at = self._clock() + RECEIPT_SWEEP_INTERVAL
         failing = False
         while not self._stopping.is_set():
-            now = self._clock()
-            if now >= sweep_at:
-                self._sweep_receipts(now)
-                sweep_at = now + RECEIPT_SWEEP_INTERVAL
             try:
+                now = self._clock()
+                if now >= sweep_at:
+                    sweep_at = now + RECEIPT_SWEEP_INTERVAL
+                    self._sweep_receipts(now)
                 self._promote_waiting()
                 while self._has_room() and not self._stopping.is_set():
                     if not self._start_next():

@@ -84,13 +84,15 @@ jobs:
         id: ffmpeg
         uses: actions/cache@v6
         with:
-          path: desktop/resources/ffmpeg
+          path: |
+            desktop/resources/ffmpeg
+            desktop/resources/ffmpeg-source
           key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/scripts/ffmpeg.sh') }}
 
       - name: Build FFmpeg
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         working-directory: desktop
-        run: scripts/ffmpeg.sh resources/ffmpeg
+        run: scripts/ffmpeg.sh resources/ffmpeg resources/ffmpeg-source
 
       - name: Put the app's Python together
         working-directory: desktop
@@ -136,8 +138,11 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" release/*.dmg
           codesign --verify --deep --strict "$mount/medleyplay.app"
           hdiutil detach "$mount"
+          # The LGPL asks that FFmpeg's source travel with the binaries.
+          cp resources/ffmpeg-source/* release/
           cd release
-          shasum -a 256 *.dmg *.zip | tee SHA256SUMS
+          ls ffmpeg-*.tar.xz ffmpeg-*-build.sh
+          shasum -a 256 *.dmg *.zip ffmpeg-* | tee SHA256SUMS
 
       - name: Keep the release files
         if: startsWith(github.ref, 'refs/tags/desktop-v')
@@ -147,6 +152,7 @@ jobs:
           path: |
             desktop/release/*.dmg
             desktop/release/*.zip
+            desktop/release/ffmpeg-*
             desktop/release/SHA256SUMS
           if-no-files-found: error
 
@@ -173,6 +179,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#desktop-v}"
+          ffmpeg_source="$(cd release && ls ffmpeg-*.tar.xz)"
+          ffmpeg_build="$(cd release && ls ffmpeg-*-build.sh)"
           # A run again replaces the files of the draft the first run made.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" release/* --clobber
@@ -190,6 +198,8 @@ jobs:
           3. Open System Settings › Privacy & Security, and click **Open Anyway** beside medleyplay.
 
           If macOS says the app is damaged instead, run `xattr -dr com.apple.quarantine /Applications/medleyplay.app` in Terminal, then open it again.
+
+          The app includes FFmpeg, unmodified, under the GNU LGPL 2.1 or later. $ffmpeg_source is its exact source, and $ffmpeg_build the script that built it.
 
           SHA256SUMS lists each file's checksum. See CHANGELOG.md for what changed.
           EOF

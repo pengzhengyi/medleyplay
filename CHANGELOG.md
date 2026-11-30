@@ -1062,7 +1062,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result. Before, the Job failed with "database is locked".
 - A reload or reopen right after a seek resumes where the seek went. Before, a
   reload within half a second resumed where the song was before.
-||||||| a3063781
 - Keep the **Up next** header inset and hide scrolled songs behind it. Compact
   **Up next** puts the timer and **Clear Up next** in the header, leaving the
   second row for the song and its actions.

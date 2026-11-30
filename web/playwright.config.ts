@@ -35,6 +35,7 @@ export default defineConfig({
     },
     // Remote controls the account's one speaker, which any other page playing as the same
     // account takes over, so Remote playback runs alone after the other playback tests.
+    // A test that switches a page to Remote is tagged @remote-playback to run here.
     {
       name: "remote",
       testMatch: /devices\.spec\.ts/,

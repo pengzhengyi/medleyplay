@@ -47,18 +47,20 @@ export interface Child extends EventEmitter {
   kill(signal?: NodeJS.Signals): boolean;
 }
 
-/** Return what a line of the server's output says if it is the ready line. */
-export function readyLine(line: string): Ready | undefined {
-  let parsed: unknown;
+/** Return the JSON object `text` holds, or `undefined` for anything else. */
+function objectIn(text: string): Record<string, unknown> | undefined {
   try {
-    parsed = JSON.parse(line);
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
-  if (typeof parsed !== "object" || parsed === null) return undefined;
-  const { ready, port, pid, data_dir: dataDir, version } = parsed as Record<string, unknown>;
+}
+
+/** Return the server `fields` describe, if they name all it needs. */
+function serverIn(fields: Record<string, unknown>): Ready | undefined {
+  const { port, pid, data_dir: dataDir, version } = fields;
   if (
-    ready !== true ||
     typeof port !== "number" ||
     typeof pid !== "number" ||
     typeof dataDir !== "string" ||
@@ -67,6 +69,22 @@ export function readyLine(line: string): Ready | undefined {
     return undefined;
   }
   return { port, pid, dataDir, version };
+}
+
+/** Return what a line of the server's output says if it is the ready line. */
+export function readyLine(line: string): Ready | undefined {
+  const fields = objectIn(line);
+  return fields?.ready === true ? serverIn(fields) : undefined;
+}
+
+/**
+ * Return the server `server info --json` describes, if it is ready to be used.
+ *
+ * A server that is stopping, or listens on no TCP port, is no server to attach to.
+ */
+export function runningServer(text: string): Ready | undefined {
+  const fields = objectIn(text);
+  return fields?.state === "ready" ? serverIn(fields) : undefined;
 }
 
 function refusalOf(code: number | null): Refusal {

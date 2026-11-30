@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { fixtureProblems } from "./smoke.js";
 
 /** What the fixture check prints when the app's FFmpeg and the server's thumbnailer work. */
-const PASSED = '{"thumbnails": {"status": "ok", "made": ["small"]}, "codecs": ["aac"]}';
+const PASSED =
+  '{"thumbnails": {"status": "ok", "made": ["small"]}, "worst": 3, "codecs": ["aac"]}';
 
 describe("the smoke run's fixture check", () => {
   it("passes once a thumbnail is made and the song is read", () => {
@@ -11,9 +12,26 @@ describe("the smoke run's fixture check", () => {
   });
 
   it("fails when the thumbnailer finds no FFmpeg", () => {
-    const problems = fixtureProblems(PASSED.replace('"status": "ok", "made": ["small"]', '"status": "no_tool", "made": []'));
+    const problems = fixtureProblems(
+      PASSED.replace(
+        '"status": "ok", "made": ["small"]',
+        '"status": "no_tool", "made": []',
+      ),
+    );
 
     expect(problems).toEqual([expect.stringContaining("made no thumbnail")]);
+  });
+
+  it("fails when the thumbnail's pixels stray from the cover's one color", () => {
+    expect(
+      fixtureProblems(PASSED.replace('"worst": 3', '"worst": 187')),
+    ).toEqual([expect.stringContaining("by up to 187")]);
+  });
+
+  it("fails when the thumbnail couldn't be read back", () => {
+    expect(
+      fixtureProblems(PASSED.replace('"worst": 3', '"worst": null')),
+    ).toEqual([expect.stringContaining("couldn't be read back")]);
   });
 
   it("fails when ffprobe reads no AAC stream", () => {

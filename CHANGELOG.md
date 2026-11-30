@@ -1065,6 +1065,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the **Up next** header inset and hide scrolled songs behind it. Compact
   **Up next** puts the timer and **Clear Up next** in the header, leaving the
   second row for the song and its actions.
+- Voice control can say a Clean up section button's title and count as shown,
+  such as "Tidy names 1".
 - The cover confirmation names the album instead of counting songs.
 - A menu open on a Library row stays open when a song is added or removed above
   it, for example from another device. Before, the menu closed.

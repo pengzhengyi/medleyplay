@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project's GitHub releases page.
 
 - `server run --announce-ready` prints one JSON line once the server listens, for
-  an app that starts it. Any command refused because another server or operation
+  an app that starts it, naming the server's log file when it captures one. Any command refused because another server or operation
   is using the data folder now exits with 10, and a server whose port can't be
   used exits with 11, rather than 1.
 

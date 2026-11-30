@@ -78,10 +78,10 @@ again brings the player window forward.
   pipe closes and the server stops on its own.
 - **Ready is the server's own word.** With `--announce-ready`, once it listens,
   the server prints one JSON line to standard output:
-  `{"ready": true, "port": 8000, "pid": 4242, "data_dir": "…", "version": "…"}`.
+  `{"ready": true, "port": 8000, "pid": 4242, "data_dir": "…", "version": "…", "log": "…"}`.
   Only that line means ready, so a different program answering on the port is
   never taken for medleyplay. The server's log goes to its captured log file
-  (`--capture-log`), not through pipes the app must drain.
+  (`--capture-log`), which `log` names, not through pipes the app must drain.
 - **The lock decides, not a check first.** The app always spawns; the data
   folder's instance lock refuses a second server, which then exits with its own
   code, *folder in use* (10). The app then finds that server with
@@ -126,8 +126,9 @@ with *Copy*. Switching it off restarts the server on loopback. The choice is
 kept in the app's `settings.json`, in its user-data folder.
 
 An unsigned app's signature changes with each update, so macOS asks again after
-an update. A *Can't connect?* item that opens the project's help on the
-firewall setting comes later.
+an update. While sharing is on, the menu's *Can't Connect?* opens
+[medleyplay for Mac](<../../desktop-app.md#when-devices-cant-connect>), which
+walks through the network and the firewall setting.
 
 ## The tray menu and the player window
 
@@ -140,7 +141,7 @@ client.
 | *Open player* | Opens or brings forward the player window |
 | *Open in browser* | Opens `http://127.0.0.1:<port>/` in the default browser |
 | *Share on network* (switch) and the address with *Copy* | See [Sharing on the network](#sharing-on-the-network) |
-| *Show data folder* | Opens it in Finder; *Open log* comes later |
+| *Show data folder*, *Open log* | Finder, and Console with the log file the ready line names |
 | *Restart server* | Restarts a server the app started |
 | *Start at login* (switch) | Electron's login item; shows when macOS needs approval |
 | *Check for Updates…*, or *Update to medleyplay v…* | See [Updates and releases](#updates-and-releases) |

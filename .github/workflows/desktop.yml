@@ -11,6 +11,8 @@ on:
       - ".github/workflows/desktop.yml"
   push:
     branches: [main]
+    # A release is a tag; path filters don't apply to tags.
+    tags: ["desktop-v*"]
     paths:
       - "desktop/**"
       - "src/**"
@@ -57,6 +59,17 @@ jobs:
       - name: Install the desktop app's dependencies
         working-directory: desktop
         run: npm ci
+
+      - name: Take the app's version from the release tag
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        working-directory: desktop
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME isn't desktop-v<major>.<minor>.<patch>."
+            exit 1
+          fi
+          npm version "$version" --no-git-tag-version
 
       - name: Type-check and test the desktop app
         working-directory: desktop
@@ -108,3 +121,65 @@ jobs:
         working-directory: desktop
         run: |
           du -sh release/mac-arm64/medleyplay.app | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # From the app the checks above ran, so a release ships exactly that app.
+      - name: Make the DMG and ZIP
+        working-directory: desktop
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          npx electron-builder --mac dmg zip --arm64 --prepackaged release/mac-arm64/medleyplay.app
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" release/*.dmg
+          codesign --verify --deep --strict "$mount/medleyplay.app"
+          hdiutil detach "$mount"
+          cd release
+          shasum -a 256 *.dmg *.zip | tee SHA256SUMS
+
+      - name: Keep the release files
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    name: Draft the release
+    needs: macos
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job writes, and only for a release tag.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Fetch the release files
+        uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+
+      - name: Draft the release, for a person to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --draft \
+            --verify-tag \
+            --title "medleyplay $version for Mac" \
+            --notes-file - <<EOF
+          medleyplay $version for Macs with Apple silicon.
+
+          1. Download the DMG, open it, and drag medleyplay to Applications.
+          2. Open medleyplay. macOS says it can't check the app, because Apple hasn't signed it yet.
+          3. Open System Settings › Privacy & Security, and click **Open Anyway** beside medleyplay.
+
+          SHA256SUMS lists each file's checksum. See CHANGELOG.md for what changed.
+          EOF

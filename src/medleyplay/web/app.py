@@ -70,6 +70,7 @@ from medleyplay.web import (
     storage,
 )
 from medleyplay.web.deps import Services
+from medleyplay.web.limits import MAX_REQUEST_BODY
 from medleyplay.web.pages import CLIENT_DIR, client_app
 from medleyplay.web.security_headers import SecurityHeaders
 
@@ -144,11 +145,6 @@ ROUTERS: Final = (
 """The API's routers, each included in the app."""
 
 
-MAX_REQUEST_BODY: Final = 8 * 1024 * 1024
-"""Room for the largest body a route's model takes, such as thousands of songs, yet small
-enough that no stray or hostile body can fill the server's memory. Uploads allow more."""
-
-
 def create_app(
     services: Services | None,
     allowed_hosts: Iterable[str],
@@ -165,7 +161,9 @@ def create_app(
     only those the household let in; checking a state-changing request's Origin
     against its Host blocks other sites' pages from using a signed-in browser.
     Every answer refuses to be framed by another site's page, and a body is at most
-    `MAX_REQUEST_BODY` unless its route allows more.
+    `MAX_REQUEST_BODY` unless its route reads its own. FastAPI answers a body over
+    the limit, and an unhandled error, outside the app's middleware, so those two
+    answers go without the security headers; they carry no page to frame.
     """
     hosts = tuple(allowed_hosts)
     app = FastAPI(

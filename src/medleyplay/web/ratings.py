@@ -10,6 +10,7 @@ from medleyplay.application.ratings import ImportedAlbum, ImportMode, ImportSumm
 from medleyplay.domain.errors import TooLargeError
 from medleyplay.domain.rym import MAX_EXPORT_BYTES
 from medleyplay.web.deps import RatingsDep, SignedInAccount
+from medleyplay.web.limits import READS_ITS_OWN_LIMIT
 
 router = APIRouter(prefix="/api", tags=["ratings"])
 
@@ -107,7 +108,7 @@ type ModeQuery = Annotated[
 ]
 
 
-@router.post("/ratings/import/preview", openapi_extra=_CSV_BODY)
+@router.post("/ratings/import/preview", openapi_extra=_CSV_BODY, max_body_size=READS_ITS_OWN_LIMIT)
 async def preview_import(
     request: Request, me: SignedInAccount, ratings: RatingsDep, mode: ModeQuery = ImportMode.MERGE
 ) -> ImportSummaryOut:
@@ -117,7 +118,7 @@ async def preview_import(
     return ImportSummaryOut.of(summary)
 
 
-@router.post("/ratings/import", openapi_extra=_CSV_BODY)
+@router.post("/ratings/import", openapi_extra=_CSV_BODY, max_body_size=READS_ITS_OWN_LIMIT)
 async def import_ratings(
     request: Request, me: SignedInAccount, ratings: RatingsDep, mode: ModeQuery = ImportMode.MERGE
 ) -> ImportSummaryOut:

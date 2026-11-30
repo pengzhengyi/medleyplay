@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from medleyplay.application.catalog import CatalogService
-from medleyplay.web.app import MAX_REQUEST_BODY
+from medleyplay.web.limits import MAX_REQUEST_BODY
 from tests.support.api import ALICE_SETUP, set_up_as_alice
 from tests.support.factories import SourceKeyFactory, TrackDetailsFactory
 

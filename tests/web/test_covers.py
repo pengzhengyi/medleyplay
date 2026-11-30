@@ -65,6 +65,7 @@ def test_an_upload_over_the_limit_is_refused_without_keeping_it(
     response = client.put(f"/api/tracks/{track}/cover", content=PNG + b"\0" * MAX_COVER_BYTES)
 
     assert response.status_code == 413
+    assert response.json() == {"detail": "A cover is at most 10 MiB."}
     assert client.get(f"/api/tracks/{track}").json()["cover"] is None
 
 

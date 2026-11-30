@@ -16,6 +16,7 @@ from medleyplay.host_os.files import open_read
 from medleyplay.web.deps import CoversDep, DetailsDep, SignedInAccount, ThumbnailsDep
 from medleyplay.web.details import DetailsOut
 from medleyplay.web.ids import RowId
+from medleyplay.web.limits import READS_ITS_OWN_LIMIT
 
 router = APIRouter(prefix="/api", tags=["covers"])
 
@@ -89,7 +90,7 @@ def _read_whole(path: Path) -> bytes | None:
 
 @router.put(
     "/tracks/{track_id}/cover",
-    max_body_size=MAX_COVER_BYTES,
+    max_body_size=READS_ITS_OWN_LIMIT,
     openapi_extra={
         "requestBody": {"content": {"image/*": {"schema": {"type": "string", "format": "binary"}}}}
     },
@@ -102,14 +103,27 @@ async def set_cover(
     details: DetailsDep,
 ) -> DetailsOut:
     """Make the image in the body the household's cover for the Track."""
+    data = await image_in(request, "A cover")
+    # Hashing, writing, and waiting on the database go to a thread, clear of the event loop.
+    return await run_in_threadpool(_keep_cover, TrackId(track_id), data, covers, details)
+
+
+async def image_in(request: Request, what: str) -> bytes:
+    """Return the image in the body, refusing one past `MAX_COVER_BYTES` as `what`.
+
+    A length declared too large is refused before the body is read, so the answer
+    says why rather than the route's generic limit.
+    """
+    message = f"{what} is at most {MAX_COVER_BYTES // (1024 * 1024)} MiB."
+    declared = request.headers.get("content-length", "")
+    if declared.isdecimal() and int(declared) > MAX_COVER_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, message)
     data = bytearray()
     async for chunk in request.stream():
         data += chunk
         if len(data) > MAX_COVER_BYTES:
-            message = f"A cover is at most {MAX_COVER_BYTES // (1024 * 1024)} MiB."
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, message)
-    # Hashing, writing, and waiting on the database go to a thread, clear of the event loop.
-    return await run_in_threadpool(_keep_cover, TrackId(track_id), bytes(data), covers, details)
+    return bytes(data)
 
 
 def _keep_cover(

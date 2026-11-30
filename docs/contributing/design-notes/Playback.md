@@ -416,8 +416,8 @@ and the full views are in [Web client](Web%20client.md).
 
 ### Explicit selection lookups
 
-> [!NOTE]
-> **Proposed.** Start an explicit selection's playback lookup before rendering
+> [!IMPORTANT]
+> **In progress.** Start an explicit selection's playback lookup before rendering
 > its queue change. The playback effect still owns the audio element.
 
 #### Goal and boundaries
@@ -491,6 +491,7 @@ lookup or preparation errors. A failure for the current load must still be
 reported, and an expired session must still sign out, after a Remote-to-Client
 round trip. Playback-effect cleanup invalidates its load on replacement and
 unmount, so a late response cannot play detached audio or report stale errors.
+Unmount also pauses the owned audio element.
 
 Keep command callbacks stable as elapsed time changes. Read queue and Track
 snapshots through refs updated in a layout effect, not by writing refs during
@@ -505,13 +506,13 @@ its stale answer must not change audio.
 
 #### Acceptance
 
-- [ ] The lookup starts inside the selection command, before React commits.
-- [ ] The effect reuses that first response, without a second selection request.
-- [ ] Ready and pending next-song lookups retain their existing behavior.
-- [ ] Superseded selections, changed boundaries, failures, duplicate Tracks,
+- [x] The lookup starts inside the selection command, before React commits.
+- [x] The effect reuses that first response, without a second selection request.
+- [x] Ready and pending next-song lookups retain their existing behavior.
+- [x] Superseded selections, changed boundaries, failures, duplicate Tracks,
   current-entry seeks, and disabled local audio retain their safeguards.
-- [ ] Canceled same-key commits discard their selection record; unmount and
-  audio-mode changes cannot revive stale audio or suppress a current lookup error.
+- [x] Canceled same-key commits discard their selection record; unmount and
+  audio-mode changes cannot start stale audio or suppress a current lookup error.
 - [ ] Paired production measurements show a repeatable benefit, without
   slowing warm Next or increasing post-action memory materially.
 

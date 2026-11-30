@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -124,6 +125,16 @@ interface View {
   readonly duration: number | undefined;
 }
 
+type LookupOutcome = { readonly answer: PlaybackAnswer } | { readonly error: unknown };
+
+interface SelectionLookup {
+  readonly key: string;
+  readonly track: Track | undefined;
+  readonly epoch: number;
+  readonly allowed: boolean;
+  readonly outcome: Promise<LookupOutcome> | undefined;
+}
+
 const MAX_PREPARE_ATTEMPTS = 3;
 const SAVE_EVERY = 5;
 const FINISHED_JOB = new Set(["succeeded", "failed", "cancelled"]);
@@ -181,6 +192,10 @@ export function usePlayer(
     duration: undefined,
   });
   const ahead = useRef(new Map<number, Prefetched>());
+  const pendingLookAhead = useRef(new Map<number, number>());
+  const selectionLookup = useRef<SelectionLookup | undefined>(undefined);
+  const queueNow = useRef(queue);
+  const tracksNow = useRef(tracks);
   const loads = useRef(0);
   const playingKey = useRef<string | undefined>(undefined);
   const loadedKey = useRef<string | undefined>(undefined);
@@ -205,6 +220,37 @@ export function usePlayer(
   const followingBoundary = useRef<{ key: string; end: number } | undefined>(undefined);
   const [volume, setVolume] = useState(loadVolume);
   const [muted, setMuted] = useState(false);
+
+  useLayoutEffect(() => {
+    queueNow.current = queue;
+    tracksNow.current = tracks;
+  }, [queue, tracks]);
+
+  const beginSelection = useCallback((entry: Entry | undefined) => {
+    if (entry === undefined) return;
+    const track = tracksNow.current.get(entry.trackId);
+    const start = audioStarts.current;
+    const allowed = audioEnabledNow.current;
+    const previous = selectionLookup.current;
+    if (
+      previous?.key === entry.key &&
+      previous.epoch === start &&
+      previous.allowed === allowed &&
+      !splitChanged(previous.track, track)
+    )
+      return;
+    const ready = prefetchedAnswer(ahead.current.get(entry.trackId), track)?.state === "ready";
+    selectionLookup.current = {
+      key: entry.key,
+      track,
+      epoch: start,
+      allowed,
+      outcome:
+        allowed && audio.current !== null && !ready && !pendingLookAhead.current.has(entry.trackId)
+          ? firstLookup(entry.trackId)
+          : undefined,
+    };
+  }, []);
 
   const setAudioEnabled = (enabled: boolean) => {
     if (audioEnabledNow.current === enabled) return;
@@ -284,6 +330,7 @@ export function usePlayer(
 
   const restoreSaved = useEffectEvent((saved: Saved | undefined) => {
     if (saved === undefined || saved.queue.entries.length === 0) return;
+    selectionLookup.current = undefined;
     const restored = catalogLoaded ? withoutMissingAlbumSongs(saved.queue, tracks) : saved.queue;
     const entry = current(restored);
     const seconds = entry !== undefined && entry === current(saved.queue) ? saved.seconds : 0;
@@ -315,6 +362,8 @@ export function usePlayer(
 
   // Load the current entry whenever it changes; a later load supersedes an earlier one.
   useEffect(() => {
+    const selected = selectionLookup.current;
+    selectionLookup.current = undefined;
     const element = audio.current;
     if (key !== undefined && playingKey.current === key && loadedKey.current === key) return;
     const boundary = followingBoundary.current;
@@ -326,7 +375,8 @@ export function usePlayer(
       return;
     }
     const load = ++loads.current;
-    const stale = () => load !== loads.current;
+    let canceled = false;
+    const stale = () => canceled || load !== loads.current;
     clearTimeout(ending.current);
     ended.current = undefined;
     if (trackId === undefined) {
@@ -338,22 +388,43 @@ export function usePlayer(
     const restoring = restore.current;
     restore.current = undefined;
     resumeAt.current = restoring;
-    const playOn = audioEnabledNow.current && (restoring === undefined || takenPlaying.current);
-    const start = audioStarts.current;
+    const requestedTrack = trackFor(trackId);
+    const selection = selected?.key === key ? selected : undefined;
+    const initial =
+      selection !== undefined && !splitChanged(selection.track, requestedTrack)
+        ? selection.outcome
+        : undefined;
+    const playOn =
+      audioEnabledNow.current &&
+      selection?.allowed !== false &&
+      (restoring === undefined || takenPlaying.current);
+    const start = selection?.epoch ?? audioStarts.current;
     const canStart = () => playOn && start === audioStarts.current && audioEnabledNow.current;
     const counted = takenCounted.current;
     const carried = takenPlay.current;
     takenPlaying.current = false;
     takenCounted.current = false;
     takenPlay.current = undefined;
-    const requestedTrack = trackFor(trackId);
+    const playAudio = async () => {
+      try {
+        await element.play();
+      } catch (error) {
+        if (!stale() && start === audioStarts.current) fail(key, error);
+      }
+    };
     void (async () => {
       try {
-        const answer = await answerFor(trackId, requestedTrack, ahead.current, () => {
-          if (!stale()) {
-            show(key, { status: { kind: "preparing" } });
-          }
-        });
+        const answer = await answerFor(
+          trackId,
+          requestedTrack,
+          ahead.current,
+          () => {
+            if (!stale()) {
+              show(key, { status: { kind: "preparing" } });
+            }
+          },
+          initial,
+        );
         if (stale()) {
           return;
         }
@@ -412,25 +483,40 @@ export function usePlayer(
                 : { status: { kind: "paused" } }),
           });
           if (element.paused && shouldStart) {
-            await element.play();
+            await playAudio();
           }
           return;
         }
         waitingMetadata.current = true;
         element.src = answer.audio_url;
         if (canStart()) {
-          await element.play();
+          await playAudio();
         } else {
           show(key, { status: { kind: "paused" } });
         }
       } catch (error) {
-        if (!stale() && start === audioStarts.current) {
+        if (!stale()) {
           fail(key, error);
         }
       }
     })();
+    return () => {
+      canceled = true;
+    };
     // A new entry for the same Track is a new play, so its key decides.
   }, [key, trackId]);
+
+  useEffect(() => {
+    selectionLookup.current = undefined;
+  }, [queue]);
+
+  useEffect(() => {
+    const element = audio.current;
+    return () => {
+      selectionLookup.current = undefined;
+      element?.pause();
+    };
+  }, []);
 
   /** Play the current Track on from where it is, if it is loaded and paused. */
   const resume = () => {
@@ -499,11 +585,12 @@ export function usePlayer(
         seek(seconds);
         return;
       }
+      beginSelection(queueNow.current.entries.find((entry) => entry.key === target));
       restore.current = Math.max(0, seconds);
       takenPlaying.current = true;
       dispatch({ type: "jump", key: target });
     },
-    [key, seek],
+    [key, seek, beginSelection],
   );
   const move = useCallback((moving: string, to: number) => {
     dispatch({ type: "move", key: moving, to });
@@ -810,7 +897,7 @@ export function usePlayer(
   const comingTrack = coming?.trackId;
   useEffect(() => {
     if (loaded && comingTrack !== undefined && comingKey !== key) {
-      void lookAhead(comingTrack, trackFor(comingTrack), ahead.current);
+      void lookAhead(comingTrack, trackFor(comingTrack), ahead.current, pendingLookAhead.current);
     }
   }, [albumRevision, loaded, key, comingKey, comingTrack]);
   useEffect(() => {
@@ -900,14 +987,18 @@ export function usePlayer(
     muted,
     playList: (list, start, unitOf) => {
       const entries = list.map((track) => entryOf(track, unitOf));
+      beginSelection(entries[start]);
       dispatch({ type: "play", entries, start, random: Math.random });
     },
     playAll: (list, shuffled, unitOf) => {
+      selectionLookup.current = undefined;
       const entries = list.map((track) => entryOf(track, unitOf));
       dispatch({ type: "playAll", entries, shuffled, random: Math.random });
     },
     playNow: (chosen) => {
-      dispatch({ type: "playNow", entry: entryOf(chosen) });
+      const entry = entryOf(chosen);
+      beginSelection(entry);
+      dispatch({ type: "playNow", entry });
     },
     playNext: (chosen) => {
       dispatch({ type: "playNext", entry: entryOf(chosen) });
@@ -951,6 +1042,7 @@ export function usePlayer(
             play: handedPlay(listening.current),
           },
     take: (handoff, playing) => {
+      selectionLookup.current = undefined;
       const restored = catalogLoaded
         ? withoutMissingAlbumSongs(handoff.queue, tracks)
         : handoff.queue;
@@ -1008,10 +1100,18 @@ async function answerFor(
   track: Track | undefined,
   ahead: Map<number, Prefetched>,
   onPreparing: () => void,
+  initial?: Promise<LookupOutcome>,
 ): Promise<PlaybackAnswer> {
   const early = prefetchedAnswer(ahead.get(trackId), track);
   ahead.delete(trackId);
-  let answer = early?.state === "ready" ? early : await api.playback(trackId);
+  let answer: PlaybackAnswer;
+  if (initial !== undefined) {
+    const outcome = await initial;
+    if ("error" in outcome) throw outcome.error;
+    answer = outcome.answer;
+  } else {
+    answer = early?.state === "ready" ? early : await api.playback(trackId);
+  }
   for (
     let attempt = 1;
     answer.state === "preparing" && attempt <= MAX_PREPARE_ATTEMPTS;
@@ -1042,14 +1142,31 @@ async function lookAhead(
   trackId: number,
   track: Track | undefined,
   ahead: Map<number, Prefetched>,
+  pending: Map<number, number>,
 ): Promise<void> {
   if (prefetchedAnswer(ahead.get(trackId), track) !== undefined) {
     return;
   }
+  pending.set(trackId, (pending.get(trackId) ?? 0) + 1);
   try {
     ahead.set(trackId, { answer: await api.playback(trackId), track });
   } catch {
     // The next Track asks again when its turn comes.
+  } finally {
+    const left = (pending.get(trackId) ?? 1) - 1;
+    if (left === 0) pending.delete(trackId);
+    else pending.set(trackId, left);
+  }
+}
+
+function firstLookup(trackId: number): Promise<LookupOutcome> {
+  try {
+    return api.playback(trackId).then(
+      (answer) => ({ answer }),
+      (error: unknown) => ({ error }),
+    );
+  } catch (error) {
+    return Promise.resolve({ error });
   }
 }
 

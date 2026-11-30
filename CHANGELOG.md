@@ -1058,7 +1058,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Failed sign-ins count per username and address, so the account's owner can
   still sign in from their own device. Before, five failures from anywhere
-  locked the account out everywhere for 15 minutes.
+  locked the account out everywhere for 15 minutes. Fifty failures from any
+  addresses together still refuse the username everywhere for a while.
 - Another site's page can no longer show the player in a frame.
 - A request body larger than its route allows, 8 MiB for most and more for
   uploads, is refused. Before, any body was read whole into memory.

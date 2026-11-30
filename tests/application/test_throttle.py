@@ -74,10 +74,31 @@ def test_failures_from_one_client_leave_the_username_open_to_another(clock: Fake
     throttle.check(ALICE, LAPTOP)
 
 
+def test_fifty_recent_failures_from_any_clients_refuse_the_username_everywhere(
+    clock: FakeClock,
+) -> None:
+    throttle = SignInThrottle(clock)
+    for host in range(10):
+        _fail(throttle, 5, f"192.168.1.{100 + host}")
+
+    with pytest.raises(SignInThrottledError):
+        throttle.check(ALICE, TABLET)
+
+
+def test_forty_nine_recent_failures_from_other_clients_leave_the_username_open(
+    clock: FakeClock,
+) -> None:
+    throttle = SignInThrottle(clock)
+    for host in range(10):
+        _fail(throttle, 5 if host else 4, f"192.168.1.{100 + host}")
+
+    throttle.check(ALICE, TABLET)
+
+
 def test_past_its_limit_the_throttle_forgets_the_client_that_failed_first(
     clock: FakeClock,
 ) -> None:
-    throttle = SignInThrottle(clock, max_tracked=2)
+    throttle = SignInThrottle(clock, max_tracked=3)  # two clients, and Alice from any
     for client in (PHONE, LAPTOP, TABLET):
         _fail(throttle, 5, client)
 
@@ -89,7 +110,7 @@ def test_past_its_limit_the_throttle_forgets_the_client_that_failed_first(
 def test_past_its_limit_the_throttle_forgets_failures_already_over_before_recent_ones(
     clock: FakeClock,
 ) -> None:
-    throttle = SignInThrottle(clock, max_tracked=2)
+    throttle = SignInThrottle(clock, max_tracked=3)  # two clients, and Alice from any
     _fail(throttle, 5, LAPTOP)
     _fail(throttle, 5, PHONE)
     clock.advance(timedelta(minutes=10))

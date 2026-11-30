@@ -11,10 +11,12 @@ from medleyplay.domain.accounts import Username
 from medleyplay.domain.errors import SignInThrottledError
 
 MAX_FAILURES: Final = 5
+MAX_USERNAME_FAILURES: Final = 50
 WINDOW: Final = timedelta(minutes=15)
 MAX_TRACKED: Final = 10_000
 
-type _Key = tuple[Username, str]
+type _Key = tuple[Username, str | None]
+"""A username and the client address it failed from, or None for its failures from any."""
 
 
 class SignInThrottle:
@@ -23,7 +25,9 @@ class SignInThrottle:
     After `max_failures` failures within `window`, sign-ins for that username from
     that client address are refused until the oldest of them is older than
     `window`. Other clients can still sign in as the username, so failing on
-    purpose doesn't lock its owner out. A success clears the failures.
+    purpose from one address doesn't lock its owner out. A success clears that
+    client's failures. After `max_username_failures` from any clients together,
+    the username is refused everywhere, so many addresses can't guess without end.
 
     At most `max_tracked` username and client pairs are kept: past that, failures
     already over go first, then the pairs that failed earliest. State lives in
@@ -35,12 +39,14 @@ class SignInThrottle:
         clock: Clock,
         *,
         max_failures: int = MAX_FAILURES,
+        max_username_failures: int = MAX_USERNAME_FAILURES,
         window: timedelta = WINDOW,
         max_tracked: int = MAX_TRACKED,
     ) -> None:
         """Create a throttle that reads the time from `clock`."""
         self._clock = clock
         self._max_failures = max_failures
+        self._max_username_failures = max_username_failures
         self._window = window.total_seconds()
         self._max_tracked = max_tracked
         self._failures: dict[_Key, deque[float]] = {}
@@ -50,22 +56,26 @@ class SignInThrottle:
         """Raise `SignInThrottledError` when `username` failed too often from `client` recently."""
         now = self._clock().timestamp()
         with self._lock:
-            failures = self._recent((username, client), now)
-            if len(failures) < self._max_failures:
-                return
-            retry_after = failures[0] + self._window - now
-        raise SignInThrottledError(max(1, math.ceil(retry_after)))
+            limits = (
+                (self._recent((username, client), now), self._max_failures),
+                (self._recent((username, None), now), self._max_username_failures),
+            )
+            ends = [
+                failures[0] + self._window for failures, most in limits if len(failures) >= most
+            ]
+        if ends:
+            raise SignInThrottledError(max(1, math.ceil(max(ends) - now)))
 
     def record_failure(self, username: Username, client: str) -> None:
         """Count a failed sign-in for `username` from `client`."""
         now = self._clock().timestamp()
-        key = (username, client)
         with self._lock:
-            failures = self._recent(key, now)
-            if not failures:
-                self._make_room(now)
-                self._failures[key] = failures
-            failures.append(now)
+            for key in ((username, client), (username, None)):
+                failures = self._recent(key, now)
+                if not failures:
+                    self._make_room(now)
+                    self._failures[key] = failures
+                failures.append(now)
 
     def record_success(self, username: Username, client: str) -> None:
         """Forget `username`'s failures from `client`."""

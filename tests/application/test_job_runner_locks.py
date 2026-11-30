@@ -36,6 +36,11 @@ def pid_record(statement: str) -> bool:
     return statement.startswith("UPDATE job SET pid=?")
 
 
+def settling(statement: str) -> bool:
+    """Whether `statement` moves a running Job on to the state its outcome calls for."""
+    return statement.startswith("UPDATE job SET state=?, pid=?")
+
+
 @contextmanager
 def refused_once(units: sessionmaker[Session], which: Callable[[str], bool]) -> Iterator[None]:
     """Refuse the next statement `which` picks, as a database locked too long refuses it."""
@@ -98,3 +103,24 @@ def test_a_job_whose_process_record_is_refused_runs_again_and_finishes_once(
 
     assert (done.job.attempts, jobs.completed) == (0, ["started twice"])
     assert list((tmp_path / "jobs").iterdir()) == []
+
+
+def test_a_job_whose_completion_is_refused_succeeds_once_the_database_lets_it(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    with running_jobs(units, clock, tmp_path / "jobs") as jobs, refused_once(units, settling):
+        job = jobs.submit(EchoJob(text="settled later"))
+        done = jobs.wait_for(job.id, JobState.SUCCEEDED)
+
+    assert (done.job.failure_kind, jobs.completed) == (None, ["settled later"])
+
+
+def test_a_job_whose_failure_record_is_refused_fails_for_its_own_reason(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    request = EchoJob(text="x", say=Say(text="Sign in again.", raises="auth"))
+    with running_jobs(units, clock, tmp_path / "jobs") as jobs, refused_once(units, settling):
+        job = jobs.submit(request)
+        failed = jobs.wait_for(job.id, JobState.FAILED)
+
+    assert (failed.job.failure_kind, failed.job.failure_message) == ("auth", "Sign in again.")

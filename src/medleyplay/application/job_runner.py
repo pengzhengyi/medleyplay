@@ -20,7 +20,7 @@ from typing import Any, Final, Protocol
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_, not_, or_, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay import __version__
@@ -99,6 +99,8 @@ NETWORK_RETRY: Final = timedelta(minutes=1)
 """How long a Job waits after a network failure, or a Keychain that didn't answer."""
 MAX_INTERRUPTIONS: Final = 3
 RECEIPT_SWEEP_INTERVAL: Final = timedelta(hours=1)
+LOCKED_RETRY_DELAYS: Final = (0.1, 0.5, 2.0, 5.0)
+"""Seconds between tries of a settling write the database refused; the last repeats."""
 JOB_MEMORY_LIMIT: Final = 2 * 1024**3
 LOGIN_FILE: Final = "login.txt"
 _NEW_PRIVATE: Final = os.O_CREAT | os.O_EXCL | os.O_WRONLY | OPEN_NOFOLLOW
@@ -902,13 +904,30 @@ class JobRunner:
     def _commit_provider_failure(
         self, running: _Running, outcome: _Outcome, selection: DownloadSelection
     ) -> None:
+        settled = self._retried(
+            partial(self._commit_provider_failure_once, running, outcome, selection)
+        )
+        if settled is None:
+            return
+        outcome, state, kind, others = settled
+        if isinstance(outcome, JobFailed) and kind != HoldReason.UNCERTAIN:
+            self._plugins.record_outcomes(outcome.outcomes)
+        if state is JobState.WAITING and self._network_failed is not None:
+            self._network_failed()
+        for job_id in (*others, running.job_id):
+            self._publish(job_id)
+
+    def _commit_provider_failure_once(
+        self, running: _Running, outcome: _Outcome, selection: DownloadSelection
+    ) -> tuple[_Outcome, JobState, str, Sequence[JobId]] | None:
+        """Settle a provider Job that did not finish; return what to report, if it still ran."""
         others: Sequence[JobId] = ()
         with self._units.begin() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             row = _get(db, running.job_id)
             if row.state != JobState.RUNNING:
                 release_dispatch(db, selection.site, running.job_id)
-                return
+                return None
             if self._route_changed(running, db):
                 outcome = _Interrupted()
             state, kind, message, retry_time = self._provider_disposition(running, outcome, row)
@@ -937,12 +956,7 @@ class JobRunner:
             if kind == "auth":
                 self._refuse_login_in(db, running, row)
             release_dispatch(db, selection.site, running.job_id)
-        if isinstance(outcome, JobFailed) and kind != HoldReason.UNCERTAIN:
-            self._plugins.record_outcomes(outcome.outcomes)
-        if state is JobState.WAITING and self._network_failed is not None:
-            self._network_failed()
-        for job_id in (*others, running.job_id):
-            self._publish(job_id)
+        return outcome, state, kind, others
 
     def _refuse_login_in(self, db: Session, running: _Running, row: JobRow) -> None:
         login = running.login
@@ -970,34 +984,15 @@ class JobRunner:
         except (OSError, UnicodeError, ValidationError) as error:
             self._reject_result(running, f"Its result is unreadable: {error}")
             return False
-        queued: tuple[JobId, ...] = ()
         try:
-            with self._units.begin() as db:
-                if running.provider is not None:
-                    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-                    self._require_provider_current(running, db)
-                    release_dispatch(db, running.provider.site, running.job_id)
-                changed = self._set_in(db, running.job_id, JobState.SUCCEEDED)
-                if changed:
-                    row = _get(db, running.job_id)
-                    completed = kind.complete(db, to_job(row), result)
-                    if completed is not None:
-                        queued = completed.queued
-                        if completed.failure is not None:
-                            row.state = JobState.FAILED
-                            row.failure_kind, row.failure_message = completed.failure
-                    row.finished_at = self._clock()
-                    self._record_completion(
-                        db,
-                        row,
-                        row.finished_at,
-                        completed.diagnostic_reason if completed is not None else None,
-                    )
+            changed, queued = self._retried(partial(self._commit_completion, running, result))
         except _ProviderInterruptedError:
             if running.provider is not None:
                 self._commit_provider_failure(running, _Interrupted(), running.provider)
             return False
-        except Exception as error:  # noqa: BLE001 -- a failed completion fails its Job
+        except Exception as error:  # A failed completion fails its Job.
+            if _is_locked(error):
+                raise
             message = f"Its completion failed: {type(error).__name__}: {error}"
             self._reject_result(running, message, confirmed=not isinstance(error, SQLAlchemyError))
             return False
@@ -1005,6 +1000,39 @@ class JobRunner:
         for job_id in queued:
             self._publish(job_id)
         return changed
+
+    def _commit_completion(
+        self,
+        running: _Running,
+        result: Any,  # noqa: ANN401 -- the result model of the Job's kind
+    ) -> tuple[bool, tuple[JobId, ...]]:
+        """Mark the Job succeeded and apply its result, in one transaction.
+
+        Return whether the Job was still running, and the Jobs its kind queued.
+        """
+        queued: tuple[JobId, ...] = ()
+        with self._units.begin() as db:
+            if running.provider is not None:
+                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+                self._require_provider_current(running, db)
+                release_dispatch(db, running.provider.site, running.job_id)
+            changed = self._set_in(db, running.job_id, JobState.SUCCEEDED)
+            if changed:
+                row = _get(db, running.job_id)
+                completed = running.kind.complete(db, to_job(row), result)
+                if completed is not None:
+                    queued = completed.queued
+                    if completed.failure is not None:
+                        row.state = JobState.FAILED
+                        row.failure_kind, row.failure_message = completed.failure
+                row.finished_at = self._clock()
+                self._record_completion(
+                    db,
+                    row,
+                    row.finished_at,
+                    completed.diagnostic_reason if completed is not None else None,
+                )
+        return changed, queued
 
     def _record_completion(
         self, db: Session, row: JobRow, now: datetime, completion_reason: DownloadReason | None
@@ -1057,14 +1085,20 @@ class JobRunner:
 
     def _fail(self, running: _Running, kind: str, message: str) -> None:
         """Fail the Job for the program's own reason; its kind reacts in the same transaction."""
-        others: Sequence[JobId] = ()
-        try:
+
+        def record() -> tuple[bool, Sequence[JobId]]:
             with self._units.begin() as db:
                 changed = self._set_in(db, running.job_id, JobState.FAILED, failure=(kind, message))
                 if changed and running.kind.on_failure is not None:
                     job = to_job(_get(db, running.job_id))
-                    others = running.kind.on_failure(db, job, kind, message)
-        except Exception as error:  # noqa: BLE001 -- a kind's reaction can't leave the Job running
+                    return changed, running.kind.on_failure(db, job, kind, message)
+            return changed, ()
+
+        try:
+            changed, others = self._retried(record)
+        except Exception as error:  # A kind's reaction can't leave the Job running.
+            if _is_locked(error):
+                raise
             message = f"{message} (Its failure could not be recorded: {type(error).__name__}.)"
             self._settle_failure(running.job_id, kind, message)
             return
@@ -1087,11 +1121,34 @@ class JobRunner:
         return recorded.rowcount == 1
 
     def _set(self, job_id: JobId, state: JobState, **changes: Any) -> bool:  # noqa: ANN401 -- column values
-        with self._units.begin() as db:
-            changed = self._set_in(db, job_id, state, **changes)
+        def write() -> bool:
+            with self._units.begin() as db:
+                return self._set_in(db, job_id, state, **changes)
+
+        changed = self._retried(write)
         if changed:
             self._publish(job_id)
         return changed
+
+    def _retried[T](self, write: Callable[[], T]) -> T:
+        """Run `write` again while the database is locked, until it succeeds or the runner stops.
+
+        Giving up would fail a Job for the database's busy moment, or leave it running with no
+        process. A Job still running when the runner stops is queued again by `recover`.
+        """
+        delays = iter(LOCKED_RETRY_DELAYS)
+        while True:
+            try:
+                return write()
+            except OperationalError as error:
+                if not _is_locked(error) or self._stopping.is_set():
+                    raise
+                delay = next(delays, None)
+                if delay is None:
+                    delay = LOCKED_RETRY_DELAYS[-1]
+                elif delay == LOCKED_RETRY_DELAYS[0]:
+                    _log.warning("The Job runner waits for the database: %s", _described(error))
+            self._stopping.wait(delay)
 
     def _publish(self, job_id: JobId, *, progress: bool = False) -> None:
         if self._events is not None:
@@ -1287,6 +1344,13 @@ def _get(db: Session, job_id: JobId) -> JobRow:
         message = f"There is no Job {job_id}."
         raise LookupError(message)
     return row
+
+
+def _is_locked(error: Exception) -> bool:
+    """Whether SQLite refused a statement only because another connection held the database."""
+    return isinstance(error, OperationalError) and str(error.orig).startswith(
+        ("database is locked", "database table is locked")
+    )
 
 
 def _described(error: Exception) -> str:

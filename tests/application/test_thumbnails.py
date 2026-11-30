@@ -306,6 +306,29 @@ def test_a_thumbnail_written_wrong_is_dropped_and_the_image_marked_unreadable(
     assert [path.name for path in thumbnails.made.iterdir()] == [f"{name}.unreadable"]
 
 
+def test_a_completion_run_again_keeps_the_thumbnails_it_put_in_place(
+    thumbnails: Thumbnails,
+) -> None:
+    job = finished_job(thumbnails)
+    name = "f" * 64
+    work = thumbnails.data / "jobs" / str(job.id)
+    work.mkdir(parents=True)
+    (work / f"{name}-small").write_bytes(jpeg_image("small"))
+    result = MadeThumbnailsResult(
+        images=(Thumbnailed(name=name, status=ThumbnailStatus.OK, made=("small",)),)
+    )
+    kind = make_thumbnails_kind(thumbnails.data / "thumbnails", thumbnails.data / "jobs")
+
+    for _ in range(2):
+        with thumbnails.units.begin() as db:
+            kind.complete(db, job, result)
+
+    assert sorted(path.name for path in thumbnails.made.iterdir()) == [
+        f"{name}-small",
+        f"{name}.made",
+    ]
+
+
 def test_tidying_removes_the_thumbnails_and_marks_of_images_no_longer_kept(
     thumbnails: Thumbnails,
 ) -> None:

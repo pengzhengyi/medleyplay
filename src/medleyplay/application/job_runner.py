@@ -375,15 +375,27 @@ class JobRunner:
 
     def _loop(self) -> None:
         sweep_at = self._clock() + RECEIPT_SWEEP_INTERVAL
+        failing = False
         while not self._stopping.is_set():
-            now = self._clock()
-            if now >= sweep_at:
-                self._sweep_receipts(now)
-                sweep_at = now + RECEIPT_SWEEP_INTERVAL
-            self._promote_waiting()
-            while self._has_room() and not self._stopping.is_set():
-                if not self._start_next():
-                    break
+            try:
+                now = self._clock()
+                if now >= sweep_at:
+                    sweep_at = now + RECEIPT_SWEEP_INTERVAL
+                    self._sweep_receipts(now)
+                self._promote_waiting()
+                while self._has_room() and not self._stopping.is_set():
+                    if not self._start_next():
+                        break
+            except Exception as error:  # noqa: BLE001 -- one failed pass must not end every Job
+                # Another connection may hold the database past the busy timeout, as a
+                # slow disk lets it: the next poll tries again. Said once until it passes.
+                if not failing:
+                    _log.warning("The Job runner tries again after: %s", _described(error))
+                failing = True
+            else:
+                if failing:
+                    _log.info("The Job runner starts Jobs again.")
+                failing = False
             self._wake.wait(self._poll.total_seconds())
             self._wake.clear()
 
@@ -446,10 +458,43 @@ class JobRunner:
             self._settle_failure(job_id, "program", message)
             return True
         if refusal is None:
-            self._launch(
+            self._launch_claimed(
                 job_id, kind, request, None if login_account is None else AccountId(login_account)
             )
         return True
+
+    def _launch_claimed(
+        self, job_id: JobId, kind: AnyJobKind, request: object, login_account: AccountId | None
+    ) -> None:
+        """Launch a claimed Job; if that fails, put it back before saying so."""
+        try:
+            self._launch(job_id, kind, request, login_account)
+        except Exception:
+            self._abandon_launch(job_id)
+            raise
+
+    def _abandon_launch(self, job_id: JobId) -> None:
+        """Put back a Job whose launch failed after its claim, as a stop puts it back.
+
+        A Job already registered as running is held, its process killed, and its
+        supervisor settles it back to the queue; one that isn't is put back here, if the
+        database lets it, or else by the next start's recovery.
+        """
+        with self._lock:
+            running = self._running.get(job_id)
+            if running is not None:
+                running.held = True
+        if running is not None:
+            if running.thread is None:
+                running.process.kill()
+                running.thread = threading.Thread(
+                    target=self._supervise, args=(running,), daemon=True
+                )
+                running.thread.start()
+            return
+        _remove_work_dir(self._jobs_dir / str(job_id))
+        with contextlib.suppress(SQLAlchemyError):
+            self._set(job_id, JobState.QUEUED)
 
     def _closed_lanes(self, now: datetime) -> ColumnElement[bool] | None:
         """Return the Jobs that can't start: those of a lane that is busy or still spacing."""
@@ -1242,6 +1287,13 @@ def _get(db: Session, job_id: JobId) -> JobRow:
         message = f"There is no Job {job_id}."
         raise LookupError(message)
     return row
+
+
+def _described(error: Exception) -> str:
+    """Say what went wrong without the statement or values a database error carries."""
+    if isinstance(error, SQLAlchemyError):
+        return str(getattr(error, "orig", None) or type(error).__name__)
+    return type(error).__name__
 
 
 def _remove_work_dir(work_dir: Path) -> None:

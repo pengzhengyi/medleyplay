@@ -13,6 +13,7 @@ function view(overrides: Partial<MenuView> = {}): MenuView {
     shared: false,
     address: "http://192.168.1.20:8000",
     login: "enabled",
+    update: { kind: "idle" },
     ...overrides,
   };
 }
@@ -118,6 +119,28 @@ describe("the menu-bar menu", () => {
 
     expect(item(items, "Start at Login")).toMatchObject({ checked: true });
     expect(item(items, "Allow in Login Items…")).toMatchObject({ action: "login-settings" });
+  });
+
+  it("offers to check for updates", () => {
+    const items = menuItems(view());
+
+    expect(item(items, "Check for Updates…")).toMatchObject({ enabled: true, action: "check-updates" });
+  });
+
+  it("says it is checking while it checks", () => {
+    const items = menuItems(view({ update: { kind: "checking" } }));
+
+    expect(item(items, "Checking for Updates…").enabled).toBe(false);
+  });
+
+  it("offers the newer release once one is out", () => {
+    const items = menuItems(view({ update: { kind: "available", version: "1.2.0" } }));
+
+    expect(item(items, "Update to medleyplay 1.2.0…")).toMatchObject({
+      enabled: true,
+      action: "open-update",
+    });
+    expect(labels(items)).not.toContain("Check for Updates…");
   });
 
   it("ends with Quit", () => {

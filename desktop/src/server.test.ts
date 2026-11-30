@@ -56,7 +56,14 @@ class FakeChild extends EventEmitter implements Child {
   }
 }
 
-const READY = `{"ready": true, "port": 8000, "pid": 4242, "data_dir": "/Users/a/Music/medleyplay", "version": "0.0.0"}`;
+const READY_FIELDS = {
+  ready: true,
+  port: 8000,
+  pid: 4242,
+  data_dir: "/Users/a/Music/medleyplay",
+  version: "0.0.0",
+};
+const READY = JSON.stringify(READY_FIELDS);
 
 describe("the ready line", () => {
   it("is the server's JSON line saying it is ready", () => {
@@ -69,13 +76,13 @@ describe("the ready line", () => {
   });
 
   it("names the server's log file when it captures one", () => {
-    const line = READY.replace("}", ', "log": "/tmp/medleyplay-501-ab/server.log"}');
+    const line = JSON.stringify({ ...READY_FIELDS, log: "/tmp/medleyplay-501-ab/server.log" });
 
     expect(readyLine(line)?.log).toBe("/tmp/medleyplay-501-ab/server.log");
   });
 
   it("names no log file for a server that captures none", () => {
-    expect(readyLine(READY.replace("}", ', "log": null}'))).not.toHaveProperty("log");
+    expect(readyLine(JSON.stringify({ ...READY_FIELDS, log: null }))).not.toHaveProperty("log");
   });
 
   it.each([

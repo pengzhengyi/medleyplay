@@ -228,7 +228,7 @@ describe("album contents stay current", () => {
       );
       expect(album.querySelector(".cover img")).toHaveAttribute(
         "src",
-        "/api/covers/new-cover?size=medium&recipe=1",
+        "/api/covers/new-cover?size=medium&recipe=2",
       );
       expect(album.closest("li")).not.toHaveClass("favorite");
       expect(within(gallery).queryByRole("link", { name: /Supercell/ })).not.toBeInTheDocument();
@@ -411,7 +411,7 @@ describe("artist contents stay current", () => {
     const href = original.getAttribute("href");
     expect(original.querySelector(".avatar img")).toHaveAttribute(
       "src",
-      "/api/covers/first-photo?size=medium&recipe=1",
+      "/api/covers/first-photo?size=medium&recipe=2",
     );
     const updated = { ...known, shown_as: "Ryo the musician", photo: "second-photo" };
 
@@ -421,7 +421,7 @@ describe("artist contents stay current", () => {
     expect(artist).toHaveAttribute("href", href);
     expect(artist.querySelector(".avatar img")).toHaveAttribute(
       "src",
-      "/api/covers/second-photo?size=medium&recipe=1",
+      "/api/covers/second-photo?size=medium&recipe=2",
     );
     rerender(
       <CurrentView
@@ -825,7 +825,7 @@ describe("the views", () => {
 
     expect(melt?.querySelector(".cover img")).toHaveAttribute(
       "src",
-      "/api/covers/supercell?size=small&recipe=1",
+      "/api/covers/supercell?size=small&recipe=2",
     );
   });
 
@@ -836,7 +836,7 @@ describe("the views", () => {
 
     expect(supercell.querySelector(".cover img")).toHaveAttribute(
       "src",
-      "/api/covers/supercell?size=medium&recipe=1",
+      "/api/covers/supercell?size=medium&recipe=2",
     );
   });
 
@@ -1882,7 +1882,7 @@ describe("an artist's page", () => {
     await waitFor(() => {
       expect(ryo.querySelector(".avatar img")).toHaveAttribute(
         "src",
-        "/api/covers/ryo-photo?size=medium&recipe=1",
+        "/api/covers/ryo-photo?size=medium&recipe=2",
       );
     });
     const unlinked = screen.getByRole("link", { name: /ルワン/u });
@@ -1901,7 +1901,7 @@ describe("an artist's page", () => {
     await waitFor(() => {
       expect(ryo.querySelector("img")).toHaveAttribute(
         "src",
-        "/api/covers/ryo-photo?size=small&recipe=1",
+        "/api/covers/ryo-photo?size=small&recipe=2",
       );
     });
   });

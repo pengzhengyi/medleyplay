@@ -92,7 +92,7 @@ export function kindSettled(reason: KindReason): boolean {
  * The number of how the server makes thumbnails: their sizes, quality, and rules. A
  * thumbnail's URL carries it, so a new recipe reaches browsers that kept the old one.
  */
-export const THUMBNAIL_RECIPE = 1;
+export const THUMBNAIL_RECIPE = 2;
 
 /**
  * How large a cover is shown: a `small` thumbnail (128 pixels) in a song row or the

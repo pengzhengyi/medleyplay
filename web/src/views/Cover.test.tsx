@@ -17,7 +17,7 @@ describe("a cover", () => {
 
     expect(container.querySelector("img")).toHaveAttribute(
       "src",
-      `/api/covers/${BREMEN}?size=small&recipe=1`,
+      `/api/covers/${BREMEN}?size=small&recipe=2`,
     );
   });
 

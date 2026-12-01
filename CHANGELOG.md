@@ -1063,6 +1063,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cover thumbnails are made once more, replacing any magenta and green striped
+  ones that a Mac app built from source on an Intel Mac made, which browsers kept.
 - Failed sign-ins count per username and address, so the account's owner can
   still sign in from their own device. Before, five failures from anywhere
   locked the account out everywhere for 15 minutes. Fifty failures from any

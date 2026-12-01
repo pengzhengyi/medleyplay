@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import {
@@ -13,6 +13,12 @@ import {
   trackOf,
 } from "../testing/server";
 import { LanguageSelect } from "./LanguageSelect";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

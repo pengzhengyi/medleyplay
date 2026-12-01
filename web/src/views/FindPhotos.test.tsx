@@ -1,11 +1,17 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { MissingPhoto } from "../api";
 import { toDoOf } from "../library/cleanUp";
 import { serve } from "../testing/server";
 import { CleanUpView } from "./CleanUpView";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 const FIND = "POST /api/artist-photos/find";
 

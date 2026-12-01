@@ -181,7 +181,8 @@ electron-builder's `extraResources`:
   binaries on, each release carries the exact source tarball and the script that
   built it beside the DMG, listed in `SHA256SUMS`.
 - **Size,** measured in CI and recorded on each run: about 190 MB to download
-  and 480 MB installed, most of it Electron and Python. The app's Python leaves out
+  for either Mac, and 480 MB installed on Apple silicon, 495 MB on Intel, most of it
+  Electron and Python. The app's Python leaves out
   what nothing runs (pip, the C headers, the shared CPython library beside an interpreter
   that has CPython built in, and Tk), and Electron keeps only the English and
   Simplified Chinese words the player speaks.

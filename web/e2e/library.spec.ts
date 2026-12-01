@@ -216,7 +216,7 @@ test("a song's menu adds it to a new Playlist, and then another song to the same
   ).toHaveCount(2);
 });
 
-test("the song playing has a menu too, which goes to its album", async ({ page }) => {
+test("the song playing has a menu too, which goes to its album and artist", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Alpha", exact: true }).click();
   const player = page.getByRole("region", { name: "Player" });
@@ -227,6 +227,15 @@ test("the song playing has a menu too, which goes to its album", async ({ page }
   await page.getByRole("menuitem", { name: "Go to album" }).click();
   await expect(page.getByRole("heading", { name: "Unknown album" })).toBeVisible();
   expect(page.url()).toContain("#/album?");
+
+  await player.getByRole("button", { name: "More actions for Alpha" }).click();
+  await page.getByRole("menuitem", { name: "Go to artist" }).click();
+  await expect(page.getByRole("heading", { name: "Unknown artist" })).toBeVisible();
+  await player.getByRole("button", { name: "Next", exact: true }).click();
+
+  await expect(player.getByText("Bravo", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unknown artist" })).toBeVisible();
+  await expect(row(page, "Bravo")).toHaveAttribute("aria-current", "true");
 });
 
 test("a laptop's view keeps room for each song's title beside its cover", async ({ page }) => {

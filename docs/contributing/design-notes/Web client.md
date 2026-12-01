@@ -147,12 +147,12 @@ therefore still includes catalog work for each distinct album.
 
 ### Acceptance
 
-- [ ] Artist and album results preserve the canonical helpers' membership,
+- [x] Artist and album results preserve the canonical helpers' membership,
   order, names, split-file resolution, and picture hints.
-- [ ] Queue changes reuse the reader's song list and artist indexes; catalog
+- [x] Queue changes reuse the reader's song list and artist indexes; catalog
   and artist-link changes immediately replace stale data.
-- [ ] Idle preparation and one-off cover validation build no artist index.
-- [ ] Repeated selections and unknown queries retain no page-query history.
+- [x] Idle preparation and one-off cover validation build no artist index.
+- [x] Repeated selections and unknown queries retain no page-query history.
 - [ ] Measured work falls without slowing first use, refresh, browser feedback,
   or playback, and without material memory growth.
 

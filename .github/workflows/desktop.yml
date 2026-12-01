@@ -45,6 +45,7 @@ jobs:
             app: release/mac/medleyplay.app
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    # Both legs set it, from the same package-lock, so either's value is the same.
     outputs:
       electron: ${{ steps.electron.outputs.version }}
 

@@ -169,6 +169,7 @@ jobs:
           cd release
           ls ffmpeg-*.tar.xz ffmpeg-*-build.sh
           shasum -a 256 *.dmg *.zip ffmpeg-*
+          du -h *.dmg | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the release files
         if: startsWith(github.ref, 'refs/tags/desktop-v')

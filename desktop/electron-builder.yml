@@ -36,6 +36,11 @@ mac:
   identity: "-"
   hardenedRuntime: false
   minimumSystemVersion: "13.0"
+  # Electron's own words, as in a text field's context menu, in the languages the player
+  # speaks; the other 200 or so add 8 MB.
+  electronLanguages:
+    - en
+    - zh_CN
   target:
     - target: dmg
     - target: zip

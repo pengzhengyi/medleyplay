@@ -115,11 +115,18 @@ The parts that stay lazy are the large or rarely used ones:
 | --- | --- | --- |
 | The list editor | 354 KB | the Songs panel's list mode |
 | Settings | 85 KB | the rail |
+| The picture editor | 50 KB | a cover or a photo, *Edit details*, *Edit album*, Clean up |
 | Clean up | 44 KB | the rail |
 | The Songs panel | 30 KB | *Edit details* |
 | Listen on a device | 27 KB | the player |
 | The Lyrics panel | 13 KB | *Edit details* |
 | Insights | 7 KB | the rail |
+| Download details | 4 KB | a song's menu, the Downloaded view |
+
+The picture editor and Download details are opened through `views/dialogs.tsx`,
+which takes each dialog's own props, so the places that open them don't change.
+Download details opens from a song's menu, which hides the rest of the page while it
+closes, so its frame goes on the page's body, as the dialog itself does.
 
 ## A frame for each lazy part
 
@@ -135,6 +142,7 @@ is the part's frame. The outer `fallback={null}` goes.
 | Part | Frame |
 | --- | --- |
 | Listen on a device | `DialogOpening` with its title and ✕ |
+| The picture editor, Download details | `DialogOpening` with the dialog's own heading, such as *Replace album cover*, and ✕ |
 | The Songs and Lyrics panels | A busy line in the panel; *Edit details* stays open, with focus where it was |
 | The list editor | `Opening the list…`, as today, now with its own boundary, so a failure leaves the Songs panel and its edits |
 | Settings, Clean up, Insights | `Loading…` in the view, as today |
@@ -174,7 +182,8 @@ its first content, `preloadWhenIdle` loads each remaining lazy part in turn, eac
 with `whenIdle` from `library/stages.ts`, the helper the staged first load already
 uses:
 
-1. Listen on a device, the Lyrics panel, the Songs panel.
+1. Listen on a device, the picture editor, Download details, the Lyrics panel,
+   the Songs panel.
 2. Settings, Clean up, Insights.
 3. The list editor.
 

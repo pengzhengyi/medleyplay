@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useContext } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
@@ -36,6 +36,12 @@ import {
 import { EditDetails } from "./EditDetails";
 import { LanguageSelect } from "./LanguageSelect";
 import { SongsControlsContext } from "./songsControls";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 const ALBUM_FILE = trackOf(7, "ケビョウニンゲン");
 

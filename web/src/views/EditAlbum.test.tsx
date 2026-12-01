@@ -1,11 +1,17 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Track } from "../api";
 import { albumCoversOf, serve, trackOf } from "../testing/server";
 import { EditAlbum } from "./EditAlbum";
 import { LanguageSelect } from "./LanguageSelect";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 /** *Supercell*, two songs of their own that agree on all but the year. */
 const SUPERCELL: readonly Track[] = [

@@ -1,12 +1,18 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { ArtistSuggestionState, KnownArtist } from "../api";
 import { artistSuggestionOf, knownArtistOf, serve } from "../testing/server";
 import { AiSetUpContext } from "./aiSetUp";
 import { EditArtist } from "./EditArtist";
 import { MAX_PICTURE_BYTES } from "./PictureEditor";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 /** The Beatles, with Wikidata's photo, going by 披头士 and 甲壳虫乐队 too. */
 const BEATLES: KnownArtist = knownArtistOf("b10bbbfc", "The Beatles", {

@@ -25,21 +25,22 @@ from medleyplay.console_commands import DataDir, add_console_commands, repl_sess
 from medleyplay.console_config import add_config_commands
 from medleyplay.console_lifecycle import add_server_commands, add_service_commands
 from medleyplay.console_logs import capture_logs, server_log
-from medleyplay.console_names import InstanceName, select_folder
 from medleyplay.console_preview import DryRun, preview
+from medleyplay.console_profiles import AsName, LaunchPort, ProfileName, resolve_profile
 from medleyplay.domain.devices import Admission
 from medleyplay.domain.errors import MedleyplayError
-from medleyplay.exit_codes import FOLDER_IN_USE, PORT_BUSY
+from medleyplay.exit_codes import FOLDER_IN_USE, PORT_BUSY, SERVER_NAME_BUSY
 from medleyplay.local_runtime import (
     DataFolderInUseError,
+    LiveNameInUseError,
     LocalControlError,
     allocate_server_id,
     data_access,
+    hold_live_name,
     private_runtime,
 )
 from medleyplay.persistence.database import database_path
 from medleyplay.server import (
-    DEFAULT_PORT,
     NO_STANDARD_INPUT,
     AlreadyRunningError,
     Settings,
@@ -171,12 +172,11 @@ def _invoke(app: typer.Typer, argv: Sequence[str] | None) -> int:
         app(args=None if argv is None else list(argv), prog_name="medleyplay")
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else 1
-    except (AlreadyRunningError, DataFolderInUseError) as error:
+    except (AlreadyRunningError, DataFolderInUseError, PortBusyError, LiveNameInUseError) as error:
         typer.echo(safe_text(str(error)), err=True)
-        return FOLDER_IN_USE
-    except PortBusyError as error:
-        typer.echo(safe_text(str(error)), err=True)
-        return PORT_BUSY
+        if isinstance(error, PortBusyError):
+            return PORT_BUSY
+        return SERVER_NAME_BUSY if isinstance(error, LiveNameInUseError) else FOLDER_IN_USE
     except (ConfigError, LocalControlError) as error:
         typer.echo("\n".join(safe_text(line) for line in str(error).split("\n")), err=True)
         return 1
@@ -199,7 +199,7 @@ def _add_server_commands(
         no_args_is_help=True,
     )
     app.add_typer(group, name="server")
-    add_server_commands(group, lambda folder: settings(folder).data_dir)
+    add_server_commands(group, lambda folder: settings(folder).data_dir, platform)
 
     @app.command("serve", hidden=True)
     @group.command("run")
@@ -207,9 +207,10 @@ def _add_server_commands(
         context: typer.Context,
         *,
         data_dir: DataDir = None,
-        name: InstanceName = None,
+        profile: ProfileName = None,
+        as_name: AsName = None,
         host: str | None = None,
-        port: Annotated[int, typer.Option(min=1, max=65535)] = DEFAULT_PORT,
+        port: LaunchPort = None,
         share_app: Path | None = None,
         safe_mode: bool = False,
         console: Annotated[bool, typer.Option(help="Enable the private local console.")] = False,
@@ -237,10 +238,9 @@ def _add_server_commands(
         dry_run: DryRun = False,
     ) -> None:
         """Run the foreground server."""
-        if name is not None:
-            data_dir = select_folder(
-                context, lambda folder: settings(folder).data_dir, data_dir, name
-            )
+        data_dir, port, live_name, share_app = resolve_profile(
+            context, profile, data_dir, port, as_name, share_app
+        )
         selected = settings(data_dir)
         if not selected.data_dir_chosen and selected.data_dir == former_data_dir(platform):
             typer.echo(f"Using {selected.data_dir}. See medleyplay migrate plan.", err=True)
@@ -255,6 +255,7 @@ def _add_server_commands(
             capture_log=capture_log,
             stop_on_stdin_close=stop_on_stdin_close,
             announce_ready=announce_ready,
+            live_name=live_name,
         )
         selected, listen = _listen_settings(selected, host, share_app, platform)
         if preview(
@@ -263,7 +264,12 @@ def _add_server_commands(
             "server.run",
             f"Listen at {listen}:{port}.",
             dry_run=dry_run,
-            options={"console": console, "safe_mode": safe_mode},
+            options={
+                "console": console,
+                "safe_mode": safe_mode,
+                "name": live_name,
+                **({"share_app": str(selected.share_app)} if selected.share_app else {}),
+            },
         ):
             return
         serve(selected, listen, port)
@@ -357,17 +363,20 @@ def _add_sharing(app: typer.Typer, settings: SelectSettings, platform: str) -> N
     @group.command("start")
     def start_sharing(
         context: typer.Context,
-        address: str,
-        port: Annotated[int, typer.Option(min=1, max=65535)] = DEFAULT_PORT,
+        address: Annotated[str | None, typer.Argument(help="Private IPv4 address to bind.")] = None,
+        port: LaunchPort = None,
         *,
         dry_run: DryRun = False,
     ) -> None:
-        """Start the LAN listener on the given private address."""
+        """Start the LAN listener on one detected or explicitly selected private address."""
+        endpoint = address if address is not None else "the detected private LAN address"
+        detail = f"Start the LAN listener on {endpoint}"
+        detail += f" at port {port}." if port is not None else " at the server's port."
         if preview(
             context,
             context.obj.data_dir,
             "share.start",
-            f"Start the LAN listener at {address}:{port}.",
+            detail,
             dry_run=dry_run,
         ):
             return
@@ -477,6 +486,8 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
             _run_without_console(settings, host, port, stack)
             return
         listener, path = stack.enter_context(bind_console(settings.data_dir))
+        if settings.live_name is not None:
+            stack.enter_context(hold_live_name(settings.live_name))
         # Bound before anything starts, so a port another program holds is refused cleanly.
         live = (
             stack.enter_context(bind_listener(host, port)) if settings.share_app is None else None
@@ -502,6 +513,7 @@ def _run_server(settings: Settings, host: str, port: int) -> None:  # pragma: no
                 shutdown=stop,
                 captured=settings.capture_log,
                 server_id=server_id,
+                name=settings.live_name,
             ),
         )
         config.app = local
@@ -617,7 +629,7 @@ def _share(
     platform: str,
     *,
     address: str | None = None,
-    port: int = DEFAULT_PORT,
+    port: int | None = None,
 ) -> int:
     from medleyplay.lan_sharing import ShareRequest, share_command  # noqa: PLC0415
 

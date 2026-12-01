@@ -8,7 +8,12 @@ import pytest
 
 from medleyplay import console_logs, local_runtime
 from medleyplay.__main__ import main
-from medleyplay.console_client import ConsoleClient, ConsoleUnavailableError, Readiness
+from medleyplay.console_client import (
+    ConsoleClient,
+    ConsoleTargetChangedError,
+    ConsoleUnavailableError,
+    Readiness,
+)
 from medleyplay.console_logs import capture_logs, read_server_log
 from medleyplay.local_runtime import private_runtime
 
@@ -87,3 +92,60 @@ def test_no_captured_log_gives_actionable_feedback_when_runtime_does_not_exist(
 
     assert "No captured log exists" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
+
+
+def test_log_watch_does_not_emit_a_successors_output_from_the_same_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_runtime, "_ROOT", tmp_path)
+    folder = tmp_path / "library"
+    private_runtime(folder, create=True)
+    generation = "original"
+    logger = logging.getLogger("test.successor")
+    received: list[bytes] = []
+
+    def ready(_: ConsoleClient, *, timeout: float = 5) -> Readiness:
+        return Readiness(42, "0.0.0", generation=generation, captured=True, server_id=7)
+
+    def start_successor(_: float) -> None:
+        nonlocal generation
+        generation = "replacement"
+        logger.info("new server")
+
+    monkeypatch.setattr(ConsoleClient, "ready", ready)
+    monkeypatch.setattr(time, "sleep", start_successor)
+    with capture_logs(folder):
+        logger.info("previous server")
+
+        read_server_log(folder, 0, received.append, watch=True, server_id=7)
+
+    assert received == []
+
+
+def test_log_watch_exits_when_a_successor_holds_the_lock_but_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_runtime, "_ROOT", tmp_path)
+    monkeypatch.setattr(console_logs, "console_running", lambda _: True)
+    folder = tmp_path / "library"
+    private_runtime(folder, create=True)
+    replaced = False
+
+    def ready(_: ConsoleClient, *, timeout: float = 5) -> Readiness:
+        if replaced:
+            raise ConsoleTargetChangedError
+        return Readiness(42, "0.0.0", generation="original", captured=True, server_id=7)
+
+    def start_successor(_: float) -> None:
+        nonlocal replaced
+        assert not replaced, "The log watch must end when a newer process answers."
+        replaced = True
+
+    monkeypatch.setattr(ConsoleClient, "ready", ready)
+    monkeypatch.setattr(time, "sleep", start_successor)
+    received: list[bytes] = []
+    with capture_logs(folder):
+        read_server_log(folder, 0, received.append, watch=True, server_id=7)
+
+    assert replaced
+    assert received == []

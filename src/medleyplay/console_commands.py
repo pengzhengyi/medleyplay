@@ -18,7 +18,7 @@ from rich.text import Text
 
 from medleyplay.config import CONFIG_FILE, ConfigError, load_config
 from medleyplay.console_client import ConsoleClient, ConsoleSessionExpiredError, observe, safe_text
-from medleyplay.console_names import InstanceName, ServerId, names_by_folder, select_folder
+from medleyplay.console_names import InstanceName, ServerId, select_server
 from medleyplay.console_presentation import print_details, print_storage
 from medleyplay.console_preview import DryRun, dry_run_requested, preview
 from medleyplay.console_service import MacService
@@ -85,7 +85,8 @@ class _Target:
             self.client().ready()
         saved = sessions.pop(self.directory, None)
         if saved is not None:
-            saved[1].close()
+            with saved[1].pinned(self.server_id):
+                saved[1].close()
         return saved is not None
 
     @staticmethod
@@ -109,7 +110,8 @@ class _Target:
                 if self.server_id is not None:
                     client.ready()
                 try:
-                    yield saved[1]
+                    with saved[1].pinned(self.server_id):
+                        yield saved[1]
                 except ConsoleSessionExpiredError as error:
                     sessions.pop(client.data_dir)[1].close()
                     message = "Sign-in expired or the server restarted. Run server login again."
@@ -192,10 +194,9 @@ def add_console_commands(
         dry_run: DryRun = False,
     ) -> None:
         """Check readiness. Example: medleyplay status --json."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
-        target = _Target(folder, username, password_stdin, machine, server_id)
-        reply = status_of(folder, server_id=server_id)
-        reply["name"] = names_by_folder().get(folder)
+        selected = select_server(context, locate, data_dir, name, server_id)
+        target = _Target(selected.folder, username, password_stdin, machine, selected.server_id)
+        reply = status_of(selected.folder, server_id=selected.server_id)
         if (
             (username is not None or password_stdin)
             and reply["state"] == "ready"
@@ -260,8 +261,10 @@ def _add_storage(app: typer.Typer, locate: Locate) -> None:
         password_stdin: ReadPassword = False,
         _dry_run: DryRun = False,
     ) -> None:
-        folder = select_folder(context, locate, data_dir, name, server_id)
-        context.obj = _Target(folder, username, password_stdin, machine, server_id)
+        selected = select_server(context, locate, data_dir, name, server_id)
+        context.obj = _Target(
+            selected.folder, username, password_stdin, machine, selected.server_id
+        )
         if context.invoked_subcommand is None:
             target: _Target = context.obj
             if not target.preview(context, "storage", "Read the storage and policy summary."):
@@ -303,8 +306,10 @@ def _add_downloads(app: typer.Typer, locate: Locate) -> None:
         password_stdin: ReadPassword = False,
         _dry_run: DryRun = False,
     ) -> None:
-        folder = select_folder(context, locate, data_dir, name, server_id)
-        context.obj = _Target(folder, username, password_stdin, machine, server_id)
+        selected = select_server(context, locate, data_dir, name, server_id)
+        context.obj = _Target(
+            selected.folder, username, password_stdin, machine, selected.server_id
+        )
 
     @group.command("list")
     def listing(context: typer.Context, *, dry_run: DryRun = False) -> None:

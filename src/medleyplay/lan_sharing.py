@@ -67,7 +67,7 @@ class ShareRequest(BaseModel):
 
     action: Literal["start", "stop", "status"]
     address: str | None = None
-    port: int = Field(default=8000, ge=1, le=MAX_LAN_PORT)
+    port: int | None = Field(default=None, ge=1, le=MAX_LAN_PORT)
 
 
 class ShareReply(BaseModel):
@@ -185,11 +185,7 @@ class ShareControl:
             if request.action == "stop":
                 await policy.stop()
             elif request.action == "start":
-                if request.address is None:
-                    return ShareReply(message="Provide a private IPv4 address.", ok=False)
-                return ShareReply(
-                    message=await policy.start(address=request.address, port=request.port)
-                )
+                return ShareReply(message=await policy.start_manual(request.address, request.port))
         except MedleyplayError as error:
             return ShareReply(message=str(error), ok=False)
         return ShareReply(message=policy.address() or "LAN sharing is off.")
@@ -269,7 +265,7 @@ def share_command(data_dir: Path, request: ShareRequest) -> ShareReply:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(_CONTROL_TIMEOUT)
             client.connect(str(_control_socket(data_dir)))
-            client.sendall(request.model_dump_json().encode() + b"\n")
+            client.sendall(request.model_dump_json(exclude_none=True).encode() + b"\n")
             with client.makefile("rb") as stream:
                 return ShareReply.model_validate_json(stream.readline(_CONTROL_LIMIT))
     except (OSError, ValidationError) as error:

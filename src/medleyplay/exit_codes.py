@@ -11,3 +11,6 @@ FOLDER_IN_USE: Final = 10
 
 PORT_BUSY: Final = 11
 """Another program holds the port the server was asked to listen on."""
+
+SERVER_NAME_BUSY: Final = 12
+"""Another server holds the requested live name."""

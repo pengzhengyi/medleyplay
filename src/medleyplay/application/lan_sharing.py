@@ -97,6 +97,7 @@ class _Start:
     port: int
     address: str | None = None
     reason: Literal["manual", "auto", "startup"] = "manual"
+    detected_address: bool = False
 
 
 def connection_stamp(connection: LanConnection | None) -> str | None:
@@ -116,11 +117,14 @@ class LanSharing:
         listener: ShareListener,
         probe: Callable[[str | None], LanConnection | None],
         set_up: Callable[[], bool],
+        *,
+        manual_probe: Callable[[], LanConnection | None] | None = None,
     ) -> None:
         """Use `probe` to verify the connection before and after the helper starts."""
         self._profiles = profiles
         self._listener = listener
         self._probe = probe
+        self._manual_probe = manual_probe
         self._set_up = set_up
         self._lock = asyncio.Lock()
         self._closed = asyncio.Event()
@@ -220,20 +224,35 @@ class LanSharing:
         self, observed: str | None = None, *, address: str | None = None, port: int | None = None
     ) -> str:
         """Start explicitly on the observed current connection or a CLI address."""
+        return await self._start(observed, address, port)
+
+    async def start_manual(self, address: str | None, port: int | None) -> str:
+        """Start a one-time share from the private CLI, discovering an omitted address."""
+        return await self._start(None, address, port, detect_address=address is None)
+
+    async def _start(
+        self,
+        observed: str | None,
+        address: str | None,
+        port: int | None,
+        *,
+        detect_address: bool = False,
+    ) -> str:
         generation = self._generation
         async with self._lock:
             if not await asyncio.to_thread(self._set_up):
                 message = "Finish setup on the Mac before enabling LAN sharing."
                 raise ConflictError(message)
-            current = await self._read(address)
-            if address is None and connection_stamp(current) != observed:
-                raise ConflictError(_CONNECTION_CHANGED)
-            if current is None or (address is not None and address != current.address):
-                message = "Medleyplay cannot identify the network for this address."
-                raise ConflictError(message)
+            current = await self._start_connection(observed, address, detect_address=detect_address)
+            if detect_address:
+                address = current.address
             self._require_permitted(await self._profile(current), allow_unsaved=address is not None)
             attempt = _Start(
-                current, generation, port if port is not None else self._listener.port, address
+                current,
+                generation,
+                port if port is not None else self._listener.port,
+                address,
+                detected_address=detect_address,
             )
             work = self._begin(attempt)
         url = await asyncio.shield(work) if work is not None else None
@@ -241,6 +260,26 @@ class LanSharing:
             message = "Could not start LAN sharing. Check its status in Network settings."
             raise ConflictError(message)
         return url
+
+    async def _start_connection(
+        self, observed: str | None, address: str | None, *, detect_address: bool
+    ) -> LanConnection:
+        if detect_address:
+            current = await self._detect()
+            if current is None:
+                message = "No eligible private LAN address found. Check the Mac's connection."
+                raise ConflictError(message)
+            return current
+        current = await self._read(address)
+        if address is None and connection_stamp(current) != observed:
+            raise ConflictError(_CONNECTION_CHANGED)
+        if current is None or (address is not None and address != current.address):
+            message = "Medleyplay cannot identify the network for this address."
+            raise ConflictError(message)
+        return current
+
+    async def _detect(self) -> LanConnection | None:
+        return await asyncio.to_thread(self._manual_probe) if self._manual_probe else None
 
     async def stop(self) -> None:
         """Invalidate a pending start before waiting for its work or the live listener."""
@@ -351,7 +390,7 @@ class LanSharing:
             async with self._lock:
                 if not self._wanted(attempt):
                     return False
-                current = await self._read(attempt.address)
+                current = await self._verify_connection(attempt)
                 if current != attempt.connection:
                     if self._wanted(attempt):
                         self._issue = ShareIssue.NETWORK_CHANGED
@@ -366,6 +405,14 @@ class LanSharing:
                     return True
             await asyncio.gather(*(gate.wait() for gate in pending_off))
         return False
+
+    async def _verify_connection(self, attempt: _Start) -> LanConnection | None:
+        if not attempt.detected_address:
+            return await self._read(attempt.address)
+        try:
+            return await self._detect()
+        except ConflictError:
+            return None
 
     @staticmethod
     def _allows_start(attempt: _Start, profile: LanProfile | None) -> bool:

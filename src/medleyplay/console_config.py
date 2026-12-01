@@ -19,7 +19,7 @@ from medleyplay.console_commands import (
     _Target,
     require_confirmation,
 )
-from medleyplay.console_names import InstanceName, ServerId, select_folder
+from medleyplay.console_names import InstanceName, ServerId, select_server
 from medleyplay.console_presentation import print_rows
 from medleyplay.console_preview import DryRun, dry_run_requested
 from medleyplay.console_settings import CONFIG_PATH, LiveKey, LiveSetting, LiveValue
@@ -34,6 +34,15 @@ _KEY = Annotated[str, typer.Argument(help="A qualified key shown by config list.
 class _Scope(StrEnum):
     LIVE = "live"
     STARTUP = "startup"
+
+
+def _check_startup_selector(scope: _Scope | None, *, live: bool) -> _Scope | None:
+    if not live:
+        return scope
+    if scope is _Scope.STARTUP:
+        message = "Use --data-dir to inspect startup settings, not a live server selector."
+        raise LocalControlError(message)
+    return _Scope.LIVE
 
 
 def add_config_commands(app: typer.Typer, locate: Locate) -> None:
@@ -54,13 +63,8 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         password_stdin: bool,
         machine: bool = False,
     ) -> _Target:
-        return _Target(
-            select_folder(context, locate, data_dir, name, server_id),
-            username,
-            password_stdin,
-            machine,
-            server_id,
-        )
+        selected = select_server(context, locate, data_dir, name, server_id)
+        return _Target(selected.folder, username, password_stdin, machine, selected.server_id)
 
     @group.command("list")
     def list_config(  # noqa: PLR0913 -- options form the public command
@@ -76,6 +80,7 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         dry_run: DryRun = False,
     ) -> None:
         """List supported values. Filter with --scope startup or --scope live."""
+        scope = _check_startup_selector(scope, live=name is not None or server_id is not None)
         selected = target(
             context,
             data_dir,
@@ -116,6 +121,10 @@ def add_config_commands(app: typer.Typer, locate: Locate) -> None:
         dry_run: DryRun = False,
     ) -> None:
         """Show the current value, default, source, allowed values, and effect."""
+        _check_startup_selector(
+            _Scope.STARTUP if key in _STARTUP else _Scope.LIVE,
+            live=name is not None or server_id is not None,
+        )
         selected = target(
             context,
             data_dir,

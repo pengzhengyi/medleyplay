@@ -13,6 +13,7 @@
 # licenses ask to travel with it. python-build-standalone keeps those only in the
 # full archive of the same build, so they're fetched from it, checked against the
 # release's SHA256SUMS, and put in licenses/.
+# cspell:ignore dynload itcl libtcl libpython otool pydoc
 set -euo pipefail
 
 PYTHON="3.14"

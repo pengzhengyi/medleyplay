@@ -26,6 +26,7 @@ import { type AiProvider, api } from "../api";
 import { useFormattingLocale, useWords } from "../locale";
 import { classOf, useNote } from "../useNote";
 import { useNow } from "../useNow";
+import { SecretInput } from "./SecretInput";
 
 type Editing = "model" | "key" | "remove" | null;
 
@@ -342,19 +343,17 @@ export function AiProviderCard({
         <form className="ai-provider-row" onSubmit={saveKey}>
           {editing === "key" ? (
             <>
-              <label className="mark-name">
-                {t("New key")}
-                <input
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={512}
-                  value={key}
-                  onChange={(event) => {
-                    setKey(event.target.value);
-                  }}
-                />
-              </label>
+              <SecretInput
+                labelClassName="mark-name"
+                label={t("New key")}
+                secret="key"
+                autoComplete="off"
+                maxLength={512}
+                value={key}
+                onChange={(event) => {
+                  setKey(event.target.value);
+                }}
+              />
               <span className="ai-provider-actions">
                 <button
                   type="submit"

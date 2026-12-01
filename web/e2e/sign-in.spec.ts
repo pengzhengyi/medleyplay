@@ -9,7 +9,7 @@ test("signing in shows the Library, and signing out returns to the form", async 
   await expect(page).toHaveTitle("medleyplay");
 
   await page.getByLabel("Username").fill(ALICE.username);
-  await page.getByLabel("Password").fill(ALICE.password);
+  await page.getByLabel("Password", { exact: true }).fill(ALICE.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
 
@@ -22,7 +22,7 @@ test("a wrong password is refused with the reason", async ({ page }) => {
   await page.goto("/");
 
   await page.getByLabel("Username").fill(ALICE.username);
-  await page.getByLabel("Password").fill("not it");
+  await page.getByLabel("Password", { exact: true }).fill("not it");
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page.getByRole("alert")).toHaveText("The username or password is wrong.");

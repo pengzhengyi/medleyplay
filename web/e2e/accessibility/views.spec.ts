@@ -16,7 +16,7 @@ test.describe("signed out", () => {
       await page.goto("/");
       const form = page.getByRole("form", { name: "Sign in" });
       await form.getByLabel("Username").fill("unregistered");
-      await form.getByLabel("Password").fill("not a registered account");
+      await form.getByLabel("Password", { exact: true }).fill("not a registered account");
       await form.getByRole("button", { name: "Sign in" }).press("Enter");
       await expect(form.getByRole("alert")).toHaveText("The username or password is wrong.");
       await scan(page, "Sign-in error", info);

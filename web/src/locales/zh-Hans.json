@@ -1913,5 +1913,13 @@
   "Use Rail order in Settings → Appearance to reorder views with the keyboard.": "要用键盘调整视图顺序，请前往「设置 → 外观」中的「导航栏顺序」。",
   "Press Space to pick up a view, use the arrow keys to move it, and press Space to drop it. Press Escape to cancel.": "按空格键选中视图，用方向键移动，再按空格键放下。按 Esc 键可取消。",
   "Could not read listening history: {{detail}}": "无法读取播放记录：{{detail}}",
-  "Could not clear listening history: {{detail}}": "无法清除播放记录：{{detail}}"
+  "Could not clear listening history: {{detail}}": "无法清除播放记录：{{detail}}",
+  "Show password": "显示密码",
+  "Hide password": "隐藏密码",
+  "Show key": "显示密钥",
+  "Hide key": "隐藏密钥",
+  "Show token": "显示令牌",
+  "Hide token": "隐藏令牌",
+  "Show proxy URL": "显示代理地址",
+  "Hide proxy URL": "隐藏代理地址"
 }

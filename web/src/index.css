@@ -2701,6 +2701,42 @@ button[aria-disabled="true"] {
   margin: 0;
 }
 
+/*
+ * A field for a secret: its label, then the field with an eye inside its end that
+ * shows what's typed. The spacing is what Pico gives a label holding its field, so
+ * the eye centers on the field; boxes that set their own spacing (a grid with a gap)
+ * set none here.
+ */
+:where(.secret-field) {
+  margin-bottom: calc(var(--pico-spacing) * 0.375);
+}
+
+.secret-label {
+  margin: 0;
+}
+
+.secret-input {
+  position: relative;
+  display: block;
+  margin: calc(var(--pico-spacing) * 0.25) 0 var(--pico-spacing);
+}
+
+.secret-input > input {
+  margin: 0;
+  padding-inline-end: 3rem;
+}
+
+.secret-toggle {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 0.25rem;
+  translate: 0 -50%;
+}
+
+:is(.mark-name, .ai-provider-body) .secret-input {
+  margin: 0;
+}
+
 .mark-metered input,
 .proxy-form input {
   margin: 0;

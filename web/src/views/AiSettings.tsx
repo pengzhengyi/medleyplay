@@ -28,6 +28,7 @@ import { classOf, useNoteOf } from "../useNote";
 import { AiProviderCard } from "./AiProviderCard";
 import { EnricherSettings, type EnricherWords } from "./EnricherSettings";
 import { useReorderSensors } from "./useReorderSensors";
+import { SecretInput } from "./SecretInput";
 
 const MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
 const OTHER: AiPreset = { name: "Other", base_url: "", model: "" };
@@ -365,20 +366,18 @@ export function AiSettings({ onChanged }: { readonly onChanged: () => void }) {
                   }}
                 />
               </label>
-              <label className="mark-name">
-                {t(isCopilot(baseUrl) ? "GitHub token" : "Key")}
-                <input
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={key}
-                  maxLength={512}
-                  readOnly={submitting}
-                  onChange={(event) => {
-                    setKey(event.target.value);
-                  }}
-                />
-              </label>
+              <SecretInput
+                labelClassName="mark-name"
+                label={t(isCopilot(baseUrl) ? "GitHub token" : "Key")}
+                secret={isCopilot(baseUrl) ? "token" : "key"}
+                autoComplete="off"
+                value={key}
+                maxLength={512}
+                readOnly={submitting}
+                onChange={(event) => {
+                  setKey(event.target.value);
+                }}
+              />
               <button
                 type="submit"
                 disabled={submitting || baseUrl.trim() === "" || model.trim() === ""}

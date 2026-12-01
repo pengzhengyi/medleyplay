@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An eye at the end of each password, key, token, and proxy field shows what's
   typed, and hides it again.
 
-- medleyplay for Macs with Apple silicon: an app that carries and runs the
+- medleyplay for Mac, with Apple silicon or an Intel processor: an app that carries and runs the
   server, lives in the menu bar, and opens the player in a window of its own or
   in the browser. Its menu shares the server on the network, restarts it, starts
   medleyplay at login, and says when a newer release is out. Releases are on the

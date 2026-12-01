@@ -5,7 +5,7 @@
 > app for the computer that runs the server: it starts and watches the server,
 > opens the player in a window of its own or in the browser, shares the server
 > on the network when asked, starts at login, and tells when an update is out.
-> It ships for macOS on Apple silicon first; Windows and Linux follow. Other devices keep playing in their
+> It ships for macOS, on Apple silicon and Intel, first; Windows and Linux follow. Other devices keep playing in their
 > browser, or in the player installed from it (see
 > [Web client](<Web client.md#installing-the-player>)).
 
@@ -33,7 +33,7 @@ devices find it, and the player one click away.
 
 | In scope | Out of scope |
 | --- | --- |
-| macOS on Apple silicon, unsigned | Windows and Linux packages, for now |
+| macOS on Apple silicon and Intel, unsigned | Windows and Linux packages, for now |
 | Starting, stopping, restarting, and watching the server | Signing, notarization, and installing updates by itself |
 | A menu-bar menu, the player window, start at login | A player app for other devices |
 | Python, the server, and an LGPL FFmpeg inside the app | Changes to the web client |
@@ -210,6 +210,12 @@ electron-builder's `extraResources`:
   only one allowed to write, attaches them to a draft release, which a person
   publishes. Every run makes the DMG and ZIP, so a release never meets a
   packaging step for the first time.
+- **One app for each kind of Mac,** `arm64` and `x64`, each built, smoke-tested,
+  and packed on a runner of its kind: `macos-latest`, and `macos-15-intel`, GitHub's
+  last Intel image, supported until fall 2027. After that, the `x64` app is built
+  on Apple silicon and checked under Rosetta. Two apps keep each download half the
+  size a universal app would be, and need no merging of Python's and FFmpeg's
+  binaries. The release job lists every file's checksum in one `SHA256SUMS`.
 - **The app checks** GitHub's list of the repository's releases a minute after
   it starts, then every six hours, after a sleep when the last check is over an
   hour old, and when asked with *Check for Updates…*. It
@@ -255,7 +261,7 @@ electron-builder's `extraResources`:
   attaching, and the update check, with a fake child process and a fake clock.
 - **Server tests (pytest)** for `--announce-ready` and the *folder in use* and
   *port busy* exit codes, each on a real server started as the app starts it.
-- **A smoke test in CI** on the packed app: `--smoke` runs the bundled server
+- **A smoke test in CI** on each packed app, `arm64` and `x64`: `--smoke` runs the bundled server
   on a scratch data folder and a free port, waits for its ready line, checks
   that the page answers and that the bundled `ffmpeg` and `ffprobe` run, and
   quits; CI then checks that the app's signature still holds. It also makes a

@@ -30,8 +30,20 @@ concurrency:
 
 jobs:
   macos:
-    name: Desktop on macOS
-    runs-on: macos-latest
+    name: Desktop on macOS (${{ matrix.arch }})
+    # One app for each kind of Mac, each built and checked on its own kind: macos-15-intel
+    # is GitHub's last Intel image, supported until fall 2027.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+            app: release/mac-arm64/medleyplay.app
+          - arch: x64
+            runner: macos-15-intel
+            app: release/mac/medleyplay.app
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     outputs:
       electron: ${{ steps.electron.outputs.version }}
@@ -96,6 +108,12 @@ jobs:
             desktop/resources/ffmpeg-source
           key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/scripts/ffmpeg.sh') }}
 
+      # FFmpeg's x86 assembly needs NASM; without it FFmpeg's C fallback makes striped
+      # thumbnails.
+      - name: Install NASM
+        if: matrix.arch == 'x64' && steps.ffmpeg.outputs.cache-hit != 'true'
+        run: brew install nasm
+
       - name: Build FFmpeg
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         working-directory: desktop
@@ -115,24 +133,24 @@ jobs:
 
       - name: Check the signature covers everything
         working-directory: desktop
-        run: codesign --verify --deep --strict --verbose=1 release/mac-arm64/medleyplay.app
+        run: codesign --verify --deep --strict --verbose=1 ${{ matrix.app }}
 
       - name: Start the packed app's server, thumbnail a cover, and read a song
         working-directory: desktop
         run: |
-          app=release/mac-arm64/medleyplay.app
+          app=${{ matrix.app }}
           "$app/Contents/MacOS/medleyplay" --smoke
           # Nothing the server did may break the app's seal.
           codesign --verify --deep --strict "$app"
 
       - name: Check the server stops when the app is killed
         working-directory: desktop
-        run: scripts/kill-check.sh release/mac-arm64/medleyplay.app
+        run: scripts/kill-check.sh ${{ matrix.app }}
 
       - name: Record the app's size
         working-directory: desktop
         run: |
-          du -sh release/mac-arm64/medleyplay.app | tee -a "$GITHUB_STEP_SUMMARY"
+          du -sh ${{ matrix.app }} | tee -a "$GITHUB_STEP_SUMMARY"
 
       # From the app the checks above ran, so a release ships exactly that app.
       - name: Make the DMG and ZIP
@@ -140,7 +158,7 @@ jobs:
         env:
           CSC_FOR_PULL_REQUEST: "true"
         run: |
-          npx electron-builder --mac dmg zip --arm64 --prepackaged release/mac-arm64/medleyplay.app
+          npx electron-builder --mac dmg zip --${{ matrix.arch }} --prepackaged ${{ matrix.app }}
           mount="$(mktemp -d)"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" release/*.dmg
           codesign --verify --deep --strict "$mount/medleyplay.app"
@@ -149,18 +167,17 @@ jobs:
           cp resources/ffmpeg-source/* release/
           cd release
           ls ffmpeg-*.tar.xz ffmpeg-*-build.sh
-          shasum -a 256 *.dmg *.zip ffmpeg-* | tee SHA256SUMS
+          shasum -a 256 *.dmg *.zip ffmpeg-*
 
       - name: Keep the release files
         if: startsWith(github.ref, 'refs/tags/desktop-v')
         uses: actions/upload-artifact@v7
         with:
-          name: release
+          name: release-${{ matrix.arch }}
           path: |
             desktop/release/*.dmg
             desktop/release/*.zip
             desktop/release/ffmpeg-*
-            desktop/release/SHA256SUMS
           if-no-files-found: error
 
   release:
@@ -174,11 +191,18 @@ jobs:
       contents: write
 
     steps:
+      # Both Macs' files in one folder: the FFmpeg source and build script are the same
+      # files from each.
       - name: Fetch the release files
         uses: actions/download-artifact@v8
         with:
-          name: release
+          pattern: release-*
+          merge-multiple: true
           path: release
+
+      - name: List each file's checksum
+        working-directory: release
+        run: shasum -a 256 * | tee SHA256SUMS
 
       - name: Draft the release, for a person to publish
         env:
@@ -204,9 +228,9 @@ jobs:
             --verify-tag \
             --title "medleyplay $version for Mac" \
             --notes-file - <<EOF
-          medleyplay $version for Macs with Apple silicon.
+          medleyplay $version for Mac: the arm64 DMG is for Macs with Apple silicon, and the x64 DMG for Macs with an Intel processor. **About This Mac** in the Apple menu says which: *Chip* names Apple silicon, *Processor* an Intel one.
 
-          1. Download the DMG, open it, and drag medleyplay to Applications.
+          1. Download the DMG for your Mac, open it, and drag medleyplay to Applications.
           2. Open medleyplay. macOS says it can't check the app, because Apple hasn't signed it yet.
           3. Open System Settings › Privacy & Security, and click **Open Anyway** beside medleyplay.
 

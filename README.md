@@ -8,7 +8,7 @@ Play music on your local network, from your own files and from Bilibili.
 
 ## The Mac app
 
-On a Mac with Apple silicon, the medleyplay app runs the server for you and
+On a Mac, with Apple silicon or an Intel processor, the medleyplay app runs the server for you and
 lives in the menu bar. Download it from the project's
 [releases](https://github.com/pengzhengyi/medleyplay/releases); see
 [medleyplay for Mac](docs/desktop-app.md) for installing it, sharing on your

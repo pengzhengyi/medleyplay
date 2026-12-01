@@ -39,6 +39,8 @@ mac:
   target:
     - target: dmg
     - target: zip
+  # Each Mac's files say its architecture, arm64 or x64, so both sit in one release.
+  artifactName: medleyplay-${version}-${arch}-mac.${ext}
 dmg:
   artifactName: medleyplay-${version}-${arch}.dmg
 publish: null

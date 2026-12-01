@@ -25,7 +25,7 @@ describe("a dialog whose code loads apart", () => {
     );
   });
 
-  it("puts Download details on the page's body, away from the menu that opened it", () => {
+  it("puts Download details on the page's body, away from the menu that opened it", async () => {
     serve({ "GET /api/tracks/1/download": { status: 404 } });
     const menu = document.createElement("div");
     document.body.append(menu);
@@ -34,6 +34,9 @@ describe("a dialog whose code loads apart", () => {
 
     const frame = screen.getByRole("dialog", { name: "Download details" });
     expect(menu).not.toContainElement(frame);
+    expect(
+      await screen.findByText("Only the requester or an admin can see this trace."),
+    ).toBeInTheDocument();
     menu.remove();
   });
 });

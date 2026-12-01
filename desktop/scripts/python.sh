@@ -42,7 +42,10 @@ fetch "$work/SHA256SUMS" "$releases/SHA256SUMS"
 fetch "$work/$full" "$releases/${full//+/%2B}"
 (cd "$work" && grep -F "  $full" SHA256SUMS | shasum -a 256 -c -)
 mkdir -p "$work/full"
-zstd -dc "$work/$full" | tar -x -C "$work/full" python/licenses
+# Unpacked to a file first: tar may stop reading once it has what it was asked for,
+# and a pipe into it would then fail.
+zstd -q -d "$work/$full" -o "$work/full.tar"
+tar -x -f "$work/full.tar" -C "$work/full" python/licenses
 cp -R "$work/full/python/licenses" "$output/licenses"
 
 (cd "$repo/web" && npm run -s build)

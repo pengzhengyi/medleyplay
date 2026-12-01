@@ -24,12 +24,22 @@ export const CleanUpView = lazyPart(() =>
 export const InsightsView = lazyPart(() =>
   import("./InsightsView").then((loaded) => loaded.InsightsView),
 );
+/** The picture editor, opened from a cover or a photo, with the finders it holds. */
+export const PictureEditor = lazyPart(() =>
+  import("./PictureEditor").then((loaded) => loaded.PictureEditor),
+);
+/** A download's details, opened from a song's menu or the Downloaded view. */
+export const DownloadDetails = lazyPart(() =>
+  import("./DownloadDetails").then((loaded) => loaded.DownloadDetails),
+);
 /** The code editor of the Songs panel's list mode, by far the largest part. */
 export const ListEditor = lazyPart(() => import("./ListEditor").then((loaded) => loaded.default));
 
 /** Every part, in the order they are preloaded: the dialogs and panels, the views, the list editor. */
 export const PRELOADED = [
   DeviceWindow,
+  PictureEditor,
+  DownloadDetails,
   LyricsEditor,
   SongsEditor,
   SettingsView,

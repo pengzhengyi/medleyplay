@@ -830,6 +830,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The page loads about 15 KB less at first: the picture editor and **Download
+  details** load while the browser is idle, and show their frame if opened sooner.
 - Shorter waits when choosing a song in Up next or a song list, including songs
   within an album. Playback requests start before the queue redraw, while the
   Library reuses unchanged rows and avoids work for closed song menus.

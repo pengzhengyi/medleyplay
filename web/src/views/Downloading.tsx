@@ -9,7 +9,8 @@ import type { DownloadUnderWay, Track } from "../api";
 import { downloadDetailOf, downloadStateOf } from "../library/downloading";
 import { useFormattingLocale, useWords } from "../locale";
 import { Cover } from "./Cover";
-import { DownloadDetails, type DownloadDetailsTarget } from "./DownloadDetails";
+import type { DownloadDetailsTarget } from "./DownloadDetails";
+import { DownloadDetails } from "./dialogs";
 import { KindMark } from "./KindMark";
 import { DownloadMenu } from "./TrackMenu";
 

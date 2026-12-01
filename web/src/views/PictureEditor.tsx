@@ -30,6 +30,7 @@ import { GoogleImagesLink, TavilySearch } from "./AlbumImageSearch";
 import { CoverFinder } from "./CoverFinder";
 import { ImageLinks } from "./ImageLinks";
 import { Modal } from "./Modal";
+import { pictureHeading } from "./pictureEditorHeading";
 
 /** The most bytes a picture uploaded may hold, as the server allows. */
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
@@ -119,18 +120,7 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
   const t = useWords();
   const { kind, of, shown, album, artistId, pictured, scopeHelp } = sources;
   const hasAlbum = kind === "cover" && album !== undefined;
-  const heading =
-    kind === "photo"
-      ? shown
-        ? "Replace the photo"
-        : "Add a photo"
-      : hasAlbum
-        ? shown
-          ? "Replace album cover"
-          : "Add album cover"
-        : shown
-          ? "Replace the cover"
-          : "Add a cover";
+  const heading = pictureHeading(sources);
   const photoId = kind === "photo" ? artistId : undefined;
   const [searchSettings, setSearchSettings] = useState<{
     readonly photoId: string | undefined;

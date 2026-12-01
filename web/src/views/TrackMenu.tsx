@@ -49,7 +49,8 @@ import { siteNameOf } from "../library/videos";
 import { albumArtistOf, artistNamesOf, artistRouteOf } from "../library/views";
 import { type Words, useWords } from "../locale";
 import { navigate } from "../routes";
-import { DownloadDetails, type DownloadDetailsTarget } from "./DownloadDetails";
+import type { DownloadDetailsTarget } from "./DownloadDetails";
+import { DownloadDetails } from "./dialogs";
 
 /** Rate Your Music's search, which the household's own browser opens; medleyplay never reads the site. */
 const RYM_SEARCH = "https://rateyourmusic.com/search";

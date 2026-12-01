@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { MissingCover, Track } from "../api";
 import { toDoOf } from "../library/cleanUp";
@@ -8,6 +8,12 @@ import { UNKNOWN_COVERS, serve, trackOf } from "../testing/server";
 import { CleanUpView } from "./CleanUpView";
 import { LanguageSelect } from "./LanguageSelect";
 import { LyricsAvailabilityProvider } from "./LyricsAvailabilityProvider";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 const USE = "POST /api/album-covers/use";
 const DISMISS = "POST /api/album-covers/dismiss";

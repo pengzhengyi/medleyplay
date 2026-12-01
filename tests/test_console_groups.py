@@ -1,15 +1,28 @@
 """Grouped lifecycle commands select the right instance and keep previews read-only."""
 
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from rich.text import Text
 
+from medleyplay import local_runtime
 from medleyplay.__main__ import main
 from medleyplay.console_client import ConsoleClient, Readiness
-from medleyplay.console_names import save_name
-from medleyplay.local_runtime import LocalControlError, canonical_folder
+from medleyplay.host_os.locks import lock, unlock
+from medleyplay.local_runtime import canonical_folder
+
+
+@pytest.fixture
+def profile_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "home"
+    state = home / "AppData" / "Local" if sys.platform == "win32" else tmp_path / "state"
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.setattr(local_runtime, "_ROOT", tmp_path / "run")
+    return state
 
 
 def test_grouped_commands_show_the_shared_cli_tree(capsys: pytest.CaptureFixture[str]) -> None:
@@ -78,45 +91,46 @@ def test_grouped_config_can_inspect_startup_without_starting_a_server(
     assert not (tmp_path / "medleyplay.sqlite3").exists()
 
 
-def test_rename_persists_a_case_insensitive_name_without_changing_the_library(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_a_malformed_old_alias_file_does_not_affect_live_or_service_discovery(
+    tmp_path: Path,
+    profile_state: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     directory = tmp_path / "library"
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr(ConsoleClient, "ready", lambda _: Readiness(42, "0.0.0", generation="a"))
+    legacy = profile_state / "medleyplay" / "instances.json"
+    legacy.parent.mkdir(parents=True, mode=0o700)
+    legacy.write_bytes(b"not a registry")
+    legacy.chmod(0o600)
+    ready = Readiness(42, "0.0.0", generation="a", server_id=7, name="studio")
+    monkeypatch.setattr("medleyplay.console_client.discover", lambda: [(directory, ready)])
+    monkeypatch.setattr(ConsoleClient, "ready", lambda _: ready)
+    monkeypatch.setattr("medleyplay.console_lifecycle.installed_services", list)
+    monkeypatch.setattr(
+        "medleyplay.console_lifecycle.MacService",
+        lambda folder: SimpleNamespace(
+            data_dir=folder, path=tmp_path / "absent.plist", installed=lambda: False
+        ),
+    )
 
-    assert main(["server", "rename", "Studio", "--data-dir", str(directory), "--yes"]) == 0
-    capsys.readouterr()
     assert main(["server", "info", "--name", "STUDIO", "--json"]) == 0
-
     info = json.loads(capsys.readouterr().out)
     assert info["data_dir"] == str(canonical_folder(directory))
-    assert info["name"] == "studio"
+    assert (info["name"], info["id"]) == ("studio", 7)
+    assert main(["service", "list", "--json"]) == 0
+    assert main(["service", "info", "--data-dir", str(directory), "--json"]) == 0
+    assert main(["server", "profile", "list", "--json"]) == 0
+    assert legacy.read_bytes() == b"not a registry"
     assert not directory.exists()
 
 
 def test_explicit_folder_and_name_cannot_be_combined(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    save_name(tmp_path / "first", "studio")
-
     result = main(["--data-dir", str(tmp_path / "second"), "status", "--name", "studio"])
 
     assert result == 1
     assert "either --name or --data-dir" in capsys.readouterr().err
-
-
-def test_duplicate_name_preserves_its_original_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    first = tmp_path / "one"
-    save_name(first, "Studio")
-
-    with pytest.raises(LocalControlError, match="already in use"):
-        save_name(tmp_path / "two", "studio")
-    assert (tmp_path / "state" / "medleyplay" / "instances.json").is_file()
 
 
 def test_config_preview_validates_live_keys_without_opening_a_console(
@@ -157,3 +171,123 @@ def test_config_does_not_repeat_invalid_startup_input(
     assert result == 1
     assert "Invalid medleyplay.toml" in output.err
     assert "not-for-output" not in output.err
+
+
+def test_a_profile_supplies_launch_defaults_without_becoming_a_live_selector(
+    tmp_path: Path,
+    profile_state: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    directory = tmp_path / "library"
+    monkeypatch.setattr("medleyplay.console_client.discover", list)
+
+    assert (
+        main(
+            [
+                "server",
+                "profile",
+                "create",
+                "Studio",
+                "--data-dir",
+                str(directory),
+                "--port",
+                "7801",
+                "--yes",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert main(["server", "profile", "show", "studio", "--json"]) == 0
+    profile = json.loads(capsys.readouterr().out)
+    assert (profile["data_dir"], profile["port"]) == (str(canonical_folder(directory)), 7801)
+    assert main(["server", "start", "--profile", "studio", "--dry-run"]) == 0
+    assert "127.0.0.1:7801" in capsys.readouterr().out
+    assert main(["server", "start", "--profile", "studio", "--port", "8000", "--dry-run"]) == 0
+    assert "127.0.0.1:8000" in capsys.readouterr().out
+    assert main(["status", "--name", "studio"]) == 1
+    assert "No live server" in capsys.readouterr().err
+    assert not directory.exists()
+
+
+def test_profile_helper_can_be_overridden_for_one_launch_and_removed_from_the_recipe(
+    tmp_path: Path, profile_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = tmp_path / "library"
+    saved = tmp_path / "Saved.app"
+    override = tmp_path / "Override.app"
+    create = ["server", "profile", "create", "studio", "--data-dir", str(directory)]
+    assert main([*create, "--share-app", str(saved), "--yes"]) == 0
+    capsys.readouterr()
+
+    for mode in ("start", "run"):
+        launch = ["server", mode, "--profile", "studio", "--share-app", str(override), "--dry-run"]
+        assert main(launch, platform="darwin") == 0
+        assert str(override) in capsys.readouterr().out
+    show = ["server", "profile", "show", "studio", "--json"]
+    assert main(show) == 0
+    assert json.loads(capsys.readouterr().out)["share_app"] == str(canonical_folder(saved))
+    assert main(["server", "profile", "update", "studio", "--no-share-app", "--yes"]) == 0
+    capsys.readouterr()
+    assert main(show) == 0
+    assert json.loads(capsys.readouterr().out)["share_app"] is None
+
+
+def test_root_folder_conflicts_with_a_profile_before_launch(tmp_path: Path) -> None:
+    assert (
+        main(["--data-dir", str(tmp_path), "server", "start", "--profile", "test", "--dry-run"])
+        == 1
+    )
+
+
+def test_creating_a_profile_in_dry_run_does_not_create_the_registry_or_library(
+    tmp_path: Path, profile_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = tmp_path / "library"
+    args = ["server", "profile", "create", "studio", "--data-dir", str(directory)]
+
+    assert main([*args, "--dry-run"]) == 0
+
+    assert "Create launch profile 'studio'" in capsys.readouterr().out
+    assert not profile_state.exists()
+    assert not directory.exists()
+
+
+def test_windows_profiles_do_not_use_a_state_override_outside_the_account_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    shared = tmp_path / "shared"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("XDG_STATE_HOME", str(shared))
+    monkeypatch.setenv("LOCALAPPDATA", str(shared))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(local_runtime, "_ROOT", tmp_path / "run")
+    args = ["server", "profile", "create", "studio", "--data-dir", str(tmp_path / "library")]
+
+    assert main([*args, "--yes"], platform="win32") == 0
+
+    assert (home / "AppData" / "Local" / "medleyplay" / "profiles.json").is_file()
+    assert not shared.exists()
+
+
+def test_a_profile_write_respects_the_registry_lock_even_with_a_different_runtime_root(
+    tmp_path: Path, profile_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = profile_state / "medleyplay"
+    directory.mkdir(parents=True, mode=0o700)
+    registry_lock = directory / "profiles.lock"
+    registry_lock.touch(mode=0o600)
+    args = ["server", "profile", "create", "studio", "--data-dir", str(tmp_path / "library")]
+    with registry_lock.open("rb+") as held:
+        lock(held.fileno())
+        try:
+            result = main([*args, "--yes"])
+        finally:
+            unlock(held.fileno())
+
+    assert result == 10
+    assert "Another operation is using" in capsys.readouterr().err
+    assert not (directory / "profiles.json").exists()

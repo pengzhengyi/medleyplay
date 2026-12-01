@@ -32,15 +32,15 @@ from medleyplay.console_commands import (
     require_confirmation,
 )
 from medleyplay.console_logs import read_server_log
-from medleyplay.console_names import (
-    InstanceName,
-    ServerId,
-    names_by_folder,
-    normalize_name,
-    save_name,
-    select_folder,
-)
+from medleyplay.console_names import InstanceName, ServerId, select_server
 from medleyplay.console_preview import DryRun, preview
+from medleyplay.console_profiles import (
+    AsName,
+    LaunchPort,
+    ProfileName,
+    add_profile_commands,
+    resolve_profile,
+)
 from medleyplay.console_service import MacService, installed_services
 from medleyplay.host_os.processes import command_line
 from medleyplay.local_runtime import LocalControlError, console_running
@@ -51,7 +51,7 @@ _PORT = Annotated[int, typer.Option(min=1, max=65535)]
 def add_service_commands(app: typer.Typer, locate: Locate) -> None:
     """Register macOS service commands independently from live server commands."""
     group = typer.Typer(
-        help="Manage macOS user services. Example: medleyplay service start --name studio.",
+        help="Manage macOS user services by data folder.",
         no_args_is_help=True,
     )
     app.add_typer(group, name="service")
@@ -59,40 +59,30 @@ def add_service_commands(app: typer.Typer, locate: Locate) -> None:
     @group.command("list")
     def list_services(*, machine: JsonFlag = False) -> None:
         """List owned service definitions, including stopped ones."""
-        names = names_by_folder()
-        rows = [
-            _service_info(service, names.get(service.data_dir)) for service in installed_services()
-        ]
+        rows = [_service_info(service) for service in installed_services()]
         _inventory("services", rows, machine=machine)
 
     @group.command("info")
     def info(
-        context: typer.Context,
         *,
         data_dir: DataDir = None,
-        name: InstanceName = None,
         machine: JsonFlag = False,
     ) -> None:
         """Show the selected service's definition and state."""
-        folder = select_folder(context, locate, data_dir, name)
-        _print(
-            {"schema": 1, **_service_info(MacService(folder), names_by_folder().get(folder))},
-            machine=machine,
-        )
+        _print({"schema": 1, **_service_info(MacService(locate(data_dir)))}, machine=machine)
 
     @group.command("install")
     def install(
         context: typer.Context,
         *,
         data_dir: DataDir = None,
-        name: InstanceName = None,
         dry_run: DryRun = False,
         yes: bool = False,
         port: _PORT = 8000,
         share_app: Path | None = None,
     ) -> None:
         """Register a demand-start service with a loopback listener."""
-        service = MacService(select_folder(context, locate, data_dir, name))
+        service = MacService(locate(data_dir))
         plan = replace(service.plan, port=port, share_app=share_app)
         if preview(
             context,
@@ -112,12 +102,11 @@ def add_service_commands(app: typer.Typer, locate: Locate) -> None:
         context: typer.Context,
         *,
         data_dir: DataDir = None,
-        name: InstanceName = None,
         dry_run: DryRun = False,
         yes: bool = False,
     ) -> None:
         """Remove a stopped service registration, keeping its Library and logs."""
-        folder = select_folder(context, locate, data_dir, name)
+        folder = locate(data_dir)
         detail = "Remove the stopped service registration. Keep the Library and logs."
         if preview(context, folder, "service.uninstall", detail, dry_run=dry_run):
             return
@@ -141,11 +130,10 @@ def _add_service_action(
         context: typer.Context,
         *,
         data_dir: DataDir = None,
-        name: InstanceName = None,
         yes: bool = False,
         dry_run: DryRun = False,
     ) -> None:
-        folder = select_folder(context, locate, data_dir, name)
+        folder = locate(data_dir)
         if preview(context, folder, f"service.{action}", detail, dry_run=dry_run):
             return
         if action != "start":
@@ -160,10 +148,9 @@ def _add_service_action(
         )
 
 
-def _service_info(service: MacService, name: str | None) -> dict[str, JsonValue]:
+def _service_info(service: MacService) -> dict[str, JsonValue]:
     installed = service.installed()
     result: dict[str, JsonValue] = {
-        "name": name,
         "data_dir": str(service.data_dir),
         "manifest": str(service.path),
         "installed": installed,
@@ -182,20 +169,19 @@ def _service_info(service: MacService, name: str | None) -> dict[str, JsonValue]
     }
 
 
-def add_server_commands(group: typer.Typer, locate: Locate) -> None:
+def add_server_commands(group: typer.Typer, locate: Locate, platform: str) -> None:
     """Register commands for servers that identify themselves over a private socket."""
+    add_profile_commands(group, locate)
 
     @group.command("list")
     def list_servers(*, machine: JsonFlag = False) -> None:
         """Find running MedleyPlay servers owned by this OS user."""
-        names = names_by_folder()
         rows: list[dict[str, JsonValue]] = []
         for folder, ready in discover():
             if ready.generation is not None:
                 rows.append(
                     {
                         "data_dir": str(folder),
-                        "name": names.get(folder),
                         **ready.summary(),
                         "launch": _launch_type(folder, ready),
                     }
@@ -212,41 +198,56 @@ def add_server_commands(group: typer.Typer, locate: Locate) -> None:
         machine: JsonFlag = False,
     ) -> None:
         """Identify the live server in the selected folder."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
-        ready = _live(ConsoleClient(folder, server_id=server_id))
+        target = select_server(context, locate, data_dir, name, server_id)
+        ready = _live(ConsoleClient(target.folder, server_id=target.server_id))
         _print(
             {
                 "schema": 1,
-                "data_dir": str(folder),
-                "name": names_by_folder().get(folder),
+                "data_dir": str(target.folder),
                 **ready.summary(),
-                "launch": _launch_type(folder, ready),
+                "launch": _launch_type(target.folder, ready),
             },
             machine=machine,
         )
 
     @group.command("start")
-    def start(
+    def start(  # noqa: PLR0913 -- options form the public command
         context: typer.Context,
         *,
         data_dir: DataDir = None,
-        name: InstanceName = None,
-        port: _PORT = 8000,
+        profile: ProfileName = None,
+        as_name: AsName = None,
+        port: LaunchPort = None,
+        share_app: Path | None = None,
         safe_mode: bool = False,
         dry_run: DryRun = False,
     ) -> None:
         """Start a loopback server that survives exiting the shell."""
-        folder = select_folder(context, locate, data_dir, name)
+        folder_arg, port, live_name, share_app = resolve_profile(
+            context, profile, data_dir, port, as_name, share_app
+        )
+        folder = locate(folder_arg)
+        if share_app is not None and platform != "darwin":
+            message = "The LAN sharing pilot runs only on macOS."
+            raise LocalControlError(message)
         if preview(
             context,
             folder,
             "server.start",
             f"Start a detached server at 127.0.0.1:{port}.",
             dry_run=dry_run,
-            options={"command": command_line(background_args(folder, port, safe_mode=safe_mode))},
+            options={
+                "command": command_line(
+                    background_args(
+                        folder, port, safe_mode=safe_mode, live_name=live_name, share_app=share_app
+                    )
+                )
+            },
         ):
             return
-        ready = start_background(folder, port, safe_mode=safe_mode)
+        ready = start_background(
+            folder, port, safe_mode=safe_mode, live_name=live_name, share_app=share_app
+        )
         typer.echo(f"Server ready at http://127.0.0.1:{port} (PID {ready.pid}).")
 
     @group.command("stop")
@@ -260,18 +261,19 @@ def add_server_commands(group: typer.Typer, locate: Locate) -> None:
         dry_run: DryRun = False,
     ) -> None:
         """Gracefully shut down the verified server without removing its registration."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
+        target = select_server(context, locate, data_dir, name, server_id)
+        folder = target.folder
         if preview(
             context, folder, "server.stop", "Stop the selected live server.", dry_run=dry_run
         ):
             return
-        client = ConsoleClient(folder, server_id=server_id)
+        client = ConsoleClient(folder, server_id=target.server_id)
         ready = _live(client, for_stop=True)
         require_confirmation(f"Stop {folder}? Playback and Jobs may be interrupted.", yes=yes)
         stop_instance(client, ready)
         typer.echo("Server stopped.")
 
-    _add_server_name_and_log(group, locate)
+    _add_server_log(group, locate)
     _add_server_auth(group, locate)
 
 
@@ -287,11 +289,17 @@ def _add_server_auth(group: typer.Typer, locate: Locate) -> None:
         dry_run: DryRun = False,
     ) -> None:
         """Sign in once for this server in the current MedleyPlay shell."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
+        selected = select_server(context, locate, data_dir, name, server_id)
         detail = "Sign in to this server for the current shell."
-        if preview(context, folder, "server.login", detail, dry_run=dry_run):
+        if preview(context, selected.folder, "server.login", detail, dry_run=dry_run):
             return
-        _Target(folder, username, password_stdin=False, machine=False, server_id=server_id).login()
+        _Target(
+            selected.folder,
+            username,
+            password_stdin=False,
+            machine=False,
+            server_id=selected.server_id,
+        ).login()
         typer.echo("Signed in for this shell.")
 
     @group.command("logout")
@@ -304,43 +312,24 @@ def _add_server_auth(group: typer.Typer, locate: Locate) -> None:
         dry_run: DryRun = False,
     ) -> None:
         """Sign out of this server without affecting other servers in the shell."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
+        selected = select_server(context, locate, data_dir, name, server_id)
         detail = "End this server's sign-in for the current shell."
-        if preview(context, folder, "server.logout", detail, dry_run=dry_run):
+        if preview(context, selected.folder, "server.logout", detail, dry_run=dry_run):
             return
-        target = _Target(folder, None, password_stdin=False, machine=False, server_id=server_id)
+        target = _Target(
+            selected.folder,
+            None,
+            password_stdin=False,
+            machine=False,
+            server_id=selected.server_id,
+        )
         if target.logout():
             typer.echo("Signed out of this server.")
         else:
             typer.echo("There is no sign-in for this server in the current shell.")
 
 
-def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
-    @group.command("rename")
-    def rename(
-        context: typer.Context,
-        new_name: Annotated[str, typer.Argument(metavar="NAME")],
-        *,
-        data_dir: DataDir = None,
-        name: InstanceName = None,
-        server_id: ServerId = None,
-        yes: bool = False,
-        dry_run: DryRun = False,
-    ) -> None:
-        """Assign a local name without changing the Library or how it runs."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
-        label = normalize_name(new_name)
-        if preview(
-            context, folder, "server.rename", f"Assign the name {label!r}.", dry_run=dry_run
-        ):
-            return
-        if folder not in names_by_folder() and not _has_service(folder):
-            _live(ConsoleClient(folder))
-        require_confirmation(f"Name the instance at {folder} {label!r}?", yes=yes)
-        if server_id is not None:
-            _live(ConsoleClient(folder, server_id=server_id))
-        typer.echo(f"Instance named {save_name(folder, label)}.")
-
+def _add_server_log(group: typer.Typer, locate: Locate) -> None:
     @group.command("log")
     def log(
         context: typer.Context,
@@ -353,18 +342,18 @@ def _add_server_name_and_log(group: typer.Typer, locate: Locate) -> None:
         dry_run: DryRun = False,
     ) -> None:
         """Show captured logs. With --watch, Ctrl+C detaches without stopping the server."""
-        folder = select_folder(context, locate, data_dir, name, server_id)
+        selected = select_server(context, locate, data_dir, name, server_id)
         detail = f"Read up to {lines} captured log lines." + (
             " Then watch for new lines." if watch else ""
         )
-        if preview(context, folder, "server.log", detail, dry_run=dry_run):
+        if preview(context, selected.folder, "server.log", detail, dry_run=dry_run):
             return
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         read_server_log(
-            folder,
+            selected.folder,
             lines,
             watch=watch,
-            server_id=server_id,
+            server_id=selected.server_id,
             write=lambda chunk: _write_log(decoder.decode(chunk)),
         )
         _write_log(decoder.decode(b"", final=True))
@@ -382,10 +371,6 @@ def _live(client: ConsoleClient, *, for_stop: bool = False) -> Readiness:
             raise LocalControlError(message) from None
     message = "No verifiable server answered for this folder. Run medleyplay server list."
     raise LocalControlError(message)
-
-
-def _has_service(folder: Path) -> bool:
-    return sys.platform == "darwin" and MacService(folder).installed()
 
 
 def _launch_type(folder: Path, ready: Readiness) -> str:

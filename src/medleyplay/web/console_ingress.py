@@ -116,6 +116,7 @@ class ServerListener:
     shutdown: Callable[[], None]
     captured: bool = False
     server_id: int | None = None
+    name: str | None = None
 
 
 class ConsoleIngress:
@@ -161,6 +162,7 @@ class ConsoleIngress:
                     stopping=self.stop_requested,
                     captured=self._listener.captured,
                     id=self._listener.server_id,
+                    name=self._listener.name,
                 )
             await JSONResponse(reply, headers={"Cache-Control": "no-store"})(scope, receive, send)
         elif method == "POST" and path == STOP_PATH and self._listener is not None:

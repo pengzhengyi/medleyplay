@@ -20,6 +20,7 @@ from medleyplay.host_os.privacy import owned_privately
 _ROOT: Final = runtime_root()
 _INSTANCE_KEY: Final = re.compile(r"[0-9a-f]{24}")
 _SERVER_ID: Final = re.compile(rb"[1-9][0-9]{0,62}\n")
+_NAME: Final = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
 class LocalControlError(Exception):
@@ -28,6 +29,40 @@ class LocalControlError(Exception):
 
 class DataFolderInUseError(LocalControlError):
     """Another server or operation holds the data folder's lock."""
+
+
+class LiveNameInUseError(LocalControlError):
+    """Another server holds the live name."""
+
+    def __init__(self, name: str) -> None:
+        """Report the name that another process holds."""
+        super().__init__(f"The server name {name!r} is already in use.")
+
+
+def normalize_name(name: str) -> str:
+    """Normalize a server or profile name, such as `Studio` to `studio`."""
+    normalized = name.lower()
+    if not name.isascii() or not _NAME.fullmatch(normalized):
+        message = "Use 1 to 32 ASCII letters, digits, or hyphens, starting with a letter."
+        raise LocalControlError(message)
+    return normalized
+
+
+@contextmanager
+def hold_live_name(name: str) -> Iterator[None]:
+    """Reserve one server name until its process releases the lock."""
+    name = normalize_name(name)
+    state = _id_state_folder()
+    state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = _private_directory(
+        _private_directory(state, create=True) / "live-names", create=True
+    )
+    with ExitStack() as held:
+        try:
+            held.enter_context(private_file_lock(directory / name, wait=False))
+        except DataFolderInUseError as error:
+            raise LiveNameInUseError(name) from error
+        yield
 
 
 def instance_key(data_dir: Path) -> str:
@@ -93,14 +128,15 @@ def runtime_lock(data_dir: Path, name: str, *, shared: bool = False) -> Iterator
         _directory_for(_migration_key(data_dir)) if name == "data.lock" else runtime_dir(data_dir)
     )
     path = _private_directory(directory, create=True) / name
-    with _file_lock(path, shared=shared, wait=False, busy_target=data_dir):
+    with private_file_lock(path, shared=shared, wait=False, busy_target=data_dir):
         yield
 
 
 @contextmanager
-def _file_lock(
+def private_file_lock(
     path: Path, *, shared: bool = False, wait: bool, busy_target: Path | None = None
 ) -> Iterator[None]:
+    """Lock a regular file in an already verified private directory."""
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR | OPEN_NOFOLLOW | OPEN_NONBLOCK, 0o600)
     try:
         _check_private_file(descriptor, path)
@@ -129,7 +165,7 @@ def allocate_server_id() -> int:
     state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = _private_directory(state, create=True)
     path = directory / "next-server-id"
-    with _file_lock(directory / "server-id.lock", wait=True):
+    with private_file_lock(directory / "server-id.lock", wait=True):
         identifier = _next_id(path)
         _write_replacing(path, f"{identifier + 1}\n".encode(), prefix=".next-id-")
         sync_folder(directory)

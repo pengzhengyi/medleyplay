@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from ipaddress import AddressValueError, IPv4Address, IPv4Network, NetmaskValueError
 from typing import Final
 
+from medleyplay.domain.errors import ConflictError
 from medleyplay.domain.mode import UNREAD, Network, NetworkKey, NetworkKind, Unread
 
 COMMAND_TIMEOUT: Final = 3.0
@@ -149,18 +150,43 @@ def read_share_connection(run: Commands, address: str | None = None) -> LanConne
 
     Refuse to bind when two services report the same address.
     """
+    return _share_connection(run, address=address, unambiguous=False)
+
+
+def read_manual_share_connection(run: Commands) -> LanConnection | None:
+    """Find one physical private LAN for a CLI start without an explicit address."""
+    return _share_connection(run, address=None, unambiguous=True)
+
+
+type _Candidate = tuple[str, str, ServiceInfo | None]
+
+
+def _share_candidates(run: Commands) -> list[_Candidate]:
     services = parse_service_order(run(["networksetup", "-listnetworkserviceorder"]) or "")
-    found = []
+    found: list[_Candidate] = []
     for service in services:
         if not service.enabled or not service.physical or service.device is None:
             continue
         output = run(["networksetup", "-getinfo", service.name])
         if output is None:
-            return None
+            return []
         ip = _usable_ipv4(output)
         if ip is not None:
             found.append((service.device, ip, parse_service_info(output)))
-    chosen = next((row for row in found if row[2] is not None and address in {None, row[1]}), None)
+    return found
+
+
+def _share_connection(
+    run: Commands, *, address: str | None, unambiguous: bool
+) -> LanConnection | None:
+    found = _share_candidates(run)
+    routed = [row for row in found if row[2] is not None and address in {None, row[1]}]
+    if unambiguous:
+        routed = [row for row in routed if is_private_lan_address(row[1])]
+        if len(routed) > 1:
+            message = "Multiple private LAN addresses found. Use medleyplay share start ADDRESS."
+            raise ConflictError(message)
+    chosen = next(iter(routed), None)
     if chosen is None:
         return None
     interface, ip, info = chosen

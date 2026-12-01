@@ -154,6 +154,72 @@ def test_stop_during_startup_probe_prevents_a_late_share(units: sessionmaker[Ses
     asyncio.run(exercise())
 
 
+def test_stop_during_manual_address_detection_prevents_a_late_share(
+    units: sessionmaker[Session],
+) -> None:
+    probing, release = Event(), Event()
+
+    def detect() -> LanConnection:
+        probing.set()
+        assert release.wait(5)
+        return HOME
+
+    async def exercise() -> None:
+        helper = Helper()
+        helper.release.set()
+        sharing = LanSharing(
+            LanProfiles(units), helper, lambda _: HOME, lambda: True, manual_probe=detect
+        )
+        async with sharing.serving():
+            starting = asyncio.create_task(sharing.start_manual(None, None))
+            try:
+                assert await asyncio.to_thread(probing.wait, 3)
+                stopping = asyncio.create_task(sharing.stop())
+                await asyncio.sleep(0)
+            finally:
+                release.set()
+            await stopping
+            with pytest.raises(ConflictError):
+                await starting
+            assert helper.opens == []
+
+    asyncio.run(exercise())
+
+
+def test_manual_detection_does_not_bind_if_a_second_address_appears_before_open(
+    units: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ambiguous = False
+
+    def detect() -> LanConnection:
+        if ambiguous:
+            message = "Multiple private LAN addresses found."
+            raise ConflictError(message)
+        return HOME
+
+    async def exercise() -> None:
+        helper = Helper()
+        helper.release.set()
+
+        async def verify() -> bool:
+            nonlocal ambiguous
+            ambiguous = True
+            return True
+
+        monkeypatch.setattr(helper, "prepare", verify)
+        sharing = LanSharing(
+            LanProfiles(units), helper, lambda _: HOME, lambda: True, manual_probe=detect
+        )
+        async with sharing.serving():
+            with pytest.raises(ConflictError):
+                await sharing.start_manual(None, None)
+
+            assert helper.opens == []
+            assert (await sharing.view()).issue is ShareIssue.NETWORK_CHANGED
+
+    asyncio.run(exercise())
+
+
 def test_shutdown_while_the_helper_is_starting_reaps_it(units: sessionmaker[Session]) -> None:
     profiles = LanProfiles(units)
     profiles.save(network_id(HOME.key), "Home", SharingMode.AUTO, revision=0)

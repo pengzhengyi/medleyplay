@@ -22,6 +22,8 @@ but does not run other programs, expand variables, or interpret pipes.
 - [Manage downloads](#manage-downloads)
 - [Manage a macOS service](#manage-a-macos-service)
 - [Manage running servers](#manage-running-servers)
+- [Save launch profiles](#save-launch-profiles)
+- [Share on the LAN from the shell](#share-on-the-lan-from-the-shell)
 - [Inspect or change settings](#inspect-or-change-settings)
 - [Migrate](#migrate)
 
@@ -56,17 +58,14 @@ medleyplay doctor
 medleyplay storage --username alice
 ```
 
-Use `--data-dir PATH` or `MEDLEYPLAY_DATA_DIR` to select the same folder
-for the server and console. `status` and the `service`, `server`, and `config`
-commands also accept a saved `--name NAME` instead of `--data-dir`.
-If you don't select a folder, the command uses the configured or default one,
-not another server it discovers. Status and doctor do not create a database.
-Use `status --require-ready` when a script must fail unless the server is ready.
-Use `--id` to select a live server by the number in `server list`. Pick only
-one selector. IDs belong to a server launch, not its Library: after a restart,
-look up the new ID. Older servers show no ID until restarted with this version.
-Use a name or data folder in scripts that need to work across restarts or
-manage service registrations.
+Use `--data-dir PATH` or `MEDLEYPLAY_DATA_DIR` to select a Library. If you
+don't select a folder, the command uses the configured or default one rather
+than another server it discovers. To target a live server, use its `--name`
+or numeric `--id` from `server list`. Pick only one selector. Names and IDs
+belong to a run, not the Library: after a restart, look up the new ID.
+Use the data folder for stopped Libraries and macOS service registrations.
+Status and doctor do not create a database. Use `status --require-ready`
+when a script must fail unless the server is ready.
 
 Storage and Download operations require an Account. Passwords are
 hidden when prompted; scripts can supply an Account password with
@@ -87,8 +86,8 @@ format scripts can read.
 Append `--dry-run` to a command such as `service restart`, `download confirm`,
 `service install`, or `migrate data` to see the action and selected data
 folder. It takes precedence over `--yes` and `--apply`. These previews do
-not sign in, open the database, or change files and services. A numeric
-ID uses read-only discovery to find the running server.
+not sign in, open the database, or change files and services. A name or ID
+uses read-only discovery to find the running server.
 They describe the requested action, not whether the running server would
 accept it. Read-only status checks can still report readiness.
 
@@ -133,8 +132,7 @@ its logs in place. Service control is available only on macOS.
 
 ```console
 medleyplay server list
-medleyplay server start --port 8000
-medleyplay server rename studio
+medleyplay server start --as studio --data-dir ~/Music/studio --port 8000
 medleyplay server info --name studio
 medleyplay server log --name studio --watch
 medleyplay server stop --name studio --dry-run
@@ -150,10 +148,10 @@ changing any service registration.
 If startup times out, check `server list` and `server log` before retrying.
 The server may still be starting; the timeout does not stop it.
 
-Use `server rename` on a running server, a registered service, or an instance
-that already has a name. Names are case-insensitive, start with a letter, and
-use up to 32 ASCII letters, digits, or hyphens. A name selects the same data
-folder across restarts without changing the Library title, paths, or port.
+Choose a name at launch with `--as NAME`. Names are case-insensitive, start
+with a letter, and use up to 32 ASCII letters, digits, or hyphens. Another
+run cannot use a name while its server is starting, running, or stopping.
+The name is released when the server exits.
 
 `server log` shows the last 50 lines by default; change the count with
 `--lines`. Detached servers and newly installed services capture private,
@@ -165,6 +163,57 @@ Lifecycle commands do not sign in. Use `server run --console` to opt in to
 Account operations when running in the foreground. Detached and registered
 starts enable them automatically. Existing launch definitions may keep
 using `serve`; use `server run` for new commands.
+
+## Save launch profiles
+
+A launch profile stores a Library path, port, and optional macOS Share helper
+for future starts. Create it once, then start with the profile name:
+
+```bash
+medleyplay server profile create studio --data-dir ~/Music/studio --port 8000
+medleyplay server start --profile studio
+medleyplay status --name studio
+```
+
+`server profile list` and `show` work while the server is stopped. `update`
+changes future launches; `remove` forgets the profile without stopping a
+server or deleting its data. Use `server profile update NAME --no-share-app`
+to stop saving a helper path. Explicit `--port`, `--share-app`, and `--as`
+on a launch override the profile for that run only. `--profile` and
+`--data-dir` select different launch inputs; do not combine them.
+
+On systems with a private console, the profile name is the default live
+name; `server stop --name studio` releases it without removing the profile.
+On a system without a private console, `server run --profile` can use saved
+settings but has no live name.
+
+> [!IMPORTANT]
+> A previous `server rename` alias does not become a launch profile. Create a
+> profile with the original Library's folder and intended port. The old
+> `instances.json` file is neither read nor changed.
+
+See the [launch profiles design](<contributing/design-notes/Launch profiles.md>)
+for how the profile store and live server lifetime fit together.
+
+## Share on the LAN from the shell
+
+On macOS, supply the signed Share helper using `--share-app PATH` at launch
+or save its path with `server profile create` or `update`. This does not opt
+the network into sharing; its saved sharing mode still applies.
+
+```console
+medleyplay share start
+medleyplay share status
+medleyplay share stop
+```
+
+`share start` detects one eligible private IPv4 address on the Mac's
+physical network and uses the running server's port. If more than one
+address is possible, supply one explicitly with `share start ADDRESS`.
+Use `--port` for a one-time override. Both forms honor **Sharing Off** and
+the server's startup Host allowlist. The command does not change **Auto**
+or remember the network. For other Libraries, use
+`medleyplay share --data-dir PATH start`.
 
 ## Inspect or change settings
 

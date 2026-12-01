@@ -3,8 +3,8 @@
 A heavy read builds its answer while holding one process-wide lock: SQLite hands
 Python's interpreter lock back on every row, so builds side by side slow each other
 down far more than taking turns does. Cached answers are kept as JSON and gzip bytes
-for as long as the database revision they were built under stands; their ETag names
-the bytes, so a rebuild that gives the same bytes still answers 304.
+for as long as the tables their build read stand unchanged; their ETag names the
+bytes, so a rebuild that gives the same bytes still answers 304.
 """
 
 import gzip
@@ -19,7 +19,7 @@ from typing import Final
 from fastapi import Request, Response
 from pydantic import TypeAdapter
 
-from medleyplay.persistence.revision import DatabaseRevision
+from medleyplay.persistence.revision import Basis, DatabaseRevision
 
 GZIP_LEVEL: Final = 6
 NOT_MODIFIED: Final[dict[int | str, dict[str, object]]] = {
@@ -56,60 +56,76 @@ def heavy_read() -> Iterator[None]:
 
 @dataclass(frozen=True)
 class CachedAnswer:
-    """An answer's bytes, plain and gzipped, the revision they were built under, and their ETag."""
+    """An answer's bytes, plain and gzipped, the tables they were built from, and their ETag."""
 
-    revision: int
+    basis: Basis
     etag: str
     plain: bytes
     gzipped: bytes
 
 
 class CachedAnswers:
-    """One answer per key, built once per database revision and sent as it was kept.
+    """One answer per key, built again only once a table its build read changes.
 
     A key names what the answer depends on beyond the database, such as the Account
-    asking. An answer is labeled with the revision read before its build, so it is
-    never labeled newer than the rows it holds. Its ETag hashes the key and the bytes,
-    so it changes only when the answer does, on this server or the next.
+    asking. An answer notes the tables its build read at their revisions from before
+    the build, so it is never labeled newer than the rows it holds. Its ETag hashes the
+    key and the bytes, so it changes only when the answer does, on this server or the
+    next.
     """
 
     def __init__(self, revision: DatabaseRevision) -> None:
-        """Keep answers that stand while `revision` does."""
+        """Keep answers that stand while the tables `revision` counts do."""
         self._revision = revision
         self._lock = threading.Lock()
         self._answers: dict[AnswerKey, CachedAnswer] = {}
-        self._building: dict[tuple[AnswerKey, int], Future[CachedAnswer]] = {}
+        self._building: dict[AnswerKey, Future[CachedAnswer]] = {}
 
     def get[T](
         self, key: AnswerKey, build: Callable[[], T], adapter: TypeAdapter[T], *, heavy: bool
     ) -> CachedAnswer:
-        """Return the answer for `key` under the current revision, building it if none is kept.
+        """Return the answer for `key` that still stands, building it if none is kept.
 
         A `heavy` build holds the heavy-read lock. A request that finds the answer being
-        built waits for that build, outside the lock, and gets the same answer or error.
+        built waits for that build, outside the lock, and gets the same answer or error;
+        if a table it read changed meanwhile, the request builds it again.
         """
-        revision = self._revision.value
-        with self._lock:
-            kept = self._answers.get(key)
-            if kept is not None and kept.revision == revision:
-                return kept
-            pending = self._building.get((key, revision))
-            builds = pending is None
-            if pending is None:
-                pending = self._building[key, revision] = Future()
-        if not builds:
-            return pending.result()
+        while True:
+            with self._lock:
+                kept = self._answers.get(key)
+                if kept is not None and self._revision.stands(kept.basis):
+                    return kept
+                pending = self._building.get(key)
+                builds = pending is None
+                if pending is None:
+                    pending = self._building[key] = Future()
+            if builds:
+                return self._build_for(key, pending, build, adapter, heavy=heavy)
+            answer = pending.result()
+            if self._revision.stands(answer.basis):
+                return answer
+
+    def _build_for[T](
+        self,
+        key: AnswerKey,
+        pending: Future[CachedAnswer],
+        build: Callable[[], T],
+        adapter: TypeAdapter[T],
+        *,
+        heavy: bool,
+    ) -> CachedAnswer:
+        """Build the answer for `key`, keep it unless a newer one is kept, and settle `pending`."""
         try:
-            answer = self._build(key, revision, build, adapter, heavy=heavy)
+            answer = self._build(key, build, adapter, heavy=heavy)
         except BaseException as error:
             with self._lock:
-                del self._building[key, revision]
+                del self._building[key]
             pending.set_exception(error)
             raise
         with self._lock:
-            del self._building[key, revision]
+            del self._building[key]
             kept = self._answers.get(key)
-            if kept is None or kept.revision <= revision:
+            if kept is None or kept.basis.value <= answer.basis.value:
                 self._answers[key] = answer
         pending.set_result(answer)
         return answer
@@ -125,8 +141,8 @@ class CachedAnswers:
     ) -> Response:
         """Answer `request` with 304 when it holds the current answer, else with its bytes.
 
-        A 304 for an answer kept under the current revision builds nothing. The bytes
-        are gzipped when the request accepts gzip.
+        A 304 for an answer that still stands builds nothing. The bytes are gzipped when
+        the request accepts gzip.
         """
         answer = self.get(key, build, adapter, heavy=heavy)
         headers = _headers(answer.etag)
@@ -137,10 +153,9 @@ class CachedAnswers:
             return Response(answer.gzipped, media_type="application/json", headers=headers)
         return Response(answer.plain, media_type="application/json", headers=headers)
 
-    @staticmethod
     def _build[T](
+        self,
         key: AnswerKey,
-        revision: int,
         build: Callable[[], T],
         adapter: TypeAdapter[T],
         *,
@@ -148,8 +163,8 @@ class CachedAnswers:
     ) -> CachedAnswer:
         with heavy_read() if heavy else nullcontext():
             # As FastAPI serializes a response model, so the bytes are the same.
-            plain = adapter.dump_json(build(), by_alias=True)
-        return CachedAnswer(revision, _etag(key, plain), plain, gzip.compress(plain, GZIP_LEVEL))
+            plain, basis = self._revision.read(lambda: adapter.dump_json(build(), by_alias=True))
+        return CachedAnswer(basis, _etag(key, plain), plain, gzip.compress(plain, GZIP_LEVEL))
 
 
 def _etag(key: AnswerKey, plain: bytes) -> str:

@@ -19,7 +19,13 @@ from medleyplay.application.catalog import CatalogService
 from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.lyrics import MAX_LYRICS, LyricsOrigin
 from medleyplay.persistence.revision import DatabaseRevision
-from medleyplay.persistence.schema import DeviceRow, SessionRow, SourceRow, TrackLyricsRow
+from medleyplay.persistence.schema import (
+    DeviceRow,
+    EnricherModeRow,
+    SessionRow,
+    SourceRow,
+    TrackLyricsRow,
+)
 from medleyplay.web.cached import (
     AnswerKey,
     CachedAnswer,
@@ -98,7 +104,7 @@ def test_a_rebuild_that_gives_the_same_bytes_keeps_the_etag() -> None:
     newer = answers.get(("songs",), lambda: (builds(), [1, 2, 3])[1], NUMBERS, heavy=True)
 
     assert builds.count == 1
-    assert newer.revision > older.revision
+    assert newer.basis.value > older.basis.value
     assert newer.etag == older.etag
 
 
@@ -149,6 +155,29 @@ def test_a_request_arriving_while_its_answer_is_built_waits_for_that_build() -> 
 
     assert builds.count == 1
     assert waited == built
+
+
+def test_a_request_waiting_on_a_build_that_a_change_overtakes_builds_the_answer_again() -> None:
+    revision = DatabaseRevision()
+    answers, building, release = CachedAnswers(revision), threading.Event(), threading.Event()
+    builds = _Builds()
+
+    def slow() -> list[int]:
+        if builds.count == 0:
+            building.set()
+            assert release.wait(WAIT)
+        return builds()
+
+    builder, built = _run(lambda: answers.get(("songs",), slow, NUMBERS, heavy=True))
+    assert building.wait(WAIT)
+    waiter, waited = _run(lambda: answers.get(("songs",), slow, NUMBERS, heavy=True))
+    revision.bump()
+    release.set()
+    builder.join(WAIT)
+    waiter.join(WAIT)
+
+    sent = [answer for answer in built + waited if isinstance(answer, CachedAnswer)]
+    assert [NUMBERS.validate_json(answer.plain) for answer in sent] == [[1, 2, 3, 1], [1, 2, 3, 2]]
 
 
 def test_a_build_that_raises_keeps_nothing_and_its_error_reaches_the_request() -> None:
@@ -477,6 +506,71 @@ def test_no_cached_answer_is_built_from_a_table_bookkeeping_writes(
     assert response.status_code == 200, response.text
     assert built
     assert not _tables(built) & BOOKKEEPING_TABLES
+
+
+def _recording_builds(
+    services: Services, units: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> list[set[str]]:
+    """Record, for each answer built from now on, the tables its build read."""
+    built: list[set[str]] = []
+    get = services.answers.get
+
+    def recording_get[T](
+        key: AnswerKey, build: Callable[[], T], adapter: TypeAdapter[T], *, heavy: bool
+    ) -> CachedAnswer:
+        def recorded() -> T:
+            with _statements(units) as ran:
+                answer = build()
+            built.append(_tables(ran))
+            return answer
+
+        return get(key, recorded, adapter, heavy=heavy)
+
+    monkeypatch.setattr(services.answers, "get", recording_get)
+    return built
+
+
+@pytest.mark.parametrize("path", CACHED_PATHS)
+def test_a_cached_answer_is_kept_across_a_write_to_a_table_its_build_never_read(
+    client: TestClient,
+    services: Services,
+    units: sessionmaker[Session],
+    catalog: CatalogService,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+) -> None:
+    set_up_as_alice(client)
+    catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song("Intro"))
+    built = _recording_builds(services, units, monkeypatch)
+    client.get(path)
+
+    with units.begin() as db:
+        db.add(EnricherModeRow(enricher="lrclib", mode="all", set_at=clock()))
+    response = client.get(path)
+
+    assert response.status_code == 200, response.text
+    assert len(built) == 1
+    assert EnricherModeRow.__tablename__ not in built[0]
+
+
+def test_a_cached_answer_is_built_again_once_a_table_its_build_read_changes(
+    client: TestClient,
+    services: Services,
+    units: sessionmaker[Session],
+    catalog: CatalogService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_up_as_alice(client)
+    catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song("Intro"))
+    built = _recording_builds(services, units, monkeypatch)
+    client.get("/api/tracks")
+
+    catalog.add_track(SourceKeyFactory.bilibili(part=2), TrackDetailsFactory.song("Outro"))
+    response = client.get("/api/tracks")
+
+    assert [track["title"] for track in response.json()] == ["Intro", "Outro"]
+    assert len(built) == 2
 
 
 @pytest.mark.parametrize("path", CACHED_PATHS)

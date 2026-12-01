@@ -1,10 +1,16 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { KnownArtist } from "../api";
 import { beatlesPictures, knownArtistOf, serve, trackOf } from "../testing/server";
 import { ArtistFacts, ArtistPicture } from "./ArtistAbout";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 /** The artist's picture and what is known of it, as its page's heading shows them. */
 function ArtistAbout({

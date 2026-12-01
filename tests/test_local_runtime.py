@@ -1,5 +1,6 @@
 """Case aliases on macOS cannot reach around an instance's private controls."""
 
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -9,10 +10,12 @@ import pytest
 
 from medleyplay import local_runtime
 from medleyplay.local_runtime import (
+    LiveNameInUseError,
     LocalControlError,
     allocate_server_id,
     data_access,
     data_migration,
+    hold_live_name,
     instance_key,
 )
 
@@ -43,6 +46,45 @@ def test_concurrent_server_starts_each_reserve_a_distinct_id(
         identifiers = [starters.submit(allocate_server_id) for _ in range(8)]
 
     assert sorted(identifier.result() for identifier in identifiers) == list(range(1, 9))
+
+
+def test_live_name_cannot_be_reused_until_its_owner_releases_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_runtime, "_id_state_folder", lambda: tmp_path / "state")
+
+    with (
+        hold_live_name("Studio"),
+        pytest.raises(LiveNameInUseError, match="'studio'"),
+        hold_live_name("studio"),
+    ):
+        pytest.fail("The first run still owns the normalized name")
+
+    with hold_live_name("studio"):
+        assert (tmp_path / "state" / "live-names" / "studio").is_file()
+
+
+def test_a_crashed_server_leaves_its_live_name_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    monkeypatch.setattr(local_runtime, "_id_state_folder", lambda: state)
+    script = """
+import os
+import sys
+from pathlib import Path
+from medleyplay import local_runtime
+local_runtime._id_state_folder = lambda: Path(sys.argv[1])
+with local_runtime.hold_live_name("studio"):
+    os._exit(17)
+"""
+    crashed = subprocess.run(  # noqa: S603 -- launches the test interpreter with fixed code
+        [sys.executable, "-c", script, str(state)], check=False, timeout=15
+    )
+    assert crashed.returncode == 17
+
+    with hold_live_name("studio"):
+        assert (state / "live-names" / "studio").is_file()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS filesystem spelling")

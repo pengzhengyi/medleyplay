@@ -151,20 +151,21 @@ services, not the VPN's default route. If a VPN blocks local connections,
 allow LAN access on the devices using it. Device approval still applies.
 
 The owner can still start a one-time share from Terminal on an unremembered
-network or a remembered network that permits it. Use a private IPv4 address
-assigned to one physical interface and allowed when the server started.
+network or a remembered network that permits it. `share start` detects one
+private IPv4 address on a physical LAN, or asks for an explicit address if
+more than one is eligible. The address must be allowed when the server started.
 If the address is new, restart the server; for an address the Mac does not
 discover at startup, see `MEDLEYPLAY_ALLOWED_HOSTS`.
 
 ```bash
-uv run medleyplay share start 192.168.1.20  # replace with the Mac's address
+uv run medleyplay share start
 uv run medleyplay share status
 uv run medleyplay share stop
 ```
 
-For another data folder, pass it to both commands, for example
-`medleyplay share --data-dir "$data_dir" start 192.168.1.20`. Add `--port` to
-`share start` for a different LAN port. The host's **Devices** window shows the
+For another data folder, pass `--data-dir` after `share`. The running server's
+port is the default. See [the management console](../../management-console.md#share-on-the-lan-from-the-shell)
+for explicit address and port overrides. The host's **Devices** window shows the
 running helper's URL instead of the Mac browser's address. The URL confirms
 the helper is listening; open it from a phone to verify access. `share stop`
 closes shared streams and keeps local playback and device approvals. Omit

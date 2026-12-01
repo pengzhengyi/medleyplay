@@ -16,10 +16,12 @@ from medleyplay.application.network import (
     parse_arp,
     parse_service_info,
     parse_service_order,
+    read_manual_share_connection,
     read_network,
     read_share_connection,
     run_command,
 )
+from medleyplay.domain.errors import ConflictError
 from medleyplay.domain.mode import UNREAD, Network, NetworkKey, NetworkKind
 
 
@@ -314,6 +316,20 @@ class TestReadingTheShareConnection:
         interfaces = str(answers[self.interfaces]).replace("10.37.129.2", "192.168.31.241")
 
         assert read_share_connection(FakeCommands({**answers, self.interfaces: interfaces})) is None
+
+    def test_manual_detection_does_not_pick_between_two_private_physical_addresses(self) -> None:
+        run = FakeCommands(self.overlapping_networks())
+
+        with pytest.raises(ConflictError, match="Multiple private LAN addresses"):
+            read_manual_share_connection(run)
+
+    def test_manual_detection_uses_one_physical_address_and_ignores_virtual_ones(self) -> None:
+        run = FakeCommands({**self.overlapping_networks(), CABLE: cable_unplugged()})
+
+        selected = read_manual_share_connection(run)
+
+        assert selected is not None
+        assert selected.address == "192.168.31.240"
 
 
 class TestRunningACommand:

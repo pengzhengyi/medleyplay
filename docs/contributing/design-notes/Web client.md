@@ -12,6 +12,7 @@
 ## Contents
 
 - [Data](#data)
+- [Page lookahead](#page-lookahead)
 - [Interface language](#interface-language)
 - [Views](#views)
 - [The song table](#the-song-table)
@@ -80,6 +81,111 @@ reloading the player and does not change the household's settings. See
   for it and the next queue entry. It asks the browser to prefetch their local
   heading pictures. Preparing the pages does not open them, ask an outside
   site, or start a Job to search for artwork.
+
+## Page lookahead
+
+> [!IMPORTANT]
+> **In progress.** Reuse catalog-derived page data across queue selections without
+> moving the cost to the first song, a catalog refresh, or retained memory.
+
+### Goal and scope
+
+Prepare the current and next songs' artist pages without searching the entire
+catalog on every selection. Keep the existing album and artist page contents,
+their order, and the same local heading-picture hints. This does not open a
+page, fetch an outside site, start an artwork Job, change playback commands,
+or add a dependency.
+
+| Interface | Responsibility |
+| --- | --- |
+| `playingPageReader(tracks, links)` | Own one immutable catalog and artist-link snapshot, its stable song list, and lazily built lookup maps. |
+| `prepare(current, next)` | Prepare only the current and next entries' pages and pictures, with a new bounded result for each queue selection. |
+| `albumPageOf(tracks, artist, name)` | Read an album directly from a fresh catalog for cover-write validation, without building artist indexes. |
+
+`CurrentView` keeps the reader while `tracks` and `links` are unchanged, then
+prepares pages when the queue IDs change. The same song list supplies its album
+availability checks. Replacing either snapshot creates a new reader; no cache
+lives outside that reader.
+
+### Artist lookup
+
+The first artist query builds two maps in one pass through the songs:
+artist group to songs, and exact artist ID to songs. Both retain input order.
+One song belongs at most once to each bucket, even when several of its credits
+resolve to the same group or ID. Deduplicate within each input song, not across
+the catalog by Track ID.
+
+Use the existing `artistNamesOf`, `wholeArtistCredit`, and `artistProfileGroup`
+rules. Resolve an ID's preferred written name with `artistWrittenOf` over its
+small indexed subset, then resolve the group. This preserves first-seen spelling
+ties, namesakes, linked aliases, whole written credits, and the distinction
+between absent links and `NO_LINKS`.
+
+When an artist name already equals the whole credit verbatim,
+`wholeArtistCredit` can return immediately. Other credits keep the existing
+normalization and comparison rules.
+
+The Track-ID map includes split-file parents even though the song list excludes
+them. Album reads retain the existing filtering, parent-file, and cover helpers;
+there is no album reverse index in this component. Whole page preparation
+therefore still includes catalog work for each distinct album.
+
+### Boundaries and lifetime
+
+- With no current ID, preparing a next ID alone warms nothing and builds no
+  catalog lookup index.
+- Empty artist or album names are not warmed, but direct page queries still
+  return their matching songs.
+- Each prepared result holds only the current and next pages. Other page
+  queries do not accumulate a history of cached results.
+- Indexed song arrays are read-only. Picture hints retain their existing
+  content and order; only the selected pages ask for photos or cover mosaics.
+- A fresh catalog or changed artist links replaces the reader, including its
+  indexes. The superseded reader can be collected once nothing uses it.
+- `Library.checkCoverTarget` keeps its fresh `api.tracks()` read and calls
+  `albumPageOf` on that answer, never on a retained view reader.
+
+### Acceptance
+
+- [ ] Artist and album results preserve the canonical helpers' membership,
+  order, names, split-file resolution, and picture hints.
+- [ ] Queue changes reuse the reader's song list and artist indexes; catalog
+  and artist-link changes immediately replace stale data.
+- [ ] Idle preparation and one-off cover validation build no artist index.
+- [ ] Repeated selections and unknown queries retain no page-query history.
+- [ ] Measured work falls without slowing first use, refresh, browser feedback,
+  or playback, and without material memory growth.
+
+Tests compare indexed results with the existing selectors for linked and
+multiple credits, namesakes, written-name ties, empty names, and split files.
+Integration tests cover reader invalidation, page navigation, image hints, and
+fresh cover-write validation.
+
+Use separate timing, memory, and CPU-profile runs. Reuse the
+[playback protocol's](Playback.md#explicit-selection-lookups) quiet-host,
+non-interception, and browser-readiness rules, but not its larger latency targets.
+The smaller-component gates are:
+
+| Measure | Gate |
+| --- | --- |
+| Reused-reader preparation, sequential and arbitrary selections | At least 70% median paired reduction at 7,000 and 20,000 Tracks, including mixed credits and aliases. |
+| First use and preparation after a snapshot change | Each mode's mixed-suite paired median is no slower than baseline; each scenario regresses by at most 5% or 0.5 ms, whichever is larger. |
+| Idle preparation and one-off album validation | Median no slower than the corresponding baseline operation. |
+| Additional retained heap at 7,000 Tracks | At most 2 MiB for a live reader. |
+| Growth after 1,000 selections and page misses | At most 0.25 MiB after collection, retaining only the latest prepared result. |
+| Heap after dropping the reader and collecting | At most 0.25 MiB above the pre-reader baseline. |
+| Browser frame opportunity and media readiness | Median regression at most 5% or 5 ms, whichever is larger; five pairs per same-source and different-source scenario, with first-use and post-refresh controls. |
+| Separate real-app CPU attribution | At least 60% less attributed page-preparation work, at most 3 ms, with artist lookup or index construction accounting for at most 0.5 ms on reused-reader selections. |
+
+Run browser comparisons on a quiet four-CPU host with no measured CPU steal.
+Report artist-only lookup separately from whole preparation, which still filters
+albums. Keep picture hints and API activity unchanged.
+
+A frame boundary can hide a smaller main-thread saving, so there is no minimum
+wall-clock frame improvement. The real-app attribution check must still show that
+the view reuses the reader; a microbenchmark alone is insufficient. Report actual
+browser deltas without equating sampled CPU time with elapsed playback time or
+physical speaker audibility.
 
 ## Interface language
 

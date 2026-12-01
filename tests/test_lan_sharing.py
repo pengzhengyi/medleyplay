@@ -3,8 +3,10 @@ from ipaddress import IPv4Network
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from medleyplay import lan_sharing
 from medleyplay.application.lan_profiles import LanProfiles, SharingMode, network_id
 from medleyplay.application.lan_sharing import LanSharing
 from medleyplay.application.network import LanConnection
@@ -17,6 +19,28 @@ HOME = LanConnection(
 
 # LAN sharing is a macOS pilot.
 pytestmark = pytest.mark.posix_only
+
+
+class _OlderShareRequest(BaseModel):
+    action: str
+    address: str | None = None
+    port: int = 8000
+
+
+def test_updated_cli_can_stop_sharing_on_an_older_server(
+    tmp_path: Path, units: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lan_sharing, "ShareRequest", _OlderShareRequest)
+
+    async def exercise() -> str:
+        control = ShareControl(tmp_path, None, ())
+        policy = LanSharing(LanProfiles(units), control, lambda _: HOME, lambda: True)
+        async with control.serve(policy):
+            reply = await asyncio.to_thread(share_command, tmp_path, ShareRequest(action="stop"))
+            assert reply.ok, reply.message
+            return reply.message
+
+    assert asyncio.run(exercise()) == "LAN sharing is off."
 
 
 def test_share_control_does_not_start_before_local_account_setup(
@@ -90,6 +114,56 @@ def test_explicit_cli_start_respects_sharing_off(
             reply = await asyncio.to_thread(
                 share_command, tmp_path, ShareRequest(action="start", address=HOME.address)
             )
+            assert not reply.ok
+            assert "Choose Manual or Auto" in reply.message
+            assert policy.address() is None
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(("port", "expected"), [(None, 7801), (8000, 8000)])
+def test_address_free_cli_start_uses_the_running_port_unless_overridden(
+    tmp_path: Path,
+    units: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    port: int | None,
+    expected: int,
+) -> None:
+    attempts: list[tuple[str, int]] = []
+
+    async def open_listener(_: ShareControl, address: str, port: int) -> bool:
+        attempts.append((address, port))
+        return True
+
+    monkeypatch.setattr(ShareControl, "open", open_listener)
+    control = ShareControl(tmp_path, tmp_path / "unused", (HOME.address,), port=7801)
+    policy = LanSharing(
+        LanProfiles(units), control, lambda _: HOME, lambda: True, manual_probe=lambda: HOME
+    )
+
+    async def exercise() -> str:
+        async with control.serve(policy):
+            reply = await asyncio.to_thread(
+                share_command, tmp_path, ShareRequest(action="start", port=port)
+            )
+            assert reply.ok, reply.message
+            return reply.message
+
+    assert asyncio.run(exercise()) == f"http://{HOME.address}:{expected}"
+    assert attempts == [(HOME.address, expected)]
+
+
+def test_address_free_cli_start_does_not_bypass_sharing_off(
+    tmp_path: Path, units: sessionmaker[Session]
+) -> None:
+    profiles = LanProfiles(units)
+    profiles.save(network_id(HOME.key), "Home", SharingMode.OFF, revision=0)
+    control = ShareControl(tmp_path, tmp_path / "unused", (HOME.address,))
+    policy = LanSharing(profiles, control, lambda _: HOME, lambda: True, manual_probe=lambda: HOME)
+
+    async def exercise() -> None:
+        async with control.serve(policy):
+            reply = await asyncio.to_thread(share_command, tmp_path, ShareRequest(action="start"))
             assert not reply.ok
             assert "Choose Manual or Auto" in reply.message
             assert policy.address() is None

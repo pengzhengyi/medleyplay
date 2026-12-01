@@ -1,7 +1,7 @@
 // cspell:ignore supercell ｍｅｌｔ
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { type Track, coverUrl } from "../api";
 import { App } from "../App";
@@ -35,8 +35,13 @@ import {
 import { trackActionsOf, viewPropsOf } from "../testing/views";
 import { LanguageSelect } from "./LanguageSelect";
 import { LyricsAvailabilityProvider } from "./LyricsAvailabilityProvider";
-import { SettingsView as SettingsPart } from "./parts";
+import { SettingsView as SettingsPart, PictureEditor as PictureEditorPart } from "./parts";
 import { CurrentView } from "./Views";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 /**
  * A Library of three Tracks and one Playlist:

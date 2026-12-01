@@ -1,10 +1,16 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { AlbumCovers } from "../api";
 import { UNKNOWN_COVERS, helpFound, serve, trackOf } from "../testing/server";
 import { AlbumAbout } from "./AlbumAbout";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 /** The songs of 范特西 by 周杰伦, with its cover. */
 const FANTASY = [

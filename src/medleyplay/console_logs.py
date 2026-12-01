@@ -11,7 +11,12 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import BinaryIO, Final, override
 
-from medleyplay.console_client import ConsoleClient, ConsoleUnavailableError, Readiness
+from medleyplay.console_client import (
+    ConsoleClient,
+    ConsoleTargetChangedError,
+    ConsoleUnavailableError,
+    Readiness,
+)
 from medleyplay.host_os.files import OPEN_BINARY, OPEN_NOFOLLOW, OPEN_NONBLOCK, open_read
 from medleyplay.host_os.privacy import owned_privately
 from medleyplay.local_runtime import LocalControlError, console_running, private_runtime
@@ -20,6 +25,10 @@ _LOG_BYTES: Final = 1024 * 1024
 _BACKUPS: Final = 2
 _CHUNK: Final = 8192
 _INTERVAL: Final = 0.2
+
+
+class _RunEndedError(Exception):
+    """The selected run cannot be verified after reading a log batch."""
 
 
 class _RotatingLog(RotatingFileHandler):
@@ -76,16 +85,9 @@ def read_server_log(
 ) -> None:
     """Print the log tail and optionally watch this server until it stops."""
     client = ConsoleClient(folder, server_id=server_id)
-    ready = _try_ready(client)
-    if server_id is not None and ready is None:
-        message = f"Server ID {server_id} is no longer live. Run medleyplay server list."
-        raise LocalControlError(message)
-    if ready is not None and not (ready.captured or ready.background):
-        message = "This server has no captured log. Check its original terminal or launcher."
-        raise LocalControlError(message)
-    if watch and (ready is None or ready.generation is None):
-        message = "No running server with a verifiable log answered for this folder."
-        raise LocalControlError(message)
+    ready = _log_target(client, server_id, watch=watch)
+    if ready is not None and (server_id is not None or watch):
+        write = _checked_writer(client, ready.generation, write)
     try:
         path = server_log(client.data_dir)
         with ExitStack() as opened:
@@ -105,12 +107,42 @@ def read_server_log(
     except FileNotFoundError as error:
         message = "No captured log exists for this folder. Check the original launcher."
         raise LocalControlError(message) from error
+    except _RunEndedError as error:
+        if not watch:
+            message = "The selected server changed before its log could be read."
+            raise LocalControlError(message) from error
     except KeyboardInterrupt:
         return
 
 
+def _log_target(client: ConsoleClient, server_id: int | None, *, watch: bool) -> Readiness | None:
+    ready = _try_ready(client)
+    if server_id is not None and ready is None:
+        message = f"Server ID {server_id} is no longer live. Run medleyplay server list."
+        raise LocalControlError(message)
+    if ready is not None and not (ready.captured or ready.background):
+        message = "This server has no captured log. Check its original terminal or launcher."
+        raise LocalControlError(message)
+    if watch and (ready is None or ready.generation is None):
+        message = "No running server with a verifiable log answered for this folder."
+        raise LocalControlError(message)
+    return ready
+
+
+def _checked_writer(
+    client: ConsoleClient, generation: str | None, write: Callable[[bytes], None]
+) -> Callable[[bytes], None]:
+    def checked(data: bytes) -> None:
+        after = _try_ready(client)
+        if after is None or generation != after.generation:
+            raise _RunEndedError
+        write(data)
+
+    return checked
+
+
 def _try_ready(client: ConsoleClient) -> Readiness | None:
-    with suppress(ConsoleUnavailableError):
+    with suppress(ConsoleUnavailableError, ConsoleTargetChangedError):
         return client.ready(timeout=0.25)
     return None
 
@@ -142,9 +174,17 @@ def _watch(
     with ExitStack() as rotated:
         while True:
             _drain(log, write)
-            ready = _try_ready(client)
+            try:
+                ready = client.ready(timeout=0.25)
+            except ConsoleTargetChangedError:
+                return
+            except ConsoleUnavailableError:
+                ready = None
             if ready is not None and ready.generation == generation:
-                log = _next_log(path, log, rotated, write)
+                replacement = _next_log(path, log, rotated, write)
+                if replacement is not log:
+                    log = replacement
+                    _drain(log, write)
             elif ready is not None or not console_running(client.data_dir):
                 return
             time.sleep(_INTERVAL)

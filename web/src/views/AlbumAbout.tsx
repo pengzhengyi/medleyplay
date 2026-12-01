@@ -12,7 +12,8 @@ import { type ReactNode, useRef, useState } from "react";
 import { type Track, coverUrl } from "../api";
 import { useWords } from "../locale";
 import { Cover } from "./Cover";
-import { type CoverAlbum, PictureEditor } from "./PictureEditor";
+import type { CoverAlbum } from "./PictureEditor";
+import { PictureEditor } from "./dialogs";
 import { PictureFrame } from "./PictureFrame";
 import { SuggestedCover } from "./SuggestedCover";
 

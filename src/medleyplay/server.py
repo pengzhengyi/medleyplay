@@ -121,6 +121,7 @@ class Settings:
     """Whether the server stops gracefully once its standard input closes, as a parent app wants."""
     announce_ready: bool = False
     """Whether the server prints one JSON line once it listens, for the app that started it."""
+    live_name: str | None = None
 
     @classmethod
     def from_environment(
@@ -512,6 +513,9 @@ def build_app(
                                 network.run_command, address
                             ),
                             services.accounts.is_set_up,
+                            manual_probe=lambda: network.read_manual_share_connection(
+                                network.run_command
+                            ),
                         )
                         if sharing is not None
                         else None

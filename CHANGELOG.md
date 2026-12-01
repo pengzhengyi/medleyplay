@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Save launch profiles with a Library path, port, and optional macOS Share
+  helper. `server start --profile NAME` reuses the saved setup.
+- On a Mac with the Share helper enabled, `share start` detects an
+  unambiguous private LAN address. Supply an address when more than one is
+  available. Existing sharing permissions still apply.
+
 - An eye at the end of each password, key, token, and proxy field shows what's
   typed, and hides it again.
 
@@ -47,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads, and macOS service control. Scripts use the same commands,
   including help and dry runs for changes.
 - Manage running servers under `server` and macOS registrations under `service`.
-  Name a Library locally, watch captured logs with `server log --watch`, or
+  Watch captured logs with `server log --watch`, or
   inspect, update, and reset supported settings under `config`.
 - Operators can select a registered Source Downloader per site in
   `medleyplay.toml`. Unavailable backends do not fall back, and automatic
@@ -830,6 +836,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `--name` selects only a running server. Use `--as NAME` at launch or a
+  saved profile to name the next run. Old Library aliases no longer select
+  a server; the CLI leaves their local registry untouched.
+- The page loads about 15 KB less at first, compressed: the picture editor and
+  **Download details** load while the browser is idle, and show their frame if
+  opened sooner.
 - Shorter waits when choosing a song in Up next or a song list, including songs
   within an album. Playback requests start before the queue redraw, while the
   Library reuses unchanged rows and avoids work for closed song menus.

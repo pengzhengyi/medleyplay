@@ -183,7 +183,7 @@ albums. Keep picture hints and API activity unchanged.
 
 A frame boundary can hide a smaller main-thread saving, so there is no minimum
 wall-clock frame improvement. The real-app attribution check must still show that
-the view reuses the reader; a microbenchmark alone is insufficient. Report actual
+the view reuses the reader; isolated timing alone is insufficient. Report actual
 browser deltas without equating sampled CPU time with elapsed playback time or
 physical speaker audibility.
 

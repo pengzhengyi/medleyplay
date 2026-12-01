@@ -50,6 +50,10 @@ class ConsoleUnavailableError(LocalControlError):
     """The selected instance did not answer on its private socket."""
 
 
+class ConsoleTargetChangedError(LocalControlError):
+    """The socket now belongs to a different run."""
+
+
 class ConsoleSessionExpiredError(LocalControlError):
     """The Account session is no longer valid for this live server."""
 
@@ -87,11 +91,13 @@ class Readiness:
     stopping: bool = False
     captured: bool = False
     server_id: int | None = None
+    name: str | None = None
 
     def summary(self) -> dict[str, JsonValue]:
         """Report process information without the stop credential."""
         return {
             "id": self.server_id,
+            "name": self.name,
             "pid": self.pid,
             "version": self.version,
             "host": self.host,
@@ -119,6 +125,17 @@ class ConsoleClient:
             return ready
 
     @contextlib.contextmanager
+    def pinned(self, server_id: int | None) -> Iterator[None]:
+        """Check the selected ID on connections opened with a cached session."""
+        original = self._server_id
+        if server_id is not None:
+            self._server_id = server_id
+        try:
+            yield
+        finally:
+            self._server_id = original
+
+    @contextlib.contextmanager
     def _connect(self, *, timeout: float = 5) -> Iterator[tuple[_Connection, Readiness]]:
         try:
             connection = _Connection(socket_path(self.data_dir), timeout=timeout)
@@ -135,12 +152,12 @@ class ConsoleClient:
             raise ConsoleUnavailableError(message) from error
 
     def _verify_target(self, ready: Readiness) -> None:
-        if self._server_id is not None and ready.server_id != self._server_id:
-            message = "The selected server ID has changed. Run medleyplay server list."
-            raise LocalControlError(message)
         if self._cookie is not None and self._session_generation != ready.generation:
             message = "The server restarted. Sign in again with server login."
             raise ConsoleSessionExpiredError(message)
+        if self._server_id is not None and ready.server_id != self._server_id:
+            message = "The selected server ID has changed. Run medleyplay server list."
+            raise ConsoleTargetChangedError(message)
 
     def request_stop(self, generation: str) -> None:
         """Ask the selected generation to shut down, with no account session or signal."""
@@ -261,6 +278,22 @@ def folder_for_server_id(server_id: int) -> Path:
     return matches[0]
 
 
+def server_for_name(name: str) -> tuple[Path, int]:
+    """Resolve a live name to the folder and ID of one verified run."""
+    matches = [
+        (path, ready.server_id)
+        for path, ready in discover()
+        if ready.generation is not None and ready.server_id is not None and ready.name == name
+    ]
+    if not matches:
+        message = f"No live server is named {name!r}. Run medleyplay server list."
+        raise LocalControlError(message)
+    if len(matches) != 1:
+        message = f"The live server name {name!r} is ambiguous. Select the server by ID instead."
+        raise LocalControlError(message)
+    return matches[0]
+
+
 def _discover_at(candidate: Path) -> tuple[Path, Readiness] | None:
     with contextlib.closing(_Connection(console_socket(candidate), timeout=0.25)) as connection:
         reply, _ = _request(connection, "GET", READY_PATH)
@@ -277,7 +310,7 @@ def _readiness(reply: JsonValue, data_dir: Path) -> Readiness:
         pid, version = reply.get("pid"), reply.get("version")
         if reply.get("schema") == 1 and type(pid) is int and isinstance(version, str):
             host, port, generation = reply.get("host"), reply.get("port"), reply.get("generation")
-            server_id = reply.get("id")
+            server_id, name = reply.get("id"), reply.get("name")
             return Readiness(
                 pid,
                 version,
@@ -289,6 +322,7 @@ def _readiness(reply: JsonValue, data_dir: Path) -> Readiness:
                 stopping=reply.get("stopping") is True,
                 captured=reply.get("captured") is True,
                 server_id=server_id if type(server_id) is int and server_id > 0 else None,
+                name=name if isinstance(name, str) else None,
             )
     message = "The console did not identify itself as the selected MedleyPlay instance."
     raise ConsoleUnavailableError(message)

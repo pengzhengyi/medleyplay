@@ -141,8 +141,11 @@ def _assert_only_private(port: int, generation: str) -> None:
 
 
 def _assert_wrong_id_refused(folder: Path) -> None:
+    client = ConsoleClient(folder, server_id=18)
     with pytest.raises(LocalControlError, match="The selected server ID has changed"):
-        ConsoleClient(folder, server_id=18).ready()
+        client.ready()
+    with pytest.raises(LocalControlError, match="The selected server ID has changed"):
+        client.sign_in("alice", PASSWORD)
 
 
 def _assert_account_endpoints(client: ConsoleClient) -> None:

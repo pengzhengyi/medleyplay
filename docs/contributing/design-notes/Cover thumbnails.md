@@ -84,7 +84,7 @@ sequenceDiagram
   participant E as Job events
   participant T as ThumbnailService
   participant J as make_thumbnails Job
-  participant F as thumbnails/1/
+  participant F as thumbnails/<recipe>/
   E->>T: a Job ended (or the server started, or a cover was uploaded)
   Note over T: 30 s after the first notice
   T->>T: reconcile: kept images without thumbnails
@@ -116,7 +116,7 @@ sequenceDiagram
 - **It runs Offline:** it needs no network.
 - **The program writes into its working folder,** `jobs/<id>/`, and reports its
   progress after each image. The completion checks each file begins as a JPEG or
-  PNG and is at most 1 MiB, then moves it into `thumbnails/1/`, as
+  PNG and is at most 1 MiB, then moves it into `thumbnails/<recipe>/`, as
   `<name>-small` and `<name>-medium`. It does no database work, so it holds the
   write lock only as long as marking the Job does.
 - **Markers** sit beside the thumbnails, so reconcile skips the image:

@@ -4,11 +4,11 @@ Each kept image gets a *small* (128-pixel) and a *medium* (512-pixel) thumbnail,
 the domain's `ThumbnailSize` says, in `thumbnails/<recipe>/` beside `covers/`:
 
 ```text
-thumbnails/1/3f9a…-small     a JPEG, or a PNG for an image with transparency
-thumbnails/1/3f9a…-medium
-thumbnails/1/3f9a….made      the image is done, even with no thumbnail of a size
-thumbnails/1/7c01….unreadable    the thumbnailer couldn't read it
-thumbnails/1/no-tool         the thumbnailer had no program to run, and when
+thumbnails/2/3f9a…-small     a JPEG, or a PNG for an image with transparency
+thumbnails/2/3f9a…-medium
+thumbnails/2/3f9a….made      the image is done, even with no thumbnail of a size
+thumbnails/2/7c01….unreadable    the thumbnailer couldn't read it
+thumbnails/2/no-tool         the thumbnailer had no program to run, and when
 ```
 
 Reconcile, called `sweep` as the enrichment sweeper calls it, asks one Job of the
@@ -65,7 +65,7 @@ type MakeThumbnailsKind = JobKind[MakeThumbnailsJob, MadeThumbnailsResult]
 
 
 def recipe_folder(thumbnails_folder: Path) -> Path:
-    """Return where this recipe's thumbnails are kept: `thumbnails/1`."""
+    """Return where this recipe's thumbnails are kept: `thumbnails/<recipe>`."""
     return thumbnails_folder / str(THUMBNAIL_RECIPE)
 
 

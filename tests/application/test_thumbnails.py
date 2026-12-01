@@ -46,7 +46,7 @@ class Thumbnails:
 
     @property
     def made(self) -> Path:
-        """Where this recipe's thumbnails are kept: `data/thumbnails/1`."""
+        """Where this recipe's thumbnails are kept: `data/thumbnails/<recipe>`."""
         return self.data / "thumbnails" / str(THUMBNAIL_RECIPE)
 
     def keep(self, image: bytes) -> str:

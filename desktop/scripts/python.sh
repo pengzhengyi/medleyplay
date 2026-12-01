@@ -60,7 +60,18 @@ done
 # Links to the scripts just removed.
 find "$output/bin" -type l ! -exec test -e {} \; -delete
 stdlib=("$output"/lib/python"$PYTHON")
-rm -rf "${stdlib[0]}"/{test,idlelib,tkinter,turtledemo,ensurepip} "$output"/lib/tcl* "$output"/lib/tk*
+rm -rf "${stdlib[0]}"/{test,idlelib,tkinter,turtledemo,ensurepip,pydoc_data} \
+  "${stdlib[0]}"/lib-dynload/_tkinter.* "$output"/lib/{tcl,tk,itcl,libtcl,thread}*
+# pip came with CPython; uv installed everything, and nothing installs later.
+rm -rf "${stdlib[0]}"/site-packages/{pip,pip-*.dist-info}
+# The interpreter has CPython built into it, so the shared library beside it, and the
+# headers for building against it, go too. A build whose interpreter loads the shared
+# library would break without it, so that stops here.
+if otool -L "$python" | grep -q 'libpython'; then
+  echo "$python loads libpython; keep lib/libpython*.dylib" >&2
+  exit 1
+fi
+rm -rf "$output"/lib/libpython*.dylib "$output"/include
 
 find "$output" -name __pycache__ -type d -prune -exec rm -rf {} +
 "$python" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$output/lib"

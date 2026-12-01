@@ -167,7 +167,7 @@ electron-builder's `extraResources`:
 
 | Folder | What | From |
 | --- | --- | --- |
-| `python/` | CPython 3.13 with medleyplay's wheel and its locked dependencies installed into it, bytecode compiled | python-build-standalone, as `uv python install` fetches it |
+| `python/` | CPython 3.14 with medleyplay's wheel and its locked dependencies installed into it, bytecode compiled | python-build-standalone, as `uv python install` fetches it |
 | `ffmpeg/` | `ffmpeg` and `ffprobe` | A minimal LGPL FFmpeg built in CI, at a pinned release checked against its SHA-256 |
 
 - **The wheel and its dependencies** are the ones the preview installs:

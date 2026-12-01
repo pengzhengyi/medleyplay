@@ -16,7 +16,7 @@ import { useWords } from "../locale";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
 import { Modal } from "./Modal";
-import { PictureEditor } from "./PictureEditor";
+import { PictureEditor } from "./dialogs";
 import { PictureFrame } from "./PictureFrame";
 
 /** The album details edited here, each with its label and how its songs show it. */

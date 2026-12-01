@@ -4,7 +4,7 @@
  */
 
 import { api } from "../api";
-import { PictureEditor } from "./PictureEditor";
+import { PictureEditor } from "./dialogs";
 
 /**
  * The editor of the photo of the artist `artistId`, called `name`, showing `shown`;

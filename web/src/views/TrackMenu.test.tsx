@@ -1,11 +1,17 @@
 // cspell:ignore supercell
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { LYRICS_ENRICHER } from "../api";
 import { artistIdOf, serve, trackOf } from "../testing/server";
 import { TrackMenu, type TrackMenuActions } from "./TrackMenu";
+import { DownloadDetails as DownloadDetailsPart } from "./parts";
+
+/** The Download details dialog's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await DownloadDetailsPart.preload();
+});
 
 /** Melt by ryo, on the album Supercell, which is listed under its album artist, supercell. */
 const MELT = trackOf(1, "Melt", { artist: "ryo", album: "Supercell", album_artist: "supercell" });

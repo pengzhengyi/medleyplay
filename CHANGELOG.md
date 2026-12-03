@@ -1080,6 +1080,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the tabs don't fit in the expanded queue, use a selector to switch
+  between **Up next** and **History** without collapsing the queue.
 - Cover thumbnails are made once more, replacing any magenta and green striped
   ones that a Mac app built from source on an Intel Mac made, which browsers kept.
 - Failed sign-ins count per username and address, so the account's owner can

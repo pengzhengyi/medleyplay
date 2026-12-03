@@ -31,6 +31,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from medleyplay.__main__ import SHUTDOWN_GRACE_SECONDS, announce_ready, main, server_config
 from medleyplay.application.devices import Visit
 from medleyplay.console_client import ConsoleClient, Readiness
+from medleyplay.console_logs import server_log
 from medleyplay.console_service import MacService
 from medleyplay.domain.devices import Admission
 from medleyplay.exit_codes import FOLDER_IN_USE, PORT_BUSY
@@ -314,8 +315,13 @@ def test_the_share_pilot_keeps_uvicorn_on_loopback(tmp_path: Path) -> None:
 
 
 @pytest.mark.posix_only
+@pytest.mark.parametrize("capture", [False, True], ids=["terminal", "captured"])
 def test_an_unavailable_share_helper_keeps_the_managed_host_on_loopback(
-    data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    capture: bool,
 ) -> None:
     started: list[tuple[str, bool]] = []
 
@@ -339,11 +345,73 @@ def test_an_unavailable_share_helper_keeps_the_managed_host_on_loopback(
     monkeypatch.setattr("medleyplay.lan_sharing.run_managed", observe)
     monkeypatch.setattr("medleyplay.application.network.read_share_connection", lambda *_: None)
 
-    exit_code = main(["serve", "--share-app", str(data_dir / "missing.app")], platform="darwin")
+    bundle = data_dir / "missing.app"
+    args = ["server", "run", "--share-helper", str(bundle)]
+    if capture:
+        args.append("--capture-log")
+
+    exit_code = main(args, platform="darwin")
 
     assert exit_code == 0
     assert started == [("127.0.0.1", False)]
-    assert "LAN sharing is unavailable" in capsys.readouterr().err
+    log = server_log(data_dir).read_text(encoding="utf-8") if capture else capsys.readouterr().err
+    assert str(bundle) in log
+    assert "Fix the helper and restart" in log
+
+
+@pytest.mark.parametrize("flag", [[], ["--shareable"]], ids=["no-opt-in", "opt-in"])
+@pytest.mark.usefixtures("data_dir")
+def test_the_recommended_helper_is_only_selected_when_requested(
+    flag: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("medleyplay.host_os.locations.user_home", lambda: tmp_path)
+    helper = tmp_path / "Applications" / "Medleyplay Share.app"
+    helper.mkdir(parents=True)
+    started: list[tuple[Path | None, str]] = []
+
+    result = main(
+        ["server", "run", *flag],
+        platform="darwin",
+        serve=lambda settings, host, _: started.append((settings.share_app, host)),
+    )
+
+    assert result == 0
+    expected_host = "127.0.0.1" if flag else "0.0.0.0"  # noqa: S104 -- the default under test
+    assert started == [(helper if flag else None, expected_host)]
+
+
+@pytest.mark.usefixtures("data_dir")
+def test_preview_rejects_a_helper_path_with_an_unknown_home_folder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = "~medleyplay-no-such-account/Medleyplay Share.app"
+
+    result = main(["server", "run", "--share-helper", path, "--dry-run"], platform="darwin")
+
+    assert result == 1
+    error = capsys.readouterr().err
+    assert "medleyplay-no-such-account" in error
+    assert "Medleyplay Share.app" in error
+    assert "absolute path" in error
+
+
+@pytest.mark.usefixtures("data_dir")
+def test_launch_refuses_conflicting_legacy_and_new_helper_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [
+        "server",
+        "run",
+        "--share-helper",
+        str(tmp_path / "Current.app"),
+        "--share-app",
+        str(tmp_path / "Earlier.app"),
+        "--dry-run",
+    ]
+
+    assert main(args, platform="darwin") == 1
+
+    assert "Choose one path" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("data_dir")

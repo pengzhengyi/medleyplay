@@ -55,6 +55,7 @@ import {
 } from "@tanstack/react-table";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
+  type ReactElement,
   type ReactNode,
   memo,
   useEffect,
@@ -80,6 +81,7 @@ import { type LibraryGroup, hrefOf } from "../routes";
 import { Cover } from "./Cover";
 import type { CoverAlbum } from "./PictureEditor";
 import { TrackArtistCredit } from "./ArtistCreditLinks";
+import { Hint } from "./Hint";
 import { type ChoiceField, genresOf } from "./filterChoices";
 import { WHY } from "./unplayable";
 import { type FilterField, type Filters, FiltersOn, SongFilters } from "./SongFilters";
@@ -603,6 +605,21 @@ export const TrackTable = memo(function TrackTable({
     ];
   };
   const filters = filtersOf(columnFilters);
+  const favoritesOnly =
+    columnFilters.length === 1 && filters.favorite && playable.every((track) => track.favorite);
+  const queueHint = favoritesOnly
+    ? words("Replace Up next with playable favorites in this list.")
+    : columnFilters.length > 0
+      ? words("Replace Up next using the filtered list.")
+      : words("Replace Up next with all playable items here.");
+  const withQueueHint = (button: ReactElement) =>
+    playable.length === 0 ? (
+      button
+    ) : (
+      <Hint name={queueHint} keys={[]}>
+        {button}
+      </Hint>
+    );
   const choiceRows = (field: ChoiceField) => {
     const model = table.getColumn(FILTER_COLUMNS[field])?.getFacetedRowModel();
     return field === "kind" ? model?.flatRows : model?.rows;
@@ -615,17 +632,19 @@ export const TrackTable = memo(function TrackTable({
   const playButtons = (
     <div className="play-all">
       <span className={songsIn === undefined ? undefined : "split-button"}>
-        <button
-          type="button"
-          aria-label={words("Play all")}
-          disabled={playable.length === 0}
-          onClick={() => {
-            playAll(playable, false, unitOf);
-          }}
-        >
-          <PlayIcon weight="fill" aria-hidden />
-          {words("Play")}
-        </button>
+        {withQueueHint(
+          <button
+            type="button"
+            aria-label={words("Play all")}
+            disabled={playable.length === 0}
+            onClick={() => {
+              playAll(playable, false, unitOf);
+            }}
+          >
+            <PlayIcon weight="fill" aria-hidden />
+            {words("Play")}
+          </button>,
+        )}
         {songsIn !== undefined && (
           <MoreWays
             label={words("More ways to play")}
@@ -635,18 +654,20 @@ export const TrackTable = memo(function TrackTable({
         )}
       </span>
       <span className={songsIn === undefined ? undefined : "split-button secondary"}>
-        <button
-          type="button"
-          className="secondary"
-          aria-label={words("Shuffle all")}
-          disabled={playable.length === 0}
-          onClick={() => {
-            playAll(playable, true, unitOf);
-          }}
-        >
-          <ShuffleIcon weight="bold" aria-hidden />
-          {words("Shuffle")}
-        </button>
+        {withQueueHint(
+          <button
+            type="button"
+            className="secondary"
+            aria-label={words("Shuffle all")}
+            disabled={playable.length === 0}
+            onClick={() => {
+              playAll(playable, true, unitOf);
+            }}
+          >
+            <ShuffleIcon weight="bold" aria-hidden />
+            {words("Shuffle")}
+          </button>,
+        )}
         {songsIn !== undefined && (
           <MoreWays
             label={words("More ways to shuffle")}

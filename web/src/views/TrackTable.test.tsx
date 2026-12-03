@@ -995,6 +995,40 @@ describe("filtering", () => {
 
     expect(actions.onPlayAll).toHaveBeenCalledWith([LIBRARY[2]], false);
   });
+
+  it.each(["Play all", "Shuffle all"])("shows what %s will put in Up next", async (name) => {
+    renderTable(LIBRARY);
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name });
+
+    await user.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next with all playable items here.",
+    );
+    await user.unhover(button);
+    const filters = await openFilters();
+    await user.click(within(filters).getByLabelText("Favorites only"));
+    await user.hover(button);
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next with playable favorites in this list.",
+    );
+    expect(button).toHaveAccessibleDescription(
+      "Replace Up next with playable favorites in this list.",
+    );
+  });
+
+  it("explains the filtered list when the queue comes from an artist filter", async () => {
+    renderTable(LIBRARY);
+    const filters = await openFilters();
+    await userEvent.selectOptions(within(filters).getByLabelText("Artist"), "Radiohead");
+
+    await userEvent.hover(screen.getByRole("button", { name: "Shuffle all" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next using the filtered list.",
+    );
+  });
 });
 
 describe("grouping", () => {
@@ -1235,6 +1269,23 @@ describe("the Library", () => {
     expect(shownTitles()).toEqual(["生如夏花", "浮游"]);
     expect(screen.getByText("1 of 3 songs and albums")).toBeInTheDocument();
     expect(idsOf(vi.mocked(actions.onPlayAll).mock.calls[0]?.[0])).toEqual([12]);
+  });
+
+  it("describes a favorite split album as filtered when its songs aren't favorites", async () => {
+    const album = trackOf(1, "Late Set", { split: true, kind: "album", favorite: true });
+    const song = trackOf(2, "Overture", { segment_of: 1 });
+    const { actions } = renderTable([album], undefined, new Map(), new Map([[1, [song]]]));
+    const filters = await openFilters();
+    await userEvent.click(within(filters).getByLabelText("Favorites only"));
+    const button = screen.getByRole("button", { name: "Play all" });
+
+    await userEvent.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next using the filtered list.",
+    );
+    await userEvent.click(button);
+
+    expect(vi.mocked(actions.onPlayAll).mock.calls[0]?.[0]).toEqual([song]);
   });
 
   it("lists every song in place of its split file when grouped", async () => {

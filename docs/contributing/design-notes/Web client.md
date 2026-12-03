@@ -84,9 +84,9 @@ reloading the player and does not change the household's settings. See
 
 ## Page lookahead
 
-> [!IMPORTANT]
-> **In progress.** Reuse catalog-derived page data across queue selections without
-> moving the cost to the first song, a catalog refresh, or retained memory.
+> [!NOTE]
+> **Implemented.** Reuse catalog-derived page data across queue selections, with
+> measured limits on first-use cost, refresh cost, and retained memory.
 
 ### Goal and scope
 
@@ -158,8 +158,8 @@ therefore still includes catalog work for each distinct album.
   and artist-link changes immediately replace stale data.
 - [x] Idle preparation and one-off cover validation build no artist index.
 - [x] Repeated selections and unknown queries retain no page-query history.
-- [ ] Measured work falls without slowing first use, refresh, browser feedback,
-  or playback, and without material memory growth.
+- [x] Measured work falls within the first-use, refresh, browser-feedback,
+  playback, and memory limits below.
 
 Tests compare indexed results with the existing selectors for linked and
 multiple credits, namesakes, written-name ties, empty names, and split files.
@@ -191,6 +191,63 @@ wall-clock frame improvement. The real-app attribution check must still show tha
 the view reuses the reader; isolated timing alone is insufficient. Report actual
 browser deltas without equating sampled CPU time with elapsed playback time or
 physical speaker audibility.
+
+### Measured result
+
+The [paired comparison](https://github.com/pengzhengyi/medleyplay/actions/runs/47050256772)
+meets every gate above on a quiet four-CPU Linux host with no measured CPU steal.
+Separate timing, forced-collection memory, and CPU-profile cohorts keep their
+instrumentation costs apart.
+Absolute times are specific to this host, not compared across hosted runs.
+
+| Catalog | Warm preparation median, baseline | Candidate | Median paired reduction |
+| --- | --- | --- | --- |
+| 7,000 Tracks | 11.21 ms | 1.70 ms | 88.2% |
+| 20,000 Tracks | 36.72 ms | 4.89 ms | 89.6% |
+
+First-use mixed-suite preparation falls by paired medians of 35.4% and 28.8%;
+catalog and artist-link refresh modes also improve overall. Not every cold
+scenario gets faster: the popular-artist case at 20,000 Tracks regresses by
+3.3% (27.39 to 28.35 ms medians), within its 5% budget. One-off album reads
+improve by 3.5% and 11.2%.
+Artist-only work still depends on the matched buckets, and album filtering
+still visits the catalog.
+
+Five alternating pairs per browser scenario give these native media-readiness
+results in headless Chromium:
+
+| Selection | Baseline median | Candidate median | Median paired saving | Faster pairs |
+| --- | --- | --- | --- | --- |
+| Different source | 141.8 ms | 126.7 ms | 11.9 ms | 3/5 |
+| Same split-file source | 77.9 ms | 72.2 ms | 1.6 ms | 4/5 |
+| First song, empty queue | 156.0 ms | 141.4 ms | 12.7 ms | 5/5 |
+| After a catalog refresh | 75.9 ms | 72.4 ms | 3.2 ms | 4/5 |
+
+Favorite-click frame opportunity changes from 125.0 to 112.8 ms, with a paired
+median saving of 9.0 ms. Three of five pairs improve; one candidate is 29.4 ms
+slower than its paired baseline. These medians are not a promise for every click. The difference
+between standalone medians need not equal the median paired saving.
+
+Separate profiles attribute 9.292 to 1.668 ms of page preparation to a
+different-source selection and 8.267 to 1.347 ms to a same-source selection.
+Median warm-artist attribution is zero at the 100-microsecond sampling interval;
+one profile attributes 0.168 ms. Zero samples are not proof of zero work.
+
+At 7,000 Tracks, the reader adds 0.850 MiB of live heap. Growth after 1,000
+selections and misses is 0.006 MiB; after release, the delta is 0.021 MiB.
+Release collection runs after the exercise frames return, with catalog and link
+inputs still held. An intentionally retained reader fails the same release limit.
+
+Queue identity, API request counts, and picture hints match; no artwork Jobs or
+external requests are added. The large browser fixture has no artwork, so its
+hint comparison is empty. Mixed-catalog and view-integration tests separately
+exercise positive picture hints and their order.
+
+**Crosscheck:** snapshot ownership, canonical page contents, fresh cover
+validation, and bounded cache lifetime are implemented. Cold construction avoids
+temporary indexing arrays; one-off album reads use the shared album helper
+directly. Album indexing, background preparation, and playback scheduling changes
+are outside this component.
 
 ## Interface language
 

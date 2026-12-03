@@ -111,6 +111,132 @@ def test_album_page_matches_saved_songs_and_saves_exact_picks_after_membership_g
     assert client.get(f"/api/tracks/{added}/lyrics").json() is None
 
 
+def test_artist_match_reads_performer_songs_and_requires_explicit_consent(
+    matching: tuple[TestClient, Enriching],
+) -> None:
+    client, running = matching
+    song = running.add_song("Melt", "ryo", "Re:Start")
+    file = running.add_song("Whole recording", "ryo", "Compilation", duration_ms=3_600_000)
+    other = running.add_song("Another singer", "Someone else", "Re:Start", album_artist="ryo")
+    alice = set_up_as_alice(client)
+    artist = client.get(f"/api/tracks/{song}").json()["artist_ids"][0]
+    url = f"/api/artists/{artist}/lyrics-match"
+    split = client.put(
+        f"/api/tracks/{file}/songs",
+        json={
+            "rows": [
+                {"start_ms": 0, "title": "Encore", "artist": "ryo/MAYU"},
+                {"start_ms": 180_000, "title": "Guest performance", "artist": "Someone else"},
+            ]
+        },
+    )
+    assert split.status_code == 200, split.text
+    encore = split.json()["songs"][0]["track_id"]
+    collaboration = client.post("/api/artist-splits/split", json={"names": ["ryo/MAYU"]})
+    assert collaboration.status_code == 204, collaboration.text
+    assert (
+        client.put(
+            "/api/me/preferences", json={"lyrics_match_confirmation": "direct", "revision": 0}
+        ).status_code
+        == 200
+    )
+    provider = client.post("/api/ai/providers", json={"base_url": OLLAMA, "model": "synthetic"})
+    assert provider.status_code == 201, provider.text
+    shown = {"account_id": alice["id"], "songs": [song, encore]}
+
+    read = client.get(url)
+    unconfirmed = client.post(url, json={**shown, "confirmed": False})
+    stale = client.post(url, json={**shown, "songs": [song, other], "confirmed": True})
+
+    assert read.status_code == 200, read.text
+    assert read.json() == {
+        "songs": [{"id": song, "title": "Melt"}, {"id": encore, "title": "Encore"}],
+        "matches": [],
+    }
+    assert unconfirmed.status_code == stale.status_code == 409
+    assert client.get("/api/jobs").json() == []
+    started = client.post(url, json={**shown, "confirmed": True})
+    assert started.status_code == 202, started.text
+    running.finish_every_job()
+    ready = client.get(url).json()["matches"]
+    assert [row["state"] for row in ready] == ["ready", "ready"]
+    saved = client.put(url, json={"picks": [row["choice_job_id"] for row in ready]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == [song, encore]
+    assert client.get(f"/api/tracks/{encore}/lyrics").json()["text"] == lyrics_of("Encore")
+
+
+def test_artist_match_cannot_review_or_save_a_pick_started_on_an_album(
+    matching: tuple[TestClient, Enriching],
+) -> None:
+    client, running = matching
+    song = running.add_song("Melt", "ryo", "Re:Start")
+    alice = set_up_as_alice(client)
+    artist = client.get(f"/api/tracks/{song}").json()["artist_ids"][0]
+    url = f"/api/artists/{artist}/lyrics-match"
+    album_url = "/api/albums/lyrics-match"
+    album = {"album": "Re:Start", "artist": "ryo"}
+    provider = client.post("/api/ai/providers", json={"base_url": OLLAMA, "model": "synthetic"})
+    assert provider.status_code == 201, provider.text
+    shown = {"account_id": alice["id"], "songs": [song], "confirmed": True}
+    started = client.post(album_url, params=album, json=shown)
+    assert started.status_code == 202, started.text
+    running.finish_every_job()
+    (ready,) = client.get(album_url, params=album).json()
+    choice = ready["choice_job_id"]
+
+    artist_start = client.post(url, json=shown)
+    review = client.get(f"{url}/picks/{choice}")
+    save = client.put(url, json={"picks": [choice]})
+
+    assert artist_start.status_code == 202, artist_start.text
+    (skipped,) = artist_start.json()
+    assert (skipped["track_id"], skipped["state"], skipped["choice_job_id"]) == (
+        song,
+        "skipped",
+        None,
+    )
+    assert review.status_code == save.status_code == 409
+    assert client.get(album_url, params=album).json() == [ready]
+    assert client.get(f"/api/tracks/{song}/lyrics").json() is None
+
+
+def test_an_artist_pick_is_not_inherited_when_a_song_moves_to_a_namesake(
+    matching: tuple[TestClient, Enriching],
+) -> None:
+    client, running = matching
+    song = running.add_song("Melt", "ryo", "Re:Start")
+    namesake = running.add_song("Other ryo", "ryo", "Separate")
+    alice = set_up_as_alice(client)
+    original = client.get(f"/api/tracks/{song}").json()["artist_ids"][0]
+    original_url = f"/api/artists/{original}/lyrics-match"
+    separate = client.put(
+        f"/api/tracks/{namesake}/namesake", json={"name": "ryo", "artist_id": None}
+    )
+    assert separate.status_code == 200, separate.text
+    other = client.get(f"/api/tracks/{namesake}").json()["artist_ids"][0]
+    other_url = f"/api/artists/{other}/lyrics-match"
+    provider = client.post("/api/ai/providers", json={"base_url": OLLAMA, "model": "synthetic"})
+    assert provider.status_code == 201, provider.text
+    shown = {"account_id": alice["id"], "songs": [song], "confirmed": True}
+    started = client.post(original_url, json=shown)
+    assert started.status_code == 202, started.text
+    running.finish_every_job()
+    (ready,) = client.get(original_url).json()["matches"]
+    choice = ready["choice_job_id"]
+    assert client.get(f"{original_url}/picks/{choice}").json()["text"] == lyrics_of("Melt")
+
+    moved = client.put(f"/api/tracks/{song}/namesake", json={"name": "ryo", "artist_id": other})
+
+    assert moved.status_code == 200, moved.text
+    assert client.get(original_url).json()["songs"] == []
+    assert [row["id"] for row in client.get(other_url).json()["songs"]] == [song, namesake]
+    for url in (original_url, other_url):
+        assert client.get(f"{url}/picks/{choice}").status_code == 409
+        assert client.put(url, json={"picks": [choice]}).status_code == 409
+    assert client.get(f"/api/tracks/{song}/lyrics").json() is None
+
+
 def test_one_batch_finds_and_chooses_then_another_page_saves_every_ready_song(
     matching: tuple[TestClient, Enriching],
 ) -> None:

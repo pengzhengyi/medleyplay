@@ -10,7 +10,7 @@ from medleyplay.application.artists import KnownArtist
 from medleyplay.application.catalog import CatalogService
 from medleyplay.domain.artists import Alias, Artist
 from medleyplay.domain.catalog import SourceKey, TrackDetails, TrackId
-from medleyplay.domain.covers import MAX_COVER_BYTES
+from medleyplay.domain.covers import MAX_COVER_BYTES, cover_id
 from medleyplay.persistence.schema import ArtistRow, ArtistSuggestionRow
 from medleyplay.web.artists import ArtistOut
 from tests.support.api import set_up_as_alice
@@ -51,8 +51,28 @@ def test_the_artist_names_in_the_library_are_listed(
             }
         ],
         "artists": [],
+        "profiles": {},
         "recommending": False,
     }
+
+
+def test_unlinked_artist_photo_is_served_without_changing_the_track_cover(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    song = _song_by(catalog, "The Lanterns", "Harbor lights")
+    [artist_id] = client.get(f"/api/tracks/{song}").json()["artist_ids"]
+    before = client.get("/api/artist-names")
+    photo = png_image("The Lanterns")
+
+    written = client.put(f"/api/artists/{artist_id}/photo", content=photo)
+    updated = client.get("/api/artist-names", headers={"If-None-Match": before.headers["etag"]})
+
+    assert written.status_code == 204
+    assert updated.status_code == 200
+    assert updated.json()["profiles"][artist_id]["photo"] == cover_id(photo)
+    assert client.get(f"/api/covers/{cover_id(photo)}").content == photo
+    assert client.get(f"/api/tracks/{song}").json()["cover"] is None
 
 
 def test_a_name_is_linked_to_no_artist_and_then_unlinked(

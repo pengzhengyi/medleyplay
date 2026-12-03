@@ -21,9 +21,9 @@ from medleyplay.domain.lyrics import MAX_LYRICS, LyricsOrigin
 from medleyplay.domain.video_text import MAX_SONGS
 from medleyplay.plugin_api import MAX_NAME, LyricsOption
 from medleyplay.programs.find_lyrics import MatchSong
-from medleyplay.web.album_lyrics import matching_language
 from medleyplay.web.deps import LyricsDep, LyricsMatchDep, LyricsSearchDep, SignedInAccount
 from medleyplay.web.ids import RowId
+from medleyplay.web.lyrics_pages import matching_language
 
 router = APIRouter(prefix="/api/tracks", tags=["lyrics"])
 

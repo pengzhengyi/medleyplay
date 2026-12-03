@@ -14,7 +14,7 @@ from medleyplay.application.accounts import AccountService
 from medleyplay.application.artists import KnownArtist
 from medleyplay.domain.accounts import Account
 from medleyplay.domain.covers import cover_id
-from medleyplay.domain.errors import InvalidInputError, NotFoundError
+from medleyplay.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from tests.support.enrichment import Enriching, running_enrichment
 from tests.support.factories import NewAccountFactory
 from tests.support.fakes import FakeClock
@@ -46,6 +46,99 @@ def enriching(
 
 def _beatles(enriching: Enriching) -> KnownArtist:
     return enriching.artists.names().artists[BEATLES]
+
+
+def test_an_unlinked_artist_keeps_its_own_details_and_photo(enriching: Enriching) -> None:
+    enriching.add_song("Harbor lights", artist="The Lanterns")
+    (artist_id,) = next(
+        name.artist_ids for name in enriching.artists.names().names if name.name == "The Lanterns"
+    )
+
+    enriching.artists.set_details(artist_id, shown_as="Lanterns", about="An instrumental trio.")
+    enriching.artists.set_photo(artist_id, OWN_PHOTO)
+    enriching.covers.sweep()
+
+    profile = enriching.artists.names().profiles[artist_id]
+    assert (profile.shown_as, profile.about, profile.photo) == (
+        "Lanterns",
+        "An instrumental trio.",
+        cover_id(OWN_PHOTO),
+    )
+    assert enriching.covers.open(cover_id(OWN_PHOTO)) is not None
+    enriching.artists.remove_photo(artist_id)
+    assert enriching.artists.names().profiles[artist_id].photo is None
+
+
+def test_linked_edit_paths_read_and_clear_the_same_household_values(enriching: Enriching) -> None:
+    (artist_id,) = enriching.artists.names().names[0].artist_ids
+    enriching.artists.set_details(BEATLES, shown_as="My Beatles", about="Our notes.")
+    enriching.artists.set_photo(BEATLES, OWN_PHOTO)
+
+    enriching.artists.set_details(artist_id, shown_as=None, about=None)
+    enriching.artists.remove_photo(artist_id)
+
+    beatles = _beatles(enriching)
+    assert (beatles.shown_as, beatles.about, beatles.photo, beatles.own_photo) == (
+        None,
+        None,
+        cover_id(BEATLES_PHOTO),
+        False,
+    )
+
+
+def test_using_a_provider_photo_refuses_a_changed_artist_binding(
+    enriching: Enriching,
+) -> None:
+    (artist_id,) = enriching.artists.names().names[0].artist_ids
+    kept = cover_id(BEATLES_PHOTO)
+    enriching.artists.unlink("披头士")
+
+    with pytest.raises(ConflictError, match="The artist link changed"):
+        enriching.artists.use_photo(artist_id, kept, provider_artist_id=BEATLES)
+
+    assert not _beatles(enriching).own_photo
+    assert artist_id not in enriching.artists.names().profiles
+
+
+def test_linking_two_artists_refuses_conflicting_household_notes(
+    enriching: Enriching, alice: Account
+) -> None:
+    enriching.add_song("Harbor lights", artist="The Lanterns")
+    (local_id,) = next(
+        name.artist_ids for name in enriching.artists.names().names if name.name == "The Lanterns"
+    )
+    enriching.artists.set_details(local_id, shown_as=None, about="Local note.")
+    enriching.artists.set_details(BEATLES, shown_as=None, about="Linked note.")
+
+    with pytest.raises(ConflictError, match="different household choices for: note"):
+        enriching.artists.link(alice, "The Lanterns", BEATLES)
+
+    found = enriching.artists.names()
+    unlinked = next(name for name in found.names if name.name == "The Lanterns")
+    assert unlinked.artist_ids == (local_id,)
+    assert not unlinked.linked
+    assert found.profiles[local_id].about == "Local note."
+    assert found.artists[BEATLES].about == "Linked note."
+
+
+def test_joining_whole_artists_keeps_their_nonconflicting_edits(
+    enriching: Enriching, alice: Account
+) -> None:
+    enriching.add_song("Harbor lights", artist="The Lanterns")
+    (local_id,) = next(
+        name.artist_ids for name in enriching.artists.names().names if name.name == "The Lanterns"
+    )
+    enriching.artists.set_photo(local_id, OWN_PHOTO)
+    enriching.artists.set_details(BEATLES, shown_as=None, about="Linked note.")
+
+    enriching.artists.link(alice, "The Lanterns", BEATLES)
+
+    found = enriching.artists.names()
+    assert local_id not in found.profiles
+    assert found.artists[BEATLES].photo == cover_id(OWN_PHOTO)
+    assert found.artists[BEATLES].about == "Linked note."
+    with pytest.raises(NotFoundError):
+        enriching.artists.remove_photo(local_id)
 
 
 def test_the_name_an_artist_is_shown_by_and_a_note_are_kept(enriching: Enriching) -> None:

@@ -65,7 +65,7 @@ import { type Route, hrefOf, navigate } from "../routes";
 import { AlbumAbout } from "./AlbumAbout";
 import { KindMarkWithWords } from "./KindMark";
 import { AlbumHeading } from "./AlbumHeading";
-import { AlbumLyricsAction } from "./AlbumLyricsAction";
+import { AlbumLyricsAction, ArtistLyricsAction } from "./PageLyricsAction";
 import { PictureHeading } from "./PictureHeading";
 import { AlbumRatingNote } from "./AlbumRatingNote";
 import { ArtistFacts, ArtistPicture } from "./ArtistAbout";
@@ -147,7 +147,7 @@ export interface ViewProps {
     readonly onUsed?: () => void;
   };
   readonly missingDetailsRevision?: string;
-  readonly albumLyrics?: {
+  readonly pageLyrics?: {
     readonly version: string;
     readonly editor: (track: Track) => ReactNode;
   };
@@ -279,11 +279,33 @@ function viewOf(
       const namesake = route.id !== undefined && links.isNamesake(route.id);
       const known = props.artistNames?.names;
       const group = links.groupOfBound(name, route.id);
-      const artist = group.startsWith("artist:")
-        ? known?.artists.find((each) => `artist:${each.id}` === group)
-        : undefined;
       const named = profiles.namedByRoute(name);
-      const shown = artist?.shown_as ?? name;
+      const profileId = route.id ?? ((called?.length ?? 0) <= 1 ? links.idOf(name) : undefined);
+      const current =
+        profileId !== undefined && songs.some((song) => song.artist_ids.includes(profileId));
+      const libraryId =
+        known?.profiles !== undefined && !profiles.namesNobody(name) && current
+          ? profileId
+          : undefined;
+      const profile = libraryId === undefined ? undefined : known?.profiles?.[libraryId];
+      const legacy =
+        known?.profiles === undefined &&
+        (route.id === undefined || current) &&
+        !profiles.namesNobody(name);
+      const linkedId =
+        legacy && group.startsWith("artist:") ? group.slice(7) : profile?.musicbrainz_id;
+      const artist = known?.artists.find(({ id }) => id === linkedId);
+      const editable =
+        libraryId === undefined
+          ? artist
+          : {
+              libraryId,
+              known: artist,
+              shown_as: profile?.shown_as ?? null,
+              about: profile?.about ?? null,
+              photo: profile?.photo ?? null,
+            };
+      const shown = editable?.shown_as ?? name;
       const reload = props.artistNames?.reload;
       const title = shown || t(UNKNOWN_ARTIST);
       return (
@@ -300,14 +322,18 @@ function viewOf(
               className="artist-heading"
               picture={
                 <ArtistPicture
+                  key={libraryId ?? artist?.id ?? name}
                   name={shown || UNKNOWN_ARTIST}
                   songs={songs}
                   artist={artist}
+                  libraryArtistId={libraryId}
+                  profile={profile}
                   onPhotoUsed={name === "" ? undefined : reload}
                 />
               }
               heart={
-                canFavorite(name) && (
+                canFavorite(name) &&
+                (route.id === undefined || current) && (
                   <FavoriteHeart
                     kind="artist"
                     name={shown}
@@ -323,12 +349,27 @@ function viewOf(
                 )
               }
               edit={
-                artist !== undefined &&
+                editable !== undefined &&
                 reload !== undefined && (
                   <EditArtistButton
-                    artist={artist}
+                    key={libraryId ?? artist?.id}
+                    artist={editable}
                     written={mostWritten(songs) ?? name}
                     onChanged={reload}
+                  />
+                )
+              }
+              action={
+                libraryId !== undefined &&
+                props.pageLyrics !== undefined && (
+                  <ArtistLyricsAction
+                    key={`${String(props.accountId)}:${libraryId}`}
+                    artistId={libraryId}
+                    name={title}
+                    accountId={props.accountId}
+                    songs={given.tracks}
+                    online={props.mode?.online !== false}
+                    version={props.pageLyrics.version}
                   />
                 )
               }
@@ -337,6 +378,7 @@ function viewOf(
                 <ArtistFacts
                   name={shown}
                   artist={artist}
+                  note={profile?.about}
                   toLink={
                     !namesake && named !== undefined && !named.linked && named.look_up === "yes"
                   }
@@ -443,7 +485,7 @@ function viewOf(
                 )
               }
               action={
-                props.albumLyrics !== undefined &&
+                props.pageLyrics !== undefined &&
                 route.name !== "" &&
                 songs.length > 0 && (
                   <AlbumLyricsAction
@@ -453,8 +495,8 @@ function viewOf(
                     artist={route.artist}
                     songs={songs.filter((track) => track.kind === "song")}
                     online={props.mode?.online !== false}
-                    version={props.albumLyrics.version}
-                    lyricsOf={props.albumLyrics.editor}
+                    version={props.pageLyrics.version}
+                    lyricsOf={props.pageLyrics.editor}
                   />
                 )
               }
@@ -859,7 +901,7 @@ const ArtistList = memo(function ArtistList({
             <span className="tile-frame">
               <Cover
                 size="medium"
-                cover={links.photoOf(links.groupOfBound(artist.link, artist.id))}
+                cover={links.photoOf(links.groupOfBound(artist.link, artist.id), artist.id)}
                 className="avatar"
               >
                 {initialOf(artist.name)}

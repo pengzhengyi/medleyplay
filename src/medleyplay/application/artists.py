@@ -30,11 +30,16 @@ from pathlib import Path
 from typing import Final
 
 from sqlalchemy import delete, select
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
 from medleyplay.application.ai import is_set_up, provider_named
+from medleyplay.application.artist_profiles import (
+    ArtistProfile,
+    edit_profile,
+    profiles_of,
+    require_photo_binding,
+)
 from medleyplay.application.covers import checked_cover, keep_cover
 from medleyplay.application.jobs import JobKind, JobService, Lane
 from medleyplay.application.plugins import PluginService
@@ -66,6 +71,8 @@ from medleyplay.persistence.schema import (
     ArtistRow,
     ArtistSearchRow,
     ArtistSuggestionRow,
+    LibraryArtistProfileRow,
+    LibraryArtistRow,
     TrackArtistRow,
     TrackRow,
 )
@@ -308,6 +315,7 @@ class ArtistNames:
 
     names: tuple[ArtistName, ...]
     artists: dict[str, KnownArtist]
+    profiles: dict[str, ArtistProfile]
 
 
 class ArtistService:
@@ -348,6 +356,7 @@ class ArtistService:
             recommended = {row.key: row for row in db.scalars(select(ArtistRecommendationRow))}
             artists = _known(db)
             library = every_name_artists(db)
+            profiles = profiles_of(db)
         finding = _Finding(
             names=self._jobs.active_targets(FIND_ARTIST_KIND),
             artists=self._jobs.active_targets(FIND_ARTIST_NAMES_KIND),
@@ -368,7 +377,7 @@ class ArtistService:
             for key, forms in written.items()
         ]
         found.sort(key=lambda each: (-each.tracks, each.key))
-        return ArtistNames(tuple(found), artists)
+        return ArtistNames(tuple(found), artists, profiles)
 
     def look_up(self, caller: Account, names: Iterable[str]) -> int:
         """Ask MusicBrainz about each name not yet linked; return how many are being asked.
@@ -413,6 +422,7 @@ class ArtistService:
             message = "Name the artist to link."
             raise InvalidInputError(message)
         with self._units.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             if artist_id is not None and db.get(ArtistRow, artist_id) is None:
                 message = "MusicBrainz hasn't named that artist for any name here."
                 raise NotFoundError(message)
@@ -557,8 +567,10 @@ class ArtistService:
         shown = _chosen(shown_as, MAX_SHOWN_AS, "The name it is shown by")
         note = _chosen(about, MAX_ABOUT, "The note")
         with self._units.begin() as db:
-            row = self._household(db, artist_id)
-            row.shown_as, row.about, row.changed_at = shown, note, self._clock()
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            now = self._clock()
+            row = edit_profile(db, artist_id, now)
+            row.shown_as, row.about, row.changed_at = shown, note, now
         self._changed()
 
     def set_photo(self, artist_id: str, data: bytes) -> None:
@@ -568,51 +580,49 @@ class ArtistService:
         """
         name = checked_cover(data)
         with self._units.begin() as db:
-            row = self._household(db, artist_id)
-            row.photo, row.changed_at = name, self._clock()
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            now = self._clock()
+            row = edit_profile(db, artist_id, now)
+            row.photo, row.changed_at = name, now
             keep_cover(self._covers_folder, name, data)
         self._changed()
 
-    def use_photo(self, artist_id: str, cover: str) -> None:
+    def use_photo(
+        self, artist_id: str, cover: str, *, provider_artist_id: str | None = None
+    ) -> None:
         """Make the cover `cover`, already kept, the household's photo of the artist.
 
         Such is an image fetched from a link a model suggested; any name that is no
         cover kept is refused.
         """
+        if not is_cover_id(cover):
+            message = "There is no such cover."
+            raise NotFoundError(message)
         try:
             with (self._covers_folder / cover).open("rb") as file:
-                kind = cover_type(file.read(12)) if is_cover_id(cover) else None
+                kind = cover_type(file.read(12))
         except OSError:
             kind = None
         if kind is None:
             message = "There is no such cover."
             raise NotFoundError(message)
         with self._units.begin() as db:
-            row = self._household(db, artist_id)
-            row.photo, row.changed_at = cover, self._clock()
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            if provider_artist_id is not None:
+                require_photo_binding(db, artist_id, provider_artist_id)
+            now = self._clock()
+            row = edit_profile(db, artist_id, now)
+            row.photo, row.changed_at = cover, now
         self._changed()
 
     def remove_photo(self, artist_id: str) -> None:
         """Drop the household's photo of the artist, so Wikidata's shows again."""
         with self._units.begin() as db:
-            row = self._household(db, artist_id)
-            row.photo, row.changed_at = None, self._clock()
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            now = self._clock()
+            row = edit_profile(db, artist_id, now)
+            row.photo, row.changed_at = None, now
         self._changed()
-
-    def _household(self, db: Session, artist_id: str) -> ArtistHouseholdRow:
-        """Return what the household chose for the artist, refusing an artist no site named."""
-        if db.get(ArtistRow, artist_id) is None:
-            message = "No site has named that artist."
-            raise NotFoundError(message)
-        # Two first changes at once both find no row; the second keeps the first's.
-        db.execute(
-            insert(ArtistHouseholdRow)
-            .values(artist_id=artist_id, changed_at=self._clock())
-            .on_conflict_do_nothing()
-        )
-        return db.scalars(
-            select(ArtistHouseholdRow).where(ArtistHouseholdRow.artist_id == artist_id)
-        ).one()
 
     def unlink(self, name: str) -> None:
         """Forget the link of `name`, so it is offered again."""
@@ -936,21 +946,25 @@ def _known(db: Session, *, only: str | None = None) -> dict[str, KnownArtist]:
     The household's photo shows in place of Wikidata's.
     """
     alias_rows = select(ArtistAliasRow).order_by(ArtistAliasRow.name)
-    household = select(ArtistHouseholdRow)
-    artists = select(ArtistRow)
+    artists = (
+        select(ArtistRow, LibraryArtistRow.id, LibraryArtistProfileRow, ArtistHouseholdRow)
+        .outerjoin(LibraryArtistRow, LibraryArtistRow.musicbrainz_id == ArtistRow.id)
+        .outerjoin(
+            LibraryArtistProfileRow, LibraryArtistProfileRow.artist_id == LibraryArtistRow.id
+        )
+        .outerjoin(ArtistHouseholdRow, ArtistHouseholdRow.artist_id == ArtistRow.id)
+    )
     if only is not None:
         alias_rows = alias_rows.where(ArtistAliasRow.artist_id == only)
-        household = household.where(ArtistHouseholdRow.artist_id == only)
         artists = artists.where(ArtistRow.id == only)
     aliases: dict[str, dict[str, Alias]] = {}
     rows = db.scalars(alias_rows).all()
     for row in sorted(rows, key=lambda row: row.origin != FINDER):
         names = aliases.setdefault(row.artist_id, {})
         names.setdefault(row.key, Alias(row.name, row.locale, row.primary))
-    chosen = {row.artist_id: row for row in db.scalars(household)}
     known: dict[str, KnownArtist] = {}
-    for found in db.scalars(artists):
-        own = chosen.get(found.id)
+    for found, library_id, profile, legacy in db.execute(artists):
+        own = profile if library_id is not None else legacy
         own_photo = own is not None and own.photo is not None
         known[found.id] = KnownArtist(
             Artist(found.id, found.name, found.sort_name, found.disambiguation, found.country),

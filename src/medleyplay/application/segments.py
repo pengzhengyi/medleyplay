@@ -243,13 +243,14 @@ def album_file_of(db: Session) -> dict[TrackId, TrackId]:
     return {song: album for song, (album, _) in album_song_locations(db).items()}
 
 
-def album_song_locations(db: Session) -> dict[TrackId, tuple[TrackId, int]]:
+def album_song_locations(
+    db: Session, song: TrackId | None = None
+) -> dict[TrackId, tuple[TrackId, int]]:
     """Return each song's album Track and start in milliseconds."""
-    rows = db.execute(
-        select(SegmentRow.track_id, SourceRow.track_id, SegmentRow.start_ms).join(
-            SourceRow, SourceRow.id == SegmentRow.album_source_id
-        )
+    locations = select(SegmentRow.track_id, SourceRow.track_id, SegmentRow.start_ms).join(
+        SourceRow, SourceRow.id == SegmentRow.album_source_id
     )
+    rows = db.execute(locations if song is None else locations.where(SegmentRow.track_id == song))
     return {TrackId(song): (TrackId(album), start) for song, album, start in rows.all()}
 
 

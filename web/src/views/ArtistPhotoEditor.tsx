@@ -12,12 +12,14 @@ import { PictureEditor } from "./dialogs";
  */
 export function ArtistPhotoEditor({
   artistId,
+  providerArtistId = artistId,
   name,
   shown,
   onChanged,
   onClose,
 }: {
   readonly artistId: string;
+  readonly providerArtistId?: string | null;
   readonly name: string;
   readonly shown: string | null;
   readonly onChanged: () => void;
@@ -29,14 +31,19 @@ export function ArtistPhotoEditor({
         kind: "photo",
         of: name,
         shown,
-        artistId,
-        pictured: { kind: "artist", artistId },
+        artistId: providerArtistId ?? undefined,
+        pictured:
+          providerArtistId === null ? undefined : { kind: "artist", artistId: providerArtistId },
         upload: async (image) => {
           await api.setArtistPhoto(artistId, image);
           onChanged();
         },
         use: async (cover) => {
-          await api.useArtistPhotoCover(artistId, cover);
+          await api.useArtistPhotoCover(
+            artistId,
+            cover,
+            providerArtistId === artistId ? undefined : (providerArtistId ?? undefined),
+          );
           onChanged();
         },
       }}

@@ -280,9 +280,9 @@ export function SearchBox({
   );
 
   /** The cover holding the photo of the artist whose songs write `name`, if it has one. */
-  const photoOf = (name: string) => {
+  const photoOf = (name: string, id: string | undefined) => {
     const known = links ?? NO_LINKS;
-    return known.photoOf(known.groupOf(name));
+    return known.photoOf(known.groupOfBound(name, id), id);
   };
 
   /** Close the panel. */
@@ -364,8 +364,8 @@ export function SearchBox({
       : [
           ...artists.flatMap((artist): PanelOption[] => [
             {
-              key: `${artist.link}-page`,
-              row: artist.link,
+              key: `${artist.id ?? artist.link}-page`,
+              row: artist.id ?? artist.link,
               className: "suggest-artist",
               title:
                 artist.name === ""
@@ -373,7 +373,11 @@ export function SearchBox({
                   : t("Go to {{artist}}", { artist: artist.name }),
               content: (
                 <>
-                  <Cover size="small" cover={photoOf(artist.link)} className="suggest-initial">
+                  <Cover
+                    size="small"
+                    cover={photoOf(artist.link, artist.id)}
+                    className="suggest-initial"
+                  >
                     {initialOf(artist.name)}
                   </Cover>
                   <span className="suggest-name">{artist.name || t("No artist")}</span>{" "}
@@ -389,8 +393,8 @@ export function SearchBox({
               },
             },
             {
-              key: `${artist.link}-songs`,
-              row: artist.link,
+              key: `${artist.id ?? artist.link}-songs`,
+              row: artist.id ?? artist.link,
               className: "suggest-chip",
               title: t("Only {{artist}}'s songs in the Library", { artist: artist.name }),
               content: (
@@ -402,8 +406,8 @@ export function SearchBox({
               does: { go: { view: "library", artist: artist.link } },
             },
             {
-              key: `${artist.link}-albums`,
-              row: artist.link,
+              key: `${artist.id ?? artist.link}-albums`,
+              row: artist.id ?? artist.link,
               className: "suggest-chip",
               title: t("Only the albums {{artist}} sings on", { artist: artist.name }),
               content: (

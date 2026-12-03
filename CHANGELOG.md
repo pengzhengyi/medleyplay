@@ -119,6 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   choose whether to confirm first (the default) or search directly.
 - Select **Auto-Match lyrics** beside the edit pencil on a named album to match
   its songs. Review and save ready lyrics without editing the song list.
+- On an artist page, select **Auto-Match lyrics** beside **Edit details** to
+  review that artist's songs and confirm a match. Existing lyrics are kept.
 - **Auto-Match lyrics** looks for the same recording and duration, keeps the
   original sung language, and prefers an available paired translation in your
   interface language when the recording and timing fit equally well.
@@ -1074,6 +1076,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history.
 
 ### Fixed
+
+- Add or replace an artist photo and edit the artist's display name and note
+  without linking the artist to MusicBrainz first. Album covers stay unchanged.
 
 - Cover thumbnails are made once more, replacing any magenta and green striped
   ones that a Mac app built from source on an Intel Mac made, which browsers kept.

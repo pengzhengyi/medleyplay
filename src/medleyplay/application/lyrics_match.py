@@ -11,11 +11,15 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
-from medleyplay.application.album_lyrics_scope import NamedLyricsAlbum
 from medleyplay.application.details import songs_of
 from medleyplay.application.enrichment import ENRICH_KIND, enrich_target
 from medleyplay.application.jobs import JobCompletion, JobService, queue_job_in, to_job
-from medleyplay.application.lyrics_match_picks import PICK_CHANGED, PickScope, ready_picks
+from medleyplay.application.lyrics_match_picks import (
+    PICK_CHANGED,
+    ArtistPicks,
+    PickScope,
+    ready_picks,
+)
 from medleyplay.application.lyrics_match_state import (
     LYRICS_CHANGED,
     MATCH_CHOOSE,
@@ -25,6 +29,7 @@ from medleyplay.application.lyrics_match_state import (
     discard_pending_pick,
     match_target,
 )
+from medleyplay.application.lyrics_page_scope import LyricsPage, NamedLyricsAlbum, NamedLyricsArtist
 from medleyplay.application.lyrics_recordings import recording_of
 from medleyplay.application.lyrics_search import (
     CHOOSE_LYRICS_KIND,
@@ -99,9 +104,26 @@ class MatchStatus:
 
 
 @dataclass(frozen=True)
+class ArtistLyricsSong:
+    """A saved song in the artist roster shown for confirmation."""
+
+    id: TrackId
+    title: str
+
+
+@dataclass(frozen=True)
+class ArtistLyricsStatus:
+    """The artist's roster and any Auto-Match outcomes."""
+
+    songs: tuple[ArtistLyricsSong, ...]
+    matches: tuple[MatchStatus, ...]
+
+
+@dataclass(frozen=True)
 class _Start:
     sites: tuple[LyricsProvider, ...]
     language: LyricsInterfaceLanguage | None
+    artist_id: str | None = None
 
 
 def lyrics_match_kinds(
@@ -126,7 +148,7 @@ def lyrics_match_kinds(
 
 
 class LyricsMatchService:
-    """Queue and read Auto-Match for one or more saved songs of an album."""
+    """Queue and read Auto-Match for saved songs."""
 
     def __init__(
         self,
@@ -183,21 +205,43 @@ class LyricsMatchService:
         interface_language: LyricsInterfaceLanguage | None = None,
     ) -> tuple[MatchStatus, ...]:
         """Check consent and the complete roster before starting a named album's missing lyrics."""
+        return self.start_page(
+            caller, album, displayed, confirmed=confirmed, interface_language=interface_language
+        )
+
+    def start_page(
+        self,
+        caller: Account,
+        page: LyricsPage,
+        displayed: Collection[TrackId],
+        *,
+        confirmed: bool,
+        interface_language: LyricsInterfaceLanguage | None = None,
+    ) -> tuple[MatchStatus, ...]:
+        """Check consent and the exact roster before queuing any match for the page."""
         queued: list[JobId] = []
         with self._units.begin() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-            if (
-                not confirmed
-                and read_preferences(db, caller.id).lyrics_match_confirmation != "direct"
+            artist = page if isinstance(page, NamedLyricsArtist) else None
+            if not confirmed and (
+                artist is not None
+                or read_preferences(db, caller.id).lyrics_match_confirmation != "direct"
             ):
                 message = "Confirm before starting Auto-Match."
                 raise ConflictError(message)
-            members = album.songs(db)
-            _require_roster(displayed, members.keys())
-            shown = _album_results(db, caller, members, online=self._jobs.online())
-            start = _Start(_sites(db), interface_language)
+            members = page.songs(db)
+            _require_roster(displayed, members.keys(), artist=artist is not None)
+            scope = (
+                members.__contains__
+                if artist is None
+                else ArtistPicks(artist.id, members.__contains__)
+            )
+            shown = _page_results(db, caller, members, scope, online=self._jobs.online())
+            start = _Start(
+                _sites(db), interface_language, artist.id if artist is not None else None
+            )
             results = tuple(
-                self._start_album_song(
+                self._start_page_song(
                     db, caller, track, segment, shown.get(track_id), start, queued
                 )
                 for track_id, (track, segment) in members.items()
@@ -209,22 +253,55 @@ class LyricsMatchService:
         """Read a named album's existing lyrics and Auto-Match outcomes without starting work."""
         with self._units() as db:
             members = album.songs(db)
-            return tuple(_album_results(db, viewer, members, online=self._jobs.online()).values())
+            return tuple(
+                _page_results(
+                    db, viewer, members, members.__contains__, online=self._jobs.online()
+                ).values()
+            )
+
+    def artist_status(self, viewer: Account, artist: NamedLyricsArtist) -> ArtistLyricsStatus:
+        """Read the artist's current roster and outcomes without starting work."""
+        with self._units() as db:
+            db.connection().exec_driver_sql("BEGIN")
+            members = artist.songs(db)
+            matches = _page_results(
+                db,
+                viewer,
+                members,
+                ArtistPicks(artist.id, members.__contains__),
+                online=self._jobs.online(),
+            )
+            return ArtistLyricsStatus(
+                tuple(
+                    ArtistLyricsSong(track_id, track.title)
+                    for track_id, (track, _) in members.items()
+                ),
+                tuple(matches.values()),
+            )
 
     def save_album(self, album: NamedLyricsAlbum, picks: Collection[JobId]) -> tuple[TrackId, ...]:
-        """Save exactly these valid picks together, without changing the album or its songs."""
+        """Save exactly these valid picks together for the album."""
+        return self.save_page(album, picks)
+
+    def save_page(self, page: LyricsPage, picks: Collection[JobId]) -> tuple[TrackId, ...]:
+        """Save only valid picks, after checking their current scope in the write transaction."""
         with self._units.begin() as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-            ready = ready_picks(db, album.membership(db), picks)
+            ready = ready_picks(db, _page_pick_scope(db, page), picks)
             return tuple(pick.confirm(db, self._clock()) for pick in ready)
 
     def album_pick(self, album: NamedLyricsAlbum, pick: JobId) -> LyricsOption:
+        """Read the exact pending choice for review in the album."""
+        return self.page_pick(album, pick)
+
+    def page_pick(self, page: LyricsPage, pick: JobId) -> LyricsOption:
         """Read the exact pending choice for review, without starting a search."""
         with self._units() as db:
-            (ready,) = ready_picks(db, album.membership(db), (pick,))
+            db.connection().exec_driver_sql("BEGIN")
+            (ready,) = ready_picks(db, _page_pick_scope(db, page), (pick,))
             return ready.option
 
-    def _start_album_song(
+    def _start_page_song(
         self,
         db: Session,
         caller: Account,
@@ -241,7 +318,7 @@ class LyricsMatchService:
             return _submission_skip(db, track_id, "The song's lyrics are already being looked up.")
         try:
             match = _match_song(segment)
-            request = _recording_request(db, track, segment, match, start.sites, start.language)
+            request = _recording_request(db, track, segment, match, start)
         except ConflictError as error:
             return _submission_skip(db, track_id, str(error))
         if (active := active_match(db, track_id)) is not None:
@@ -334,7 +411,7 @@ def _request(
     if track is None or segment is None or segment.id != song.segment_id:
         raise ConflictError(CHANGED)
     saved = MatchSong.model_validate(song.model_dump(exclude={"track_id"}))
-    return _recording_request(db, track, segment, saved, sites, interface_language)
+    return _recording_request(db, track, segment, saved, _Start(sites, interface_language))
 
 
 def _recording_request(
@@ -342,8 +419,7 @@ def _recording_request(
     track: TrackRow,
     segment: SegmentRow | None,
     match: MatchSong | None,
-    sites: tuple[LyricsProvider, ...],
-    language: LyricsInterfaceLanguage | None,
+    start: _Start,
 ) -> FindLyricsJob:
     title, artist = track.title.strip(), track.artist.strip()
     if not title or len(title) > MAX_NAME or len(artist) > MAX_NAME:
@@ -358,10 +434,11 @@ def _recording_request(
         title=title,
         artist=artist,
         duration_ms=track.duration_ms,
-        sites=sites,
+        sites=start.sites,
         match=match,
         match_album=track.album,
-        interface_language=language,
+        match_artist_id=start.artist_id,
+        interface_language=start.language,
         recording=recording,
     )
     require_same_search(db, track, request)
@@ -381,6 +458,8 @@ def _match_song(segment: SegmentRow | None) -> MatchSong | None:
 
 
 def _same_request(running: FindLyricsJob, request: FindLyricsJob) -> bool:
+    if request.match_artist_id is None and running.match_artist_id is not None:
+        running = running.model_copy(update={"match_artist_id": None})
     if running.recording is None and running.match is not None:
         return running == request.model_copy(update={"recording": None})
     return running == request
@@ -414,16 +493,33 @@ def _sites(db: Session) -> tuple[LyricsProvider, ...]:
     return tuple(LyricsProvider(site.value) for site in read_settings(db).lyrics_sites)
 
 
-def _require_roster(displayed: Collection[TrackId], members: Collection[TrackId]) -> None:
+def _require_roster(
+    displayed: Collection[TrackId], members: Collection[TrackId], *, artist: bool
+) -> None:
     if len(members) > MAX_SONGS:
-        message = f"An album can have at most {MAX_SONGS} songs to Auto-Match."
+        message = (
+            f"An artist can have at most {MAX_SONGS} songs to Auto-Match. Match by album instead."
+            if artist
+            else f"An album can have at most {MAX_SONGS} songs to Auto-Match."
+        )
         raise ConflictError(message)
-    if set(displayed) != set(members):
-        message = "The album's songs changed. Reopen Match lyrics to see the current songs."
+    if set(displayed) != set(members) or (artist and len(displayed) != len(members)):
+        message = (
+            "The artist's songs changed. Reopen Match lyrics to see the current songs."
+            if artist
+            else "The album's songs changed. Reopen Match lyrics to see the current songs."
+        )
         raise ConflictError(message)
     if not members:
-        message = "Split into songs first."
+        message = (
+            "There are no saved songs by this artist." if artist else "Split into songs first."
+        )
         raise ConflictError(message)
+
+
+def _page_pick_scope(db: Session, page: LyricsPage) -> PickScope:
+    includes = page.membership(db)
+    return ArtistPicks(page.id, includes) if isinstance(page, NamedLyricsArtist) else includes
 
 
 def _latest_matches(db: Session, members: Collection[TrackId]) -> dict[str, JobRow]:
@@ -446,10 +542,11 @@ def _latest_batch(db: Session, members: Collection[TrackId]) -> Sequence[JobRow]
     return db.scalars(select(JobRow).where(JobRow.id.in_(ids))).all()
 
 
-def _album_results(
+def _page_results(
     db: Session,
     viewer: Account,
     members: dict[TrackId, tuple[TrackRow, SegmentRow | None]],
+    scope: PickScope,
     *,
     online: bool,
 ) -> dict[TrackId, MatchStatus]:
@@ -469,9 +566,7 @@ def _album_results(
     for track_id, (track, _) in members.items():
         row = latest.get(match_target(track_id))
         shown = (
-            None
-            if row is None
-            else _album_job_status(db, viewer, track, row, members.__contains__, online=online)
+            None if row is None else _page_job_status(db, viewer, track, row, scope, online=online)
         )
         if track_id in with_lyrics and (shown is None or shown.state != "saved"):
             shown = (
@@ -489,12 +584,12 @@ def _album_results(
     return results
 
 
-def _album_job_status(
+def _page_job_status(
     db: Session,
     viewer: Account,
     track: TrackRow,
     row: JobRow,
-    in_album: PickScope,
+    scope: PickScope,
     *,
     online: bool,
 ) -> MatchStatus:
@@ -507,12 +602,23 @@ def _album_job_status(
         require_same_search(db, track, request)
     except ConflictError:
         return replace(status, state="skipped", note=CHANGED)
+    if (
+        isinstance(scope, ArtistPicks)
+        and scope.artist_id != request.match_artist_id
+        and status.state in {"ready", "searching", "choosing", "waiting"}
+    ):
+        note = (
+            "Review this lyric pick where Auto-Match started."
+            if status.state == "ready"
+            else "Auto-Match is already running for this song in another view."
+        )
+        return replace(status, state="skipped", note=note)
     if status.state != "ready":
         return status
     search = db.get(LyricsSearchRow, track.id)
     if request.recording is None and search is not None and not search.match_confirmed:
         return replace(status, state="skipped", note="Review this older Auto-Match pick in Songs.")
-    return _pick_status(db, in_album, row, status)
+    return _pick_status(db, scope, row, status)
 
 
 def _other_lyrics_job(db: Session, track_id: TrackId) -> bool:
@@ -590,14 +696,14 @@ def _status(viewer: Account, track_id: TrackId, row: JobRow, *, online: bool) ->
     return MatchStatus(track_id, job_id, "failed", failure_shown_to(job, viewer))
 
 
-def _pick_status(db: Session, album: PickScope, choice: JobRow, status: MatchStatus) -> MatchStatus:
+def _pick_status(db: Session, scope: PickScope, choice: JobRow, status: MatchStatus) -> MatchStatus:
     search = db.get(LyricsSearchRow, status.track_id)
     if search is None or search.match_choice_job_id != choice.id:
         return replace(status, state="skipped", note="No pending lyric pick.")
     if search.match_confirmed:
         return replace(status, state="saved")
     try:
-        ready_picks(db, album, (JobId(choice.id),))
+        ready_picks(db, scope, (JobId(choice.id),))
     except ConflictError:
         return replace(status, state="skipped", note=PICK_CHANGED)
     return replace(status, choice_job_id=JobId(choice.id))
@@ -608,6 +714,10 @@ def _eligible(db: Session, request: FindLyricsJob) -> TrackRow:
     track = db.get(TrackRow, track_id)
     if track is None:
         raise ConflictError(CHANGED)
+    if request.match_artist_id is not None:
+        artist = NamedLyricsArtist(request.match_artist_id)
+        if not artist.membership(db)(track_id):
+            raise ConflictError(CHANGED)
     require_same_search(db, track, request)
     require_empty(db, track_id)
     return track

@@ -24,17 +24,23 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
+from medleyplay.application.artist_profiles import (
+    has_profile,
+    import_linked_profile,
+    join_profiles,
+    linked_library_artist,
+)
 from medleyplay.domain.artist_split import Credit, Role, credited_as, split_suggestion
 from medleyplay.domain.artists import artist_key
 from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.errors import InvalidInputError, NotFoundError
 from medleyplay.domain.rules import fold
 from medleyplay.persistence.schema import (
-    ArtistHouseholdRow,
     ArtistLinkRow,
     ArtistNameRow,
     ArtistRow,
     FavoriteArtistRow,
+    LibraryArtistProfileRow,
     LibraryArtistRow,
     NameSplitRow,
     TrackArtistChoiceRow,
@@ -92,9 +98,11 @@ def linked_artists(db: Session, artist_ids: Iterable[str]) -> dict[str, LinkedAr
     The household's photo of the artist shows in place of Wikidata's.
     """
     rows = db.execute(
-        select(LibraryArtistRow.id, ArtistRow, ArtistHouseholdRow.photo)
+        select(LibraryArtistRow.id, ArtistRow, LibraryArtistProfileRow.photo)
         .join(ArtistRow, ArtistRow.id == LibraryArtistRow.musicbrainz_id)
-        .outerjoin(ArtistHouseholdRow, ArtistHouseholdRow.artist_id == ArtistRow.id)
+        .outerjoin(
+            LibraryArtistProfileRow, LibraryArtistProfileRow.artist_id == LibraryArtistRow.id
+        )
         .where(LibraryArtistRow.id.in_(list(artist_ids)))
     )
     return {
@@ -164,7 +172,7 @@ def _bind(db: Session, track: TrackRow) -> set[str]:
                     track_id=track.id,
                     album_artist=album_artist,
                     position=position,
-                    artist_id=_artist_for(db, track, credit.written),
+                    artist_id=_artist_for(db, track, credit.written, before),
                     written=credit.written,
                     role=credit.role,
                 )
@@ -353,33 +361,71 @@ def _artist_linked(
     if songs.musicbrainz_id is None or db.get(ArtistRow, songs.musicbrainz_id) is None:
         message = "MusicBrainz hasn't named that artist for any name here."
         raise NotFoundError(message)
-    linked = _linked_to(db, songs.musicbrainz_id)
+    linked = linked_library_artist(db, songs.musicbrainz_id)
     if linked is not None:
         return linked.id
     current = Counter(bound[track_id] for track_id in songs.track_ids).most_common(1)[0][0]
     artist = db.get_one(LibraryArtistRow, current)
-    if artist.musicbrainz_id is None and current not in taken:
+    if (
+        artist.musicbrainz_id is None
+        and current not in taken
+        and _keeps_profile_identity(db, current, artist_key(written), songs.track_ids)
+    ):
         artist.musicbrainz_id = songs.musicbrainz_id
+        import_linked_profile(db, artist)
         db.flush()
         return artist.id
     return _new_artist(db, written.strip(), songs.musicbrainz_id).id
 
 
+def _keeps_profile_identity(
+    db: Session, artist_id: str, key: str, tracks: tuple[TrackId, ...]
+) -> bool:
+    if not has_profile(db, artist_id):
+        return True
+    bound = db.execute(
+        select(TrackArtistRow.track_id, TrackArtistRow.written).where(
+            TrackArtistRow.artist_id == artist_id
+        )
+    ).all()
+    return (
+        _names_of(db, artist_id) == [key]
+        and all(artist_key(written) == key for _, written in bound)
+        and {track_id for track_id, _ in bound} == set(tracks)
+    )
+
+
+def _name_bindings(db: Session, key: str) -> set[str]:
+    rows = db.execute(
+        select(TrackArtistRow.artist_id, TrackArtistRow.written)
+        .join(ArtistNameRow, ArtistNameRow.artist_id == TrackArtistRow.artist_id)
+        .where(ArtistNameRow.key == key)
+    )
+    return {artist_id for artist_id, written in rows if artist_key(written) == key}
+
+
 def _give_up_unbound_first(db: Session, key: str) -> None:
-    """Have the name's first artist give it up to the next, if no song writing it is bound to it."""
+    """Promote a bound namesake when no song writing the name is bound to its first artist."""
     rows = db.scalars(
         select(ArtistNameRow).where(ArtistNameRow.key == key).order_by(ArtistNameRow.position)
     ).all()
     if len(rows) < 2:  # noqa: PLR2004 -- a first and a next
         return
     first = rows[0].artist_id
-    songs = db.scalars(select(TrackArtistRow.written).where(TrackArtistRow.artist_id == first))
-    if any(artist_key(each) == key for each in songs):
+    active = _name_bindings(db, key)
+    if first in active or not active:
         return
-    db.delete(rows[0])
-    db.flush()
-    for position, row in enumerate(rows[1:]):
+    customized = has_profile(db, first)
+    if not customized:
+        db.delete(rows[0])
+        db.flush()
+    next_artists = sorted(rows[1:], key=lambda row: row.artist_id not in active)
+    for position, row in enumerate(next_artists):
         row.position = position
+    if customized:
+        rows[0].position = len(rows) - 1
+        db.flush()
+        return
     artist = db.get(LibraryArtistRow, first)
     if artist is not None and artist.musicbrainz_id is None and not _names_of(db, first):
         db.delete(artist)
@@ -387,14 +433,16 @@ def _give_up_unbound_first(db: Session, key: str) -> None:
 
 
 def _link_to_first(db: Session, key: str, written: str, now: datetime) -> None:
-    """Link the name to the MusicBrainz artist its first artist is linked to, if it is."""
+    """Keep the name's MusicBrainz link in step with its first artist."""
     first = _first_of(db, key)
     if first is None:
         return
     musicbrainz_id = db.get_one(LibraryArtistRow, first.artist_id).musicbrainz_id
-    if musicbrainz_id is None:
-        return
     link = db.get(ArtistLinkRow, key)
+    if musicbrainz_id is None:
+        if link is not None and link.artist_id is not None:
+            db.delete(link)
+        return
     if link is None:
         db.add(ArtistLinkRow(key=key, name=written, artist_id=musicbrainz_id, linked_at=now))
     elif link.artist_id != musicbrainz_id:
@@ -453,22 +501,24 @@ def rebind_name(db: Session, name: str, musicbrainz_id: str | None) -> None:
     artist = db.get_one(LibraryArtistRow, named.artist_id)
     if artist.musicbrainz_id == musicbrainz_id:
         return
-    joined = _linked_to(db, musicbrainz_id)
+    joined = linked_library_artist(db, musicbrainz_id)
     only_name = _names_of(db, artist.id) == [key]
     if joined is not None:
         _move(db, key, artist.id, joined.id)
         if only_name:
+            join_profiles(db, artist.id, joined.id)
             _move_favorites(db, artist.id, joined.id)
             db.delete(artist)
     elif only_name:
         artist.musicbrainz_id = musicbrainz_id
+        import_linked_profile(db, artist)
     else:
         parted = _new_artist(db, name.strip(), musicbrainz_id)
         _move(db, key, artist.id, parted.id)
     db.flush()
 
 
-def _artist_for(db: Session, track: TrackRow, written: str) -> str:
+def _artist_for(db: Session, track: TrackRow, written: str, previous: set[str]) -> str:
     """Return the id of the artist the Track's name `written` is, of those the name names.
 
     The one the household chose for the Track; else the one it chose for most of the
@@ -476,12 +526,14 @@ def _artist_for(db: Session, track: TrackRow, written: str) -> str:
     """
     key = artist_key(written)
     named = artists_named(db, key)
-    if len(named) <= 1:
-        return _artist_named(db, written)
-    choice = db.get(TrackArtistChoiceRow, (track.id, key))
-    if choice is not None and choice.artist_id in named:
-        return choice.artist_id
-    return _albums_choice(db, track, key, named) or named[0]
+    if len(named) > 1:
+        choice = db.get(TrackArtistChoiceRow, (track.id, key))
+        if choice is not None and choice.artist_id in named:
+            return choice.artist_id
+        album_choice = _albums_choice(db, track, key, named)
+        if album_choice is not None:
+            return album_choice
+    return _artist_named(db, written, named, previous)
 
 
 def _albums_choice(db: Session, track: TrackRow, key: str, named: tuple[str, ...]) -> str | None:
@@ -517,7 +569,7 @@ def _drop_unbound(db: Session, artist_ids: Iterable[str]) -> None:
         bound = db.scalar(
             select(TrackArtistRow.track_id).where(TrackArtistRow.artist_id == artist_id).limit(1)
         )
-        if bound is not None:
+        if bound is not None or has_profile(db, artist_id):
             continue
         db.execute(
             delete(ArtistNameRow).where(
@@ -540,32 +592,38 @@ def _first_of(db: Session, key: str) -> ArtistNameRow | None:
     )
 
 
-def _artist_named(db: Session, written: str) -> str:
-    """Return the id of the name's first artist, adding one for a name new to the Library."""
+def _artist_named(db: Session, written: str, named: tuple[str, ...], previous: set[str]) -> str:
+    """Return the default artist without choosing a dormant household profile."""
     key = artist_key(written)
-    named = _first_of(db, key)
-    if named is not None:
-        return named.artist_id
+    active: set[str] | None = None
+    for artist_id in named:
+        if artist_id in previous or not has_profile(db, artist_id):
+            return artist_id
+        if active is None:
+            active = _name_bindings(db, key)
+        if artist_id in active:
+            return artist_id
     link = db.get(ArtistLinkRow, key)
-    musicbrainz_id = None if link is None else link.artist_id
-    artist = _linked_to(db, musicbrainz_id) or _new_artist(db, written, musicbrainz_id)
+    musicbrainz_id = None if link is None or named else link.artist_id
+    if named:
+        db.execute(
+            update(ArtistNameRow)
+            .where(ArtistNameRow.key == key)
+            .values(position=ArtistNameRow.position + 1)
+        )
+        if link is not None and link.artist_id is not None:
+            db.delete(link)
+    artist = linked_library_artist(db, musicbrainz_id) or _new_artist(db, written, musicbrainz_id)
     db.add(ArtistNameRow(key=key, artist_id=artist.id))
     db.flush()
     return artist.id
-
-
-def _linked_to(db: Session, musicbrainz_id: str | None) -> LibraryArtistRow | None:
-    if musicbrainz_id is None:
-        return None
-    return db.scalar(
-        select(LibraryArtistRow).where(LibraryArtistRow.musicbrainz_id == musicbrainz_id)
-    )
 
 
 def _new_artist(db: Session, name: str, musicbrainz_id: str | None) -> LibraryArtistRow:
     artist = LibraryArtistRow(id=uuid.uuid4().hex, name=name, musicbrainz_id=musicbrainz_id)
     db.add(artist)
     db.flush()
+    import_linked_profile(db, artist)
     return artist
 
 
@@ -589,11 +647,20 @@ def _move_favorites(db: Session, from_id: str, to_id: str) -> None:
 
 def _move(db: Session, key: str, from_id: str, to_id: str) -> None:
     """Point the name `key`, and every Track row writing it, from one artist to another."""
-    from_row = (ArtistNameRow.key == key) & (ArtistNameRow.artist_id == from_id)
-    if db.get(ArtistNameRow, (key, to_id)) is None:
+    target = db.get(ArtistNameRow, (key, to_id))
+    if target is None:
+        from_row = (ArtistNameRow.key == key) & (ArtistNameRow.artist_id == from_id)
         db.execute(update(ArtistNameRow).where(from_row).values(artist_id=to_id))
     else:
-        db.execute(delete(ArtistNameRow).where(from_row))
+        source = db.get_one(ArtistNameRow, (key, from_id))
+        target.position = min(source.position, target.position)
+        db.delete(source)
+        db.flush()
+        ordered = db.scalars(
+            select(ArtistNameRow).where(ArtistNameRow.key == key).order_by(ArtistNameRow.position)
+        )
+        for position, row in enumerate(ordered):
+            row.position = position
     db.execute(
         update(TrackArtistChoiceRow)
         .where((TrackArtistChoiceRow.key == key) & (TrackArtistChoiceRow.artist_id == from_id))

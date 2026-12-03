@@ -4,6 +4,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.accounts import AccountService
@@ -233,6 +236,107 @@ def test_a_first_artist_left_with_no_song_of_the_name_gives_it_up(
     [named] = [each for each in enriching.artists.names().names if each.name == "Jay"]
     assert named.artist_ids == (_artist_id(units, rap),)
     assert named.artist_id == JAY_RAPPER.id
+
+
+def test_splitting_albums_does_not_assign_the_original_profile_to_a_namesake(
+    enriching: Enriching, alice: Account, units: sessionmaker[Session], shared: SharedNameService
+) -> None:
+    songs = _two_jays(enriching)
+    original = _artist_id(units, songs[0])
+    enriching.artists.set_details(original, shown_as=None, about="Our notes about Jay.")
+    _looked_up(enriching, alice, "Jay")
+
+    _told_apart(shared, songs)
+
+    found = enriching.artists.names()
+    assert found.profiles[original].about == "Our notes about Jay."
+    assert _musicbrainz_id(units, original) is None
+    assert all(_artist_id(units, song) != original for song in songs)
+    assert found.artists[JAY_CHOU.id].about is None
+    assert found.artists[JAY_RAPPER.id].about is None
+
+
+def test_promoting_an_unlinked_namesake_skips_dormant_profiles_and_clears_the_old_link(
+    enriching: Enriching, alice: Account, units: sessionmaker[Session], shared: SharedNameService
+) -> None:
+    first, dormant_song, last = _two_jays(enriching)
+    primary = _artist_id(units, first)
+    _looked_up(enriching, alice, "Jay")
+    enriching.artists.link(alice, "Jay", JAY_CHOU.id)
+    enriching.artists.set_details(primary, shown_as=None, about="First artist.")
+    enriching.details.choose_artist(dormant_song, "Jay", None)
+    dormant = _artist_id(units, dormant_song)
+    enriching.artists.set_details(dormant, shown_as=None, about="Dormant artist.")
+    enriching.details.choose_artist(dormant_song, "Jay", primary)
+    enriching.details.choose_artist(last, "Jay", None)
+    promoted = _artist_id(units, last)
+
+    shared.assign("Jay", [SongsBy((first, dormant_song), artist_id=promoted)])
+    added = enriching.add_song("New single", artist="Jay")
+
+    found = enriching.artists.names()
+    named = next(each for each in found.names if each.name == "Jay")
+    assert (named.artist_ids[0], named.artist_id, named.linked) == (promoted, None, False)
+    assert _artist_id(units, added) == promoted
+    assert found.profiles[primary].about == "First artist."
+    assert found.profiles[dormant].about == "Dormant artist."
+
+
+def test_linking_the_first_artist_to_a_namesake_makes_that_namesake_the_default(
+    enriching: Enriching, alice: Account, units: sessionmaker[Session], shared: SharedNameService
+) -> None:
+    first, middle, last = _two_jays(enriching)
+    enriching.details.choose_artist(middle, "Jay", None)
+    enriching.details.choose_artist(last, "Jay", None)
+    chosen = _artist_id(units, last)
+    _looked_up(enriching, alice, "Jay")
+    shared.assign("Jay", [SongsBy((last,), musicbrainz_id=JAY_RAPPER.id)])
+
+    enriching.artists.link(alice, "Jay", JAY_RAPPER.id)
+    imported = enriching.add_song("New single", artist="Jay")
+
+    named = next(each for each in enriching.artists.names().names if each.name == "Jay")
+    assert named.artist_ids[0] == chosen
+    assert _artist_id(units, first) == _artist_id(units, imported) == chosen
+    assert _artist_id(units, middle) != chosen
+
+
+def test_album_assignment_blocks_profile_edits_during_its_identity_check(
+    enriching: Enriching, alice: Account, units: sessionmaker[Session], shared: SharedNameService
+) -> None:
+    songs = _two_jays(enriching)
+    _looked_up(enriching, alice, "Jay")
+    engine = units.kw["bind"]
+    assert isinstance(engine, Engine)
+    checked: list[str] = []
+
+    def competing_edit(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _many: object,
+    ) -> None:
+        if checked or "FROM library_artist_profile" not in statement:
+            return
+        checked.append(statement)
+        with engine.connect() as competitor:
+            competitor.exec_driver_sql("PRAGMA busy_timeout = 0")
+            try:
+                with pytest.raises(OperationalError, match="database is locked"):
+                    competitor.exec_driver_sql("BEGIN IMMEDIATE")
+            finally:
+                competitor.rollback()
+                competitor.exec_driver_sql("PRAGMA busy_timeout = 5000")
+
+    event.listen(engine, "after_cursor_execute", competing_edit)
+    try:
+        _told_apart(shared, songs)
+    finally:
+        event.remove(engine, "after_cursor_execute", competing_edit)
+
+    assert len(checked) == 1
 
 
 def test_keeping_a_name_as_one_artist_stops_it_waiting_until_forgotten(

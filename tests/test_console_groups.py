@@ -39,6 +39,22 @@ def test_grouped_commands_show_the_shared_cli_tree(capsys: pytest.CaptureFixture
     assert "--follow" not in text
 
 
+def test_help_explains_what_profiles_save_and_when_sharing_starts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["server", "profile", "--help"]) == 0
+    profile_help = Text.from_ansi(capsys.readouterr().out).plain
+    assert all(term in profile_help for term in ("Library folder", "port", "Share helper"))
+
+    assert main(["server", "start", "--help"]) == 0
+    start_help = Text.from_ansi(capsys.readouterr().out).plain
+    assert "--shareable" in start_help
+    assert "--share-helper" in start_help
+    assert "Auto" in start_help
+    assert "--share-app" not in start_help
+    assert "--no-shareable" not in start_help
+
+
 def test_server_info_refuses_an_id_that_no_longer_exists(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -211,8 +227,9 @@ def test_a_profile_supplies_launch_defaults_without_becoming_a_live_selector(
     assert not directory.exists()
 
 
+@pytest.mark.parametrize("clear_flag", ["--forget-share-helper", "--no-share-app"])
 def test_profile_helper_can_be_overridden_for_one_launch_and_removed_from_the_recipe(
-    tmp_path: Path, profile_state: Path, capsys: pytest.CaptureFixture[str]
+    clear_flag: str, tmp_path: Path, profile_state: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     directory = tmp_path / "library"
     saved = tmp_path / "Saved.app"
@@ -221,17 +238,91 @@ def test_profile_helper_can_be_overridden_for_one_launch_and_removed_from_the_re
     assert main([*create, "--share-app", str(saved), "--yes"]) == 0
     capsys.readouterr()
 
-    for mode in ("start", "run"):
-        launch = ["server", mode, "--profile", "studio", "--share-app", str(override), "--dry-run"]
+    preview = ["server", "run", "--profile", "studio", "--shareable", "--dry-run"]
+    assert main(preview, platform="darwin") == 0
+    assert str(saved) in capsys.readouterr().out
+
+    for mode, flags in (("start", []), ("run", ["--shareable"])):
+        launch = [
+            "server",
+            mode,
+            "--profile",
+            "studio",
+            "--share-helper",
+            str(override),
+            *flags,
+            "--dry-run",
+        ]
         assert main(launch, platform="darwin") == 0
         assert str(override) in capsys.readouterr().out
+
     show = ["server", "profile", "show", "studio", "--json"]
     assert main(show) == 0
     assert json.loads(capsys.readouterr().out)["share_app"] == str(canonical_folder(saved))
-    assert main(["server", "profile", "update", "studio", "--no-share-app", "--yes"]) == 0
+    assert main(["server", "profile", "update", "studio", clear_flag, "--yes"]) == 0
     capsys.readouterr()
     assert main(show) == 0
     assert json.loads(capsys.readouterr().out)["share_app"] is None
+
+
+def test_shareable_profile_saves_the_recommended_helper_before_it_is_built(
+    tmp_path: Path,
+    profile_state: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setattr("medleyplay.host_os.locations.user_home", lambda: home)
+    helper = home / "Applications" / "Medleyplay Share.app"
+    library = tmp_path / "library"
+    create = ["server", "profile", "create", "studio", "--data-dir", str(library)]
+
+    assert main([*create, "--shareable", "--yes"], platform="darwin") == 0
+    capsys.readouterr()
+    assert main(["server", "profile", "show", "studio", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["share_app"] == str(canonical_folder(helper))
+    assert main(["server", "start", "--profile", "studio", "--dry-run"], platform="darwin") == 0
+
+    assert str(helper) in capsys.readouterr().out
+    assert not library.exists()
+    assert not helper.exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("server", "start"),
+        ("server", "run"),
+        ("server", "profile", "create", "studio"),
+        ("service", "install"),
+    ],
+)
+def test_shareable_refuses_unsupported_platforms_even_in_dry_run(
+    command: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    library = tmp_path / "library"
+
+    result = main(
+        [*command, "--data-dir", str(library), "--shareable", "--dry-run"], platform="win32"
+    )
+
+    assert result == 1
+    assert "LAN sharing is available only on macOS" in capsys.readouterr().err
+    assert not library.exists()
+
+
+@pytest.mark.parametrize("clear_flag", ["--forget-share-helper", "--no-share-app"])
+def test_profile_cannot_set_and_forget_the_helper_at_once(
+    clear_flag: str, tmp_path: Path, profile_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    create = ["server", "profile", "create", "studio", "--data-dir", str(tmp_path / "library")]
+    assert main([*create, "--yes"]) == 0
+    capsys.readouterr()
+
+    update = ["server", "profile", "update", "studio", "--shareable", clear_flag, "--yes"]
+    assert main(update, platform="darwin") == 1
+
+    assert "--forget-share-helper" in capsys.readouterr().err
 
 
 def test_root_folder_conflicts_with_a_profile_before_launch(tmp_path: Path) -> None:

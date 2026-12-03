@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, f
 from medleyplay.console_commands import JsonFlag, Locate, _print, require_confirmation
 from medleyplay.console_names import has_explicit_folder
 from medleyplay.console_preview import DryRun, preview
+from medleyplay.console_sharing import LegacyShareApp, SaveShareable, ShareHelper, ShareOptions
 from medleyplay.host_os.files import OPEN_NOFOLLOW, OPEN_NONBLOCK, remove, replace, sync_folder
 from medleyplay.host_os.privacy import owned_privately
 from medleyplay.local_runtime import (
@@ -26,9 +27,24 @@ from medleyplay.server import DEFAULT_PORT
 from medleyplay.web.console_ingress import CONSOLE_UNAVAILABLE, console_available
 
 AsName = Annotated[str | None, typer.Option("--as", help="Name this server for this run.")]
-ProfileName = Annotated[str | None, typer.Option(help="Load a saved launch profile.")]
+ProfileName = Annotated[
+    str | None,
+    typer.Option(
+        help="Start with a saved Library folder, port, and optional Share helper. "
+        "See server profile --help."
+    ),
+]
 LaunchPort = Annotated[int | None, typer.Option(min=1, max=65535)]
 _PORT = Annotated[int, typer.Option(min=1, max=65535)]
+_ForgetShareHelper = Annotated[
+    bool,
+    typer.Option(
+        "--forget-share-helper",
+        help="Clear the helper for future launches. Does not stop sharing or make a "
+        "foreground launch local-only; use --host 127.0.0.1 for that.",
+    ),
+]
+_LegacyNoShareApp = Annotated[bool, typer.Option("--no-share-app", hidden=True)]
 _MAX_BYTES: Final = 64 * 1024
 _MAX_PROFILES: Final = 256
 
@@ -64,7 +80,8 @@ def resolve_profile(
     data_dir: Path | None,
     port: int | None,
     as_name: str | None,
-    share_app: Path | None,
+    sharing: ShareOptions,
+    platform: str,
 ) -> tuple[Path | None, int, str | None, Path | None]:
     """Apply one-run overrides without modifying the saved recipe."""
     if profile is not None and has_explicit_folder(context, data_dir):
@@ -81,22 +98,22 @@ def resolve_profile(
             raise LocalControlError(message)
         if port is None:
             port = saved.port
-        if share_app is None and saved.share_app is not None:
-            share_app = Path(saved.share_app)
         if live_name is None and profile is not None and console_available():
             live_name = normalize_name(profile)
     return (
         data_dir.expanduser() if data_dir is not None else None,
         port if port is not None else DEFAULT_PORT,
         live_name,
-        share_app.expanduser() if share_app is not None else None,
+        sharing.select(platform, saved.share_app if saved is not None else None),
     )
 
 
-def add_profile_commands(server: typer.Typer, locate: Locate) -> None:
+def add_profile_commands(server: typer.Typer, locate: Locate, platform: str) -> None:
     """Register offline launch profile commands under `server profile`."""
     group = typer.Typer(
-        help="Manage saved launch settings, not live servers.", no_args_is_help=True
+        help="Save a Library folder, port, and optional macOS Share helper for future launches. "
+        "Profiles do not start or change running servers.",
+        no_args_is_help=True,
     )
     server.add_typer(group, name="profile")
 
@@ -116,22 +133,25 @@ def add_profile_commands(server: typer.Typer, locate: Locate) -> None:
         _print(_display(key, _get(key)), machine=machine)
 
     @group.command("create")
-    def create(
+    def create(  # noqa: PLR0913 -- options form the public command
         context: typer.Context,
         name: str,
         *,
-        data_dir: Annotated[Path, typer.Option(help="Data folder to use at launch.")],
+        data_dir: Annotated[Path, typer.Option(help="Library folder to use at launch.")],
         port: _PORT = DEFAULT_PORT,
-        share_app: Path | None = None,
+        shareable: SaveShareable = False,
+        share_helper: ShareHelper = None,
+        share_app: LegacyShareApp = None,
         yes: bool = False,
         dry_run: DryRun = False,
     ) -> None:
-        """Save a new launch profile without starting it or creating its Library."""
+        """Save where to start the server without starting it or creating the Library."""
         key = normalize_name(name)
-        settings = _profile(locate(data_dir.expanduser()), port, share_app)
+        helper = ShareOptions(shareable, share_helper, share_app).select(platform)
+        settings = _profile(locate(data_dir.expanduser()), port, helper)
         _change(context, key, settings, before=None, action="create", yes=yes, dry_run=dry_run)
 
-    _add_update(group, locate)
+    _add_update(group, locate, platform)
 
     @group.command("remove")
     def remove_profile(
@@ -143,7 +163,7 @@ def add_profile_commands(server: typer.Typer, locate: Locate) -> None:
         _change(context, key, None, before=before, action="remove", yes=yes, dry_run=dry_run)
 
 
-def _add_update(group: typer.Typer, locate: Locate) -> None:
+def _add_update(group: typer.Typer, locate: Locate, platform: str) -> None:
     @group.command("update")
     def update(  # noqa: PLR0913 -- options form the public command
         context: typer.Context,
@@ -151,18 +171,20 @@ def _add_update(group: typer.Typer, locate: Locate) -> None:
         *,
         data_dir: Path | None = None,
         port: LaunchPort = None,
-        share_app: Path | None = None,
-        no_share_app: bool = False,
+        shareable: SaveShareable = False,
+        share_helper: ShareHelper = None,
+        share_app: LegacyShareApp = None,
+        forget_share_helper: _ForgetShareHelper = False,
+        no_share_app: _LegacyNoShareApp = False,
         yes: bool = False,
         dry_run: DryRun = False,
     ) -> None:
-        """Change saved settings for future launches."""
+        """Change the saved Library folder, port, or Share helper for future launches."""
         key = normalize_name(name)
         before = _get(key)
-        if no_share_app and share_app is not None:
-            message = "Choose either --share-app or --no-share-app, not both."
-            raise LocalControlError(message)
-        helper = before.share_app if share_app is None else _profile_helper(share_app)
+        helper = ShareOptions(shareable, share_helper, share_app).select(
+            platform, before.share_app, forget=forget_share_helper or no_share_app
+        )
         settings = LaunchProfile(
             data_dir=(
                 before.data_dir
@@ -170,20 +192,16 @@ def _add_update(group: typer.Typer, locate: Locate) -> None:
                 else str(canonical_folder(locate(data_dir.expanduser())))
             ),
             port=before.port if port is None else port,
-            share_app=None if no_share_app else helper,
+            share_app=str(helper) if helper is not None else None,
         )
         _change(context, key, settings, before=before, action="update", yes=yes, dry_run=dry_run)
 
 
-def _profile_helper(path: Path) -> str:
-    return str(canonical_folder(path.expanduser()))
-
-
-def _profile(folder: Path, port: int, share_app: Path | None) -> LaunchProfile:
+def _profile(folder: Path, port: int, helper: Path | None) -> LaunchProfile:
     return LaunchProfile(
         data_dir=str(canonical_folder(folder)),
         port=port,
-        share_app=_profile_helper(share_app) if share_app is not None else None,
+        share_app=str(helper) if helper is not None else None,
     )
 
 

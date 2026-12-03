@@ -42,13 +42,21 @@ from medleyplay.console_profiles import (
     resolve_profile,
 )
 from medleyplay.console_service import MacService, installed_services
+from medleyplay.console_sharing import (
+    LegacyShareApp,
+    ServiceShareable,
+    Shareable,
+    ShareHelper,
+    ShareOptions,
+    require_mac_sharing,
+)
 from medleyplay.host_os.processes import command_line
 from medleyplay.local_runtime import LocalControlError, console_running
 
 _PORT = Annotated[int, typer.Option(min=1, max=65535)]
 
 
-def add_service_commands(app: typer.Typer, locate: Locate) -> None:
+def add_service_commands(app: typer.Typer, locate: Locate, platform: str) -> None:
     """Register macOS service commands independently from live server commands."""
     group = typer.Typer(
         help="Manage macOS user services by data folder.",
@@ -72,18 +80,23 @@ def add_service_commands(app: typer.Typer, locate: Locate) -> None:
         _print({"schema": 1, **_service_info(MacService(locate(data_dir)))}, machine=machine)
 
     @group.command("install")
-    def install(
+    def install(  # noqa: PLR0913 -- options form the public command
         context: typer.Context,
         *,
         data_dir: DataDir = None,
         dry_run: DryRun = False,
         yes: bool = False,
         port: _PORT = 8000,
-        share_app: Path | None = None,
+        shareable: ServiceShareable = False,
+        share_helper: ShareHelper = None,
+        share_app: LegacyShareApp = None,
     ) -> None:
         """Register a demand-start service with a loopback listener."""
+        helper = ShareOptions(shareable, share_helper, share_app).select(platform)
+        if helper is not None:
+            require_mac_sharing(platform)
         service = MacService(locate(data_dir))
-        plan = replace(service.plan, port=port, share_app=share_app)
+        plan = replace(service.plan, port=port, share_app=helper)
         if preview(
             context,
             service.data_dir,
@@ -171,7 +184,7 @@ def _service_info(service: MacService) -> dict[str, JsonValue]:
 
 def add_server_commands(group: typer.Typer, locate: Locate, platform: str) -> None:
     """Register commands for servers that identify themselves over a private socket."""
-    add_profile_commands(group, locate)
+    add_profile_commands(group, locate, platform)
 
     @group.command("list")
     def list_servers(*, machine: JsonFlag = False) -> None:
@@ -218,18 +231,25 @@ def add_server_commands(group: typer.Typer, locate: Locate, platform: str) -> No
         profile: ProfileName = None,
         as_name: AsName = None,
         port: LaunchPort = None,
-        share_app: Path | None = None,
+        shareable: Shareable = False,
+        share_helper: ShareHelper = None,
+        share_app: LegacyShareApp = None,
         safe_mode: bool = False,
         dry_run: DryRun = False,
     ) -> None:
         """Start a loopback server that survives exiting the shell."""
         folder_arg, port, live_name, share_app = resolve_profile(
-            context, profile, data_dir, port, as_name, share_app
+            context,
+            profile,
+            data_dir,
+            port,
+            as_name,
+            ShareOptions(shareable, share_helper, share_app),
+            platform,
         )
         folder = locate(folder_arg)
-        if share_app is not None and platform != "darwin":
-            message = "The LAN sharing pilot runs only on macOS."
-            raise LocalControlError(message)
+        if share_app is not None:
+            require_mac_sharing(platform)
         if preview(
             context,
             folder,

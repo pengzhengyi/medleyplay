@@ -119,8 +119,11 @@ Authorize the new **Medleyplay Share.app**, not the earlier probe or Python,
 in **System Settings → Network → Firewall → Options**. Then start the server:
 
 ```bash
-uv run medleyplay serve --share-app "$share_app"
+uv run medleyplay server run --shareable
 ```
+
+`--shareable` uses the recommended build location shown above. If you built
+the helper elsewhere, use `--share-helper PATH` instead.
 
 Open `http://127.0.0.1:8000/` on the Mac and finish account setup. In
 **Settings → Network → LAN sharing**, give the current network a nickname
@@ -168,8 +171,7 @@ port is the default. See [the management console](../../management-console.md#sh
 for explicit address and port overrides. The host's **Devices** window shows the
 running helper's URL instead of the Mac browser's address. The URL confirms
 the helper is listening; open it from a phone to verify access. `share stop`
-closes shared streams and keeps local playback and device approvals. Omit
-`--share-app` to use standalone behavior.
+closes shared streams and keeps local playback and device approvals.
 
 This pilot sends HTTP without encryption. Use it on a trusted LAN only; do
 not forward its port through a router. A rebuilt app may need to be allowed

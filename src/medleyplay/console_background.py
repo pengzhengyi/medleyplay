@@ -58,7 +58,7 @@ def background_args(
     if live_name is not None:
         args += ("--as", live_name)
     if share_app is not None:
-        args += ("--share-app", str(share_app))
+        args += ("--share-helper", str(share_app))
     return args
 
 

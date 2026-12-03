@@ -223,6 +223,7 @@ export function artistProfileGroup(
 }
 
 export function wholeArtistCredit(track: Track, names: readonly string[]): string | undefined {
+  if (names.includes(track.artist)) return undefined;
   const written = fold(track.artist.trim());
   return names.some((name) => fold(name.trim()) === written) ? undefined : track.artist;
 }

@@ -1,5 +1,5 @@
 // cspell:ignore supercell ｍｅｌｔ beatls jsie
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   OTHER_JAY,
@@ -26,6 +26,7 @@ import {
   songsOf,
   tracksOfAlbum,
   tracksOfArtist,
+  wholeArtistCredit,
 } from "./views";
 
 /**
@@ -72,6 +73,30 @@ describe("folding text for search", () => {
 });
 
 describe("artists", () => {
+  it("recognizes a verbatim whole credit without normalizing it", () => {
+    const track = trackOf(1, "Song", { artist: "A", artists: ["A", "B"] });
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      expect(wholeArtistCredit(track, track.artists)).toBeUndefined();
+      expect(normalize).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
+  it.each([
+    [" ryo ", ["RYO"], undefined],
+    ["Melt", ["ｍｅｌｔ"], undefined],
+    ["A / B", ["A", "B"], "A / B"],
+  ] as const)(
+    "keeps normalized comparison for the whole credit %s",
+    (artist, artists, expected) => {
+      const track = trackOf(1, "Song", { artist, artists });
+
+      expect(wholeArtistCredit(track, artists)).toBe(expected);
+    },
+  );
+
   it("lists each artist once, with how many Tracks and how long, names as people read them", () => {
     const artists = artistsOf(LIBRARY);
 

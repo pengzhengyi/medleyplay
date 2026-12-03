@@ -25,7 +25,7 @@ import {
 } from "../api";
 import { preloadWhenIdle } from "../lazyPart";
 import { LOOKUPS, type Lookup, coverStatusOf } from "../library/lookups";
-import { playingPages } from "../library/playingPages";
+import { albumPageOf } from "../library/playingPages";
 import type { CoverAlbum } from "./PictureEditor";
 import { afterNextPaint } from "../library/stages";
 import { useLibrary } from "../library/useLibrary";
@@ -512,10 +512,7 @@ export function Library({
       library.reloadTracks();
       throw new CoverScopeError(uploaded ? partial : "This track is no longer in the Library.");
     }
-    const page =
-      album !== undefined
-        ? playingPages(latest, undefined).album(album.artist, album.album)
-        : undefined;
+    const page = album !== undefined ? albumPageOf(latest, album.artist, album.album) : undefined;
     const target: CoverPlace =
       page === undefined
         ? coverPlaceOf(current, latest)

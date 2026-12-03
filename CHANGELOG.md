@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Save launch profiles with a Library path, port, and optional macOS Share
   helper. `server start --profile NAME` reuses the saved setup.
+- On macOS, use `--shareable` to prepare LAN sharing with the helper at the
+  recommended location, or `--share-helper PATH` for a custom location.
+  Profile help explains what gets saved for the next launch.
 - On a Mac with the Share helper enabled, `share start` detects an
   unambiguous private LAN address. Supply an address when more than one is
   available. Existing sharing permissions still apply.

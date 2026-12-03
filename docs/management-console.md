@@ -121,9 +121,9 @@ medleyplay service uninstall
 
 Use the wheel installation, not an editable checkout, for the service.
 Registration is opt-in. The service listens on loopback by default and
-does not launch at login. To use the separate LAN sharing pilot, supply
-its bundle with `service install --share-app PATH`. `service info` reports
-the selected registration. `service stop` stops the server without removing
+does not launch at login. To [prepare for LAN sharing](#share-on-the-lan-from-the-shell),
+use `service install --shareable` or supply a custom helper with `--share-helper PATH`.
+`service info` reports the selected registration. `service stop` stops the server without removing
 its registration; `service restart` waits for shutdown and readiness.
 `service uninstall` refuses a running service and leaves the Library and
 its logs in place. Service control is available only on macOS.
@@ -177,10 +177,14 @@ medleyplay status --name studio
 
 `server profile list` and `show` work while the server is stopped. `update`
 changes future launches; `remove` forgets the profile without stopping a
-server or deleting its data. Use `server profile update NAME --no-share-app`
-to stop saving a helper path. Explicit `--port`, `--share-app`, and `--as`
-on a launch override the profile for that run only. `--profile` and
-`--data-dir` select different launch inputs; do not combine them.
+server or deleting its data. On `server profile update`, use `--shareable`
+to save a helper or `--forget-share-helper` to clear it.
+Explicit `--port`, `--share-helper PATH`, and `--as` override the profile
+for one launch. `--profile` and `--data-dir` select different launch inputs;
+do not combine them.
+
+Forgetting the helper doesn't stop a running share. For a local-only
+foreground launch without a helper, pass `--host 127.0.0.1` to `server run`.
 
 On systems with a private console, the profile name is the default live
 name; `server stop --name studio` releases it without removing the profile.
@@ -197,23 +201,39 @@ for how the profile store and live server lifetime fit together.
 
 ## Share on the LAN from the shell
 
-On macOS, supply the signed Share helper using `--share-app PATH` at launch
-or save its path with `server profile create` or `update`. This does not opt
-the network into sharing; its saved sharing mode still applies.
+On macOS, first [build and authorize the signed Share helper](contributing/design-notes/Devices.md#macos-lan-sharing).
+Use `--shareable` to keep the helper saved in a profile or, if none is saved,
+use `~/Applications/Medleyplay Share.app`, the recommended build location.
+Use `--share-helper PATH` to select a different path explicitly. Save either
+choice in a profile to reuse it. These flags prepare the server for sharing;
+a network set to **Auto** may start sharing at launch.
+
+For example, to prepare a new server for sharing on demand:
 
 ```console
-medleyplay share start
-medleyplay share status
-medleyplay share stop
+medleyplay server start --data-dir ~/Music/studio --shareable
 ```
+
+For a new Library, open the localhost URL printed by `server start` and
+finish account setup before starting a share.
+
+```console
+medleyplay share --data-dir ~/Music/studio status
+medleyplay share --data-dir ~/Music/studio start
+medleyplay share --data-dir ~/Music/studio stop
+```
+
+If the server started without a helper, restart it with `--shareable` or
+`--share-helper PATH`. If the selected helper is missing or invalid, check
+the startup output or `server log`, fix the helper, then restart.
 
 `share start` detects one eligible private IPv4 address on the Mac's
 physical network and uses the running server's port. If more than one
 address is possible, supply one explicitly with `share start ADDRESS`.
 Use `--port` for a one-time override. Both forms honor **Sharing Off** and
 the server's startup Host allowlist. The command does not change **Auto**
-or remember the network. For other Libraries, use
-`medleyplay share --data-dir PATH start`.
+or remember the network. Omit `--data-dir` only to use the configured or
+default Library; `share` doesn't select a launch profile or live server name.
 
 ## Inspect or change settings
 

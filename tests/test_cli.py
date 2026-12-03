@@ -380,6 +380,7 @@ def test_the_recommended_helper_is_only_selected_when_requested(
     assert started == [(helper if flag else None, expected_host)]
 
 
+@pytest.mark.posix_only
 @pytest.mark.usefixtures("data_dir")
 def test_preview_rejects_a_helper_path_with_an_unknown_home_folder(
     capsys: pytest.CaptureFixture[str],

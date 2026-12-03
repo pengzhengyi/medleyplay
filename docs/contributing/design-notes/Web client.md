@@ -115,6 +115,9 @@ One song belongs at most once to each bucket, even when several of its credits
 resolve to the same group or ID. Deduplicate within each input song, not across
 the catalog by Track ID.
 
+Index construction avoids temporary arrays and uses sets only for multiple
+credits or IDs. Track-ID maps are filled directly, without temporary pairs.
+
 Use the existing `artistNamesOf`, `wholeArtistCredit`, and `artistProfileGroup`
 rules. Resolve an ID's preferred written name with `artistWrittenOf` over its
 small indexed subset, then resolve the group. This preserves first-seen spelling
@@ -144,6 +147,8 @@ therefore still includes catalog work for each distinct album.
   indexes. The superseded reader can be collected once nothing uses it.
 - `Library.checkCoverTarget` keeps its fresh `api.tracks()` read and calls
   `albumPageOf` on that answer, never on a retained view reader.
+  The one-off read calls the shared album helper directly, without constructing
+  a playback reader; an empty album needs no Track-ID map.
 
 ### Acceptance
 

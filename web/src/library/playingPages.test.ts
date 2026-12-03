@@ -130,6 +130,28 @@ describe("the album and artist pages prepared during playback", () => {
     expect(reader.artist("A / B").songs).toEqual([tracks[0]]);
   });
 
+  it("counts a single credit and its distinct whole credit once when their groups coincide", () => {
+    const track = trackOf(1, "Song", {
+      artist: "Whole credit",
+      artists: ["Individual"],
+    });
+    const links = { ...NO_LINKS, groupOfBound: () => "shared" };
+
+    const reader = playingPageReader([track], links);
+
+    expect(reader.artist("Individual").songs).toEqual([track]);
+    expect(reader.artist("Whole credit").songs).toEqual([track]);
+  });
+
+  it("keeps each input song with a single credit even when their Track IDs coincide", () => {
+    const first = trackOf(1, "First", { artist: "A" });
+    const second = { ...first, title: "Second" };
+
+    const page = playingPageReader([first, second], NO_LINKS).artist("A", first.artist_ids[0]);
+
+    expect(page.songs).toEqual([first, second]);
+  });
+
   it("keeps the first written name when bound-name counts tie", () => {
     const id = artistIdOf("First name");
     const tracks = ["First name", "Later name", "Later name", "First name"].map((artist, i) =>
@@ -227,6 +249,17 @@ describe("the album and artist pages prepared during playback", () => {
     expect([...pages.pictures]).toEqual(["sleeve"]);
     expect(fresh).toEqual({ songs: [], file: undefined, cover: null });
     expect(artistCredits).not.toHaveBeenCalled();
+  });
+
+  it("leaves Track IDs unread when the fresh catalog has no songs in the requested album", () => {
+    const track = trackOf(1, "Song", { album: "Elsewhere" });
+    const id = vi.fn(() => 1);
+    Object.defineProperty(track, "id", { get: id });
+
+    const page = albumPageOf([track], "The Band", "Missing");
+
+    expect(page).toEqual({ songs: [], file: undefined, cover: null });
+    expect(id).not.toHaveBeenCalled();
   });
 
   it("keeps reader snapshots independent when the catalog and artist links change", () => {

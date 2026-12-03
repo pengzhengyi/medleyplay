@@ -39,17 +39,17 @@ interface ArtistIndex {
 }
 
 const NO_SONGS: readonly Track[] = [];
+const NO_TRACKS: ReadonlyMap<number, Track> = new Map();
 
 /** Reuse page lookup data while the catalog and artist links remain unchanged. */
 export function playingPageReader(tracks: readonly Track[], links: ArtistLinks | undefined) {
   const songs = songsOf(tracks);
   let byId: ReadonlyMap<number, Track> | undefined;
   let artistIndex: ArtistIndex | undefined;
-  const allTracks = () => (byId ??= new Map(tracks.map((track) => [track.id, track])));
+  const allTracks = () => (byId ??= indexTracks(tracks));
   const readAlbum = (artist: string, name: string): PreparedAlbumPage => {
     const members = tracksOfAlbum(songs, artist, name);
-    const file = albumFileOf(members, allTracks());
-    return { songs: members, file, cover: file?.cover ?? albumsOf(members)[0]?.cover ?? null };
+    return readAlbumPage(members, members.length === 0 ? NO_TRACKS : allTracks());
   };
   const readArtist = (written: string, id?: string): PreparedArtistPage => {
     const index = (artistIndex ??= indexArtists(songs, links));
@@ -107,7 +107,22 @@ export function albumPageOf(
   artist: string,
   name: string,
 ): PreparedAlbumPage {
-  return playingPageReader(tracks, undefined).album(artist, name);
+  const members = tracksOfAlbum(songsOf(tracks), artist, name);
+  return readAlbumPage(members, members.length === 0 ? NO_TRACKS : indexTracks(tracks));
+}
+
+function readAlbumPage(
+  songs: readonly Track[],
+  byId: ReadonlyMap<number, Track>,
+): PreparedAlbumPage {
+  const file = albumFileOf(songs, byId);
+  return { songs, file, cover: file?.cover ?? albumsOf(songs)[0]?.cover ?? null };
+}
+
+function indexTracks(tracks: readonly Track[]): ReadonlyMap<number, Track> {
+  const byId = new Map<number, Track>();
+  for (const track of tracks) byId.set(track.id, track);
+  return byId;
 }
 
 function indexArtists(songs: readonly Track[], links: ArtistLinks | undefined): ArtistIndex {
@@ -115,14 +130,30 @@ function indexArtists(songs: readonly Track[], links: ArtistLinks | undefined): 
   const byArtistId = new Map<string, Track[]>();
   for (const song of songs) {
     const names = artistNamesOf(song);
-    const groups = new Set(
-      names.map((name, place) => artistProfileGroup(name, song.artist_ids[place], links)),
-    );
     const whole = wholeArtistCredit(song, names);
-    if (whole !== undefined) groups.add(artistProfileGroup(whole, undefined, links));
-    for (const group of groups) addSong(byGroup, group, song);
-    const ids = new Set(song.artist_ids.filter((_, place) => song.artists[place] !== undefined));
-    for (const id of ids) addSong(byArtistId, id, song);
+    const name = names[0];
+    if (names.length === 1 && name !== undefined && whole === undefined) {
+      addSong(byGroup, artistProfileGroup(name, song.artist_ids[0], links), song);
+    } else {
+      const groups = new Set<string>();
+      for (let place = 0; place < names.length; place += 1) {
+        const name = names[place];
+        if (name !== undefined) groups.add(artistProfileGroup(name, song.artist_ids[place], links));
+      }
+      if (whole !== undefined) groups.add(artistProfileGroup(whole, undefined, links));
+      for (const group of groups) addSong(byGroup, group, song);
+    }
+    const id = song.artist_ids[0];
+    if (song.artist_ids.length === 1 && id !== undefined) {
+      if (song.artists[0] !== undefined) addSong(byArtistId, id, song);
+    } else if (song.artist_ids.length > 1) {
+      const ids = new Set<string>();
+      for (let place = 0; place < song.artist_ids.length; place += 1) {
+        const id = song.artist_ids[place];
+        if (id !== undefined && song.artists[place] !== undefined) ids.add(id);
+      }
+      for (const id of ids) addSong(byArtistId, id, song);
+    }
   }
   return { byGroup, byArtistId };
 }

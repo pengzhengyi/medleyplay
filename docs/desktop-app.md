@@ -4,7 +4,8 @@ The medleyplay app runs the server on your Mac and lives in the menu bar. Open
 the player in a window of its own, or in your browser. Other devices on your
 network play in their browser once you share the server.
 
-The app runs on Macs with Apple silicon, on macOS 13 or later.
+The app runs on Macs with Apple silicon or an Intel processor, on macOS 13 or
+later.
 
 - [Install](#install)
 - [The menu](#the-menu)
@@ -18,8 +19,10 @@ The app runs on Macs with Apple silicon, on macOS 13 or later.
 
 ## Install
 
-1. Download the DMG from the project's
-   [releases](https://github.com/pengzhengyi/medleyplay/releases).
+1. Download the DMG for your Mac from the project's
+   [releases](https://github.com/pengzhengyi/medleyplay/releases): `arm64` for
+   Apple silicon, `x64` for Intel. **About This Mac**, in the Apple menu, says
+   which: *Chip* names Apple silicon, *Processor* an Intel one.
 2. Open it, and drag **medleyplay** to **Applications**.
 3. Open medleyplay. macOS says it can't check the app, because Apple hasn't
    signed it yet.

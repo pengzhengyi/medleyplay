@@ -2,6 +2,7 @@
 
 import os
 import plistlib
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -9,12 +10,42 @@ from pathlib import Path
 import pytest
 
 from medleyplay import console_service
+from medleyplay.__main__ import main
 from medleyplay.console_client import ConsoleClient, Readiness
 from medleyplay.console_service import MacService, installed_services
 from medleyplay.local_runtime import LocalControlError
 
 # The background service is launchd's.
 pytestmark = pytest.mark.posix_only
+
+
+def test_service_preview_saves_a_custom_helper_as_an_absolute_legacy_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    library = tmp_path / "library"
+    args = [
+        "service",
+        "install",
+        "--data-dir",
+        str(library),
+        "--share-helper",
+        "~/Applications/Custom Share.app",
+        "--dry-run",
+    ]
+
+    assert main(args, platform="darwin") == 0
+
+    command = next(
+        line.strip().removeprefix("command: ")
+        for line in capsys.readouterr().out.splitlines()
+        if line.strip().startswith("command: ")
+    )
+    assert shlex.split(command)[-2:] == [
+        "--share-app",
+        str(tmp_path / "Applications" / "Custom Share.app"),
+    ]
+    assert not library.exists()
 
 
 def _launchd_job(path: Path, arguments: list[str], pid: int | None) -> str:

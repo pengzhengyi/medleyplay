@@ -2,7 +2,21 @@ import { describe, expect, it } from "vitest";
 
 import { checkParts, endOf, keptIds, listTextOf } from "./songList";
 
+it("writes explicit quoted fields when a title could otherwise turn into an artist", () => {
+  const rows = [{ start: "3:12", title: 'Night - Live | "Encore"', artist: "Blue Room" }];
+
+  expect(listTextOf(rows)).toBe(
+    `time: 3:12 | title: "Night - Live | ""Encore""" | artist: "Blue Room"`,
+  );
+});
+
 describe("a song list as text", () => {
+  it("quotes full-width pipes at the edges of saved names", () => {
+    const rows = [{ start: "3:12", title: "｜Live", artist: "Blue Room｜" }];
+
+    expect(listTextOf(rows)).toBe(`time: 3:12 | title: "｜Live" | artist: "Blue Room｜"`);
+  });
+
   it("writes one song a line, its start first and its artist after a dash", () => {
     const rows = [
       { start: "0:00", title: "生如夏花", artist: "" },

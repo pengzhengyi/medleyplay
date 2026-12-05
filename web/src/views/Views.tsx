@@ -32,7 +32,7 @@ import type {
 import { type ArtistLinks, NO_LINKS } from "../library/artistLinks";
 import { type ArtistProfiles, artistProfiles } from "../library/artistProfileLinks";
 import { coverUrl } from "../api";
-import { playingPages } from "../library/playingPages";
+import { type PreparedPages, playingPageReader } from "../library/playingPages";
 import { formatLength, formatLibraryLength, initialOf, lengthFormatter } from "../format";
 import {
   type FavoriteGroups,
@@ -54,7 +54,6 @@ import {
   fold,
   search,
   albumArtistOf,
-  songsOf,
   tracksOfAlbum,
   tracksOfArtist,
 } from "../library/views";
@@ -172,11 +171,9 @@ export function CurrentView(given: ViewProps) {
     () => artistProfiles(tracks, links, artistNames),
     [tracks, links, artistNames],
   );
-  const pages = useMemo(
-    () => playingPages(tracks, links, playingId, nextId),
-    [tracks, links, playingId, nextId],
-  );
-  const songs = useMemo(() => songsOf(tracks), [tracks]);
+  const reader = useMemo(() => playingPageReader(tracks, links), [tracks, links]);
+  const pages = useMemo(() => reader.prepare(playingId, nextId), [reader, playingId, nextId]);
+  const songs = reader.songs;
   const actions = useMemo(
     () => ({
       ...given.actions,
@@ -208,12 +205,7 @@ function mostWritten(songs: readonly Track[]): string | undefined {
   )?.[0];
 }
 
-function viewOf(
-  given: ViewProps,
-  pages: ReturnType<typeof playingPages>,
-  profiles: ArtistProfiles,
-  t: Words,
-) {
+function viewOf(given: ViewProps, pages: PreparedPages, profiles: ArtistProfiles, t: Words) {
   // A Playlist names its Tracks by id among them all; every other view lists songs.
   const props = {
     ...given,

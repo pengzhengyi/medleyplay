@@ -96,6 +96,58 @@ type PlaceOf = (key: string) => { readonly place: number; readonly last: number 
 const QueuePlacesContext = createContext<PlaceOf>(() => undefined);
 const QueuePanelIdContext = createContext("queue");
 
+function useQueueViewFit(minimized: boolean) {
+  const switcher = useRef<HTMLDivElement>(null);
+  const tabs = useRef<HTMLDivElement>(null);
+  const view = useRef<HTMLSelectElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
+  const [fits, setFits] = useState(true);
+  const usesSelect = minimized || !fits;
+
+  useLayoutEffect(() => {
+    const navigation = switcher.current;
+    const header = navigation?.parentElement;
+    const full = tabs.current;
+    const buttons = actions.current;
+    if (minimized || !header || !full || !buttons) return;
+    const measure = () => {
+      if (header.clientWidth === 0) return;
+      const style = getComputedStyle(header);
+      const room =
+        header.clientWidth -
+        Number.parseFloat(style.paddingInlineStart) -
+        Number.parseFloat(style.paddingInlineEnd) -
+        Number.parseFloat(style.columnGap) -
+        buttons.getBoundingClientRect().width;
+      const narrow = full.getBoundingClientRect().width > room;
+      if (narrow === (full.getAttribute("aria-hidden") === "true")) return;
+      restoreFocus.current = navigation.contains(document.activeElement);
+      setFits(!narrow);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    observer.observe(full);
+    observer.observe(buttons);
+    return () => {
+      observer.disconnect();
+    };
+  }, [minimized]);
+
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    const control = usesSelect
+      ? view.current
+      : tabs.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    control?.focus({ preventScroll: true });
+  }, [usesSelect]);
+
+  return { switcher, tabs, view, actions, usesSelect };
+}
+
 /** What plays after the current Track, and in its History tab, what played. */
 export function QueuePanel({
   player,
@@ -127,7 +179,7 @@ export function QueuePanel({
   const locale = useFormattingLocale();
   const [tab, setTab] = useState<Tab>("queue");
   const [showAll, setShowAll] = useState(false);
-  const view = useRef<HTMLSelectElement>(null);
+  const { switcher, tabs, view, actions, usesSelect } = useQueueViewFit(minimized);
   const history = useHistory(tab === "history");
   // Whether History's Clear is asking once more.
   const [asking, setAsking] = useState(false);
@@ -156,6 +208,8 @@ export function QueuePanel({
   const foldAllLabel = allExpanded ? words("Collapse all") : words("Expand all");
   const clearLabel = words("Clear Up next");
   const resizeLabel = words(minimized ? "Expand queue" : "Minimize queue");
+  const canFoldAll = !minimized && showFoldAll && albums.length > 0;
+  const queueActionCount = 2 + Number(canFoldAll) + Number(onResize !== undefined);
   const lengthMs = useMemo(() => {
     if (minimized) return undefined;
     const durations = entries.map((entry) => tracks.get(entry.trackId)?.duration_ms);
@@ -183,55 +237,75 @@ export function QueuePanel({
         aria-label={words("Up next")}
       >
         <header ref={headerRef}>
-          {minimized ? (
-            <select
-              ref={view}
-              className="queue-view"
-              aria-label={words("Up next or History")}
-              value={tab}
-              onChange={(event) => {
-                setTab(event.currentTarget.value === "history" ? "history" : "queue");
-              }}
-            >
-              {TABS.map(([each, name]) => (
-                <option key={each} value={each}>
-                  {words(name)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <div className="queue-tabs" role="tablist" aria-label={words("Up next or History")}>
-              {TABS.map(([each, name]) => (
-                <button
-                  key={each}
-                  type="button"
-                  role="tab"
-                  id={`${id}-${each}-tab`}
-                  aria-selected={tab === each}
-                  aria-controls={`${id}-${each}`}
-                  tabIndex={tab === each ? 0 : -1}
-                  onClick={() => {
-                    setTab(each);
-                  }}
-                  onKeyDown={(event: KeyboardEvent) => {
-                    // The arrow keys move between the two tabs, as a tab list's do.
-                    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                      const other = each === "queue" ? "history" : "queue";
-                      setTab(other);
-                      document.getElementById(`${id}-${other}-tab`)?.focus();
-                    }
-                  }}
-                >
-                  {words(name)}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="queue-actions">
+          <div className="queue-switcher" ref={switcher}>
+            {usesSelect && (
+              <select
+                ref={view}
+                className="queue-view"
+                aria-label={words("Up next or History")}
+                aria-controls={`${id}-body`}
+                value={tab}
+                onChange={(event) => {
+                  setTab(event.currentTarget.value === "history" ? "history" : "queue");
+                }}
+              >
+                {TABS.map(([each, name]) => (
+                  <option key={each} value={each}>
+                    {words(name)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!minimized && (
+              <div
+                ref={tabs}
+                className="queue-tabs"
+                role="tablist"
+                aria-label={words("Up next or History")}
+                aria-hidden={usesSelect || undefined}
+                inert={usesSelect}
+              >
+                {TABS.map(([each, name]) => (
+                  <button
+                    key={each}
+                    type="button"
+                    role="tab"
+                    id={`${id}-${each}-tab`}
+                    aria-selected={tab === each}
+                    aria-controls={`${id}-${each}`}
+                    tabIndex={tab === each ? 0 : -1}
+                    onClick={() => {
+                      setTab(each);
+                    }}
+                    onKeyDown={(event: KeyboardEvent) => {
+                      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                        const other = each === "queue" ? "history" : "queue";
+                        setTab(other);
+                        document.getElementById(`${id}-${other}-tab`)?.focus();
+                      }
+                    }}
+                  >
+                    {words(name)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div
+            className="queue-actions"
+            ref={actions}
+            style={
+              minimized
+                ? undefined
+                : {
+                    minInlineSize: `min(100%, calc(${String(queueActionCount)} * var(--queue-action-target)))`,
+                  }
+            }
+          >
             {tab === "queue" && (
               <>
                 <SleepTimerMenu timer={sleep} container={announceIn} />
-                {!minimized && showFoldAll && albums.length > 0 && (
+                {canFoldAll && (
                   <Hint name={foldAllLabel} keys={[]}>
                     <button
                       type="button"
@@ -256,7 +330,7 @@ export function QueuePanel({
                     className="icon"
                     aria-label={clearLabel}
                     onClick={() => {
-                      if (minimized) view.current?.focus();
+                      if (usesSelect) view.current?.focus();
                       player.clear();
                     }}
                     disabled={entries.length === 0}
@@ -296,9 +370,9 @@ export function QueuePanel({
         <div className="queue-body" id={`${id}-body`}>
           {tab === "history" ? (
             <div
-              role={minimized ? undefined : "tabpanel"}
+              role={usesSelect ? undefined : "tabpanel"}
               id={`${id}-history`}
-              aria-labelledby={minimized ? undefined : `${id}-history-tab`}
+              aria-labelledby={usesSelect ? undefined : `${id}-history-tab`}
             >
               {asking && (
                 <ClearQuestion
@@ -320,7 +394,11 @@ export function QueuePanel({
               onSongAction={() => view.current?.focus()}
             />
           ) : (
-            <div role="tabpanel" id={`${id}-queue`} aria-labelledby={`${id}-queue-tab`}>
+            <div
+              role={usesSelect ? undefined : "tabpanel"}
+              id={`${id}-queue`}
+              aria-labelledby={usesSelect ? undefined : `${id}-queue-tab`}
+            >
               {entries.length > 0 && (
                 <p className="queue-length">
                   {formatQueueLength(entries.length, lengthMs, ending, { locale, t: words })}

@@ -462,7 +462,9 @@ export function SearchBox({
       box.current?.focus();
     }
   };
-  const rows = new Map(artists.map((artist) => [artist.link, artist.name || t("No artist")]));
+  const rows = new Map(
+    artists.map((artist) => [artist.id ?? artist.link, artist.name || t("No artist")]),
+  );
   const fieldName = (field: Field) => t(FIELD_LABELS[field]);
   const tagName = (field: Field, value: string) =>
     t("{{field}}: {{value}}", {

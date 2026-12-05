@@ -34,11 +34,11 @@ server stop --name studio
 - `server profile list`, `show`, `create`, `update`, and `remove` operate on
   saved profiles without needing a running server. Updating or removing
   a profile never changes a running server or deletes its Library. Use
-  `update --no-share-app` to forget the saved helper.
+  `update --forget-share-helper` to forget the saved helper.
 - `server start` and `server run` accept `--profile` or an explicit
   `--data-dir`, not both, even if the folder flag is on the root command.
   An explicit `--port` overrides the profile for one run only, including
-  when the override is `8000`. An explicit `--share-app` also overrides
+  when the override is `8000`. An explicit `--share-helper PATH` overrides
   the profile for one run only. Without a profile, existing defaults apply.
 - A named profile supplies the default live name on systems with a private
   console. Use `--as rehearsal` to override it for one run, or to name a
@@ -108,10 +108,14 @@ host readiness line, service registrations, startup policy in
 
 ## Manual LAN sharing
 
-On macOS, `server start --share-app PATH` uses the same signed helper as
-`server run`. A profile can save the helper path instead of requiring it
-on each launch. This only makes sharing available; the helper still starts
-according to the existing per-network policy or an explicit command.
+On macOS, `--shareable` selects the saved helper or the
+[recommended build location](Devices.md#macos-lan-sharing) if no helper is saved.
+`--share-helper PATH` selects a different path. Saving a profile stores the
+resolved path, without requiring the helper to exist yet. The `share_app`
+profile field and the argument format in macOS service definitions are
+unchanged. Launches that select a helper keep the main listener on loopback,
+even if the helper is unavailable. The network policy still decides when to
+share automatically. `share` selects a Library by folder, not a launch profile.
 
 `share start` with no address selects an unambiguous private IPv4 address
 on a physical LAN at request time. If there are multiple candidate

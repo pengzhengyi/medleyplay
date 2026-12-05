@@ -10,6 +10,7 @@ from medleyplay import lan_sharing
 from medleyplay.application.lan_profiles import LanProfiles, SharingMode, network_id
 from medleyplay.application.lan_sharing import LanSharing
 from medleyplay.application.network import LanConnection
+from medleyplay.config import ConfigError
 from medleyplay.domain.mode import NetworkKey
 from medleyplay.lan_sharing import ShareControl, ShareRequest, share_command
 
@@ -19,6 +20,15 @@ HOME = LanConnection(
 
 # LAN sharing is a macOS pilot.
 pytestmark = pytest.mark.posix_only
+
+
+def test_unreachable_share_controls_explain_how_to_select_and_prepare_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lan_sharing, "_control_socket", lambda _: tmp_path / "missing.sock")
+
+    with pytest.raises(ConfigError, match=r"data folder.*restart it with --shareable"):
+        share_command(tmp_path, ShareRequest(action="status"))
 
 
 class _OlderShareRequest(BaseModel):

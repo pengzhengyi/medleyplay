@@ -292,7 +292,26 @@ export interface Song {
 export interface ListCheck {
   readonly songs: readonly Song[];
   /** Why a line is no song, or with `line` `null`, why the list isn't one. */
-  readonly problems: readonly { readonly line: number | null; readonly message: string }[];
+  readonly problems: readonly {
+    readonly line: number | null;
+    readonly message: string;
+    readonly range?: SongListRange | null;
+  }[];
+  readonly fields?: readonly SongListField[];
+}
+
+/** UTF-16 columns relative to a displayed line, with the end excluded. */
+export interface SongListRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** A field identified by the server, explicitly labeled or inferred. */
+export interface SongListField {
+  readonly line: number;
+  readonly role: "time" | "title" | "artist";
+  readonly explicit: boolean;
+  readonly range: SongListRange;
 }
 
 /** A song of a split file: its id, its Track, and where it ends, if known. */

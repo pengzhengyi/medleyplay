@@ -1,11 +1,52 @@
 /** @file View inputs with recorded actions and no running station. */
 
+import { createRef } from "react";
 import { vi } from "vitest";
 
+import { NO_LINKS } from "../library/artistLinks";
 import { NO_FAVORITES } from "../library/favoriteGroups";
+import type { LibraryHeaderProps } from "../views/LibraryHeader";
 import type { TrackActions } from "../views/TrackTable";
+import type { LibraryNavigationActions } from "../views/useLibraryNavigationActions";
 import type { ViewProps } from "../views/Views";
-import { ALICE } from "./server";
+import { ALICE, modeOf } from "./server";
+
+/** Header and rail commands that record calls without changing the Library. */
+export function navigationActionsOf(): LibraryNavigationActions {
+  return {
+    onLookUp: vi.fn(),
+    onModeChecked: vi.fn(),
+    onOpenDevices: vi.fn(),
+    onOpenShortcuts: vi.fn(),
+    onSignOut: vi.fn(),
+    onToggleRail: vi.fn(),
+    onMinimizeRail: vi.fn(),
+  };
+}
+
+/** Alice's empty Library header, Online, with commands that record calls. */
+export function libraryHeaderOf(change: Partial<LibraryHeaderProps> = {}): LibraryHeaderProps {
+  const actions = navigationActionsOf();
+  return {
+    route: { view: "library" },
+    admin: true,
+    providers: [],
+    tracks: [],
+    links: NO_LINKS,
+    mode: modeOf(),
+    stillSince: null,
+    waitingDevices: [],
+    helpKeys: ["?"],
+    account: { name: ALICE.display_name, onSignOut: actions.onSignOut },
+    headerRef: createRef<HTMLElement>(),
+    devicesButtonRef: createRef<HTMLButtonElement>(),
+    onLookUp: actions.onLookUp,
+    onModeChecked: actions.onModeChecked,
+    onOpenDevices: actions.onOpenDevices,
+    onOpenShortcuts: actions.onOpenShortcuts,
+    ...change,
+  };
+}
 
 /** Track actions that record calls, with no lookup or download under way. */
 export function trackActionsOf(change: Partial<TrackActions> = {}): TrackActions {

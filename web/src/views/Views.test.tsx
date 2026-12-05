@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { Track } from "../api";
+import { type Track, coverUrl } from "../api";
 import { App } from "../App";
-import { linksOf } from "../library/artistLinks";
+import { NO_LINKS, linksOf } from "../library/artistLinks";
 import { albumKey } from "../library/favoriteGroups";
 import { albumUnit } from "../library/playOrder";
 import { hrefOf } from "../routes";
@@ -101,6 +101,53 @@ function open(
 }
 
 describe("Library catalog-derived content", () => {
+  it("updates page picture hints with the queue, catalog, and artist links", () => {
+    const tracks = [
+      trackOf(1, "First", { artist: "A", cover: "lookahead-a" }),
+      trackOf(2, "Second", { artist: "B", cover: "lookahead-b" }),
+      trackOf(3, "Third", { artist: "C", cover: "lookahead-c" }),
+    ];
+    const props = viewPropsOf({ tracks, links: NO_LINKS, playingId: 1, nextId: 2 });
+    const view = render(<CurrentView {...props} />);
+    const pictures = () =>
+      [...document.querySelectorAll('link[rel="prefetch"][as="image"]')]
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href?.includes("lookahead-"));
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-a", "medium"),
+      coverUrl("lookahead-b", "medium"),
+    ]);
+
+    view.rerender(<CurrentView {...props} playingId={2} nextId={3} />);
+
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-b", "medium"),
+      coverUrl("lookahead-c", "medium"),
+    ]);
+    const changed = tracks.map((track) =>
+      track.id === 3 ? { ...track, cover: "lookahead-new-c" } : track,
+    );
+    view.rerender(<CurrentView {...props} tracks={changed} playingId={2} nextId={3} />);
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-b", "medium"),
+      coverUrl("lookahead-new-c", "medium"),
+    ]);
+    view.rerender(
+      <CurrentView
+        {...props}
+        tracks={changed}
+        links={{ ...NO_LINKS, photoOf: (group) => (group === "c" ? "lookahead-photo" : null) }}
+        playingId={2}
+        nextId={3}
+      />,
+    );
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-b", "medium"),
+      coverUrl("lookahead-new-c", "medium"),
+      coverUrl("lookahead-photo", "medium"),
+    ]);
+  });
+
   it("refreshes header totals when the catalog or language changes", async () => {
     const first = trackOf(1, "First", { duration_ms: 60_000 });
     const second = trackOf(2, "Second", { duration_ms: 120_000 });

@@ -4487,16 +4487,23 @@ button.icon.heart.on:hover,
 }
 
 .queue header {
+  --queue-action-size: 2.25rem;
+
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.25rem;
   padding-bottom: 0.5rem;
 }
 
-.queue-compact header {
-  flex-wrap: nowrap;
+.queue-switcher {
+  position: relative;
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.queue-switcher:has(.queue-view) {
+  flex-basis: max-content;
 }
 
 .library > .queue header {
@@ -4512,9 +4519,8 @@ button.icon.heart.on:hover,
 }
 
 .queue header .queue-view {
-  flex: 0 1 auto;
   width: auto;
-  min-width: 0;
+  max-inline-size: 100%;
   min-height: 2rem;
   margin: 0;
   padding: 0.25rem 1.8rem 0.25rem 0.55rem;
@@ -4524,14 +4530,29 @@ button.icon.heart.on:hover,
 }
 
 .queue-actions {
+  --queue-action-target: var(--queue-action-size);
+
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  max-inline-size: 100%;
   margin-inline-start: auto;
 }
 
-:where(.library > .queue:not(.queue-compact)) .queue-actions .icon {
-  width: 1.75rem;
+.queue-actions .icon {
+  width: var(--queue-action-size);
+}
+
+@media (any-pointer: coarse) {
+  .queue-actions {
+    --queue-action-target: 2.75rem;
+  }
+}
+
+.library > .queue:not(.queue-compact) > header {
+  --queue-action-size: 1.75rem;
 }
 
 @media (width > 64rem) and (pointer: fine) {
@@ -4539,8 +4560,8 @@ button.icon.heart.on:hover,
     --queue-inline-padding: 0.625rem;
   }
 
-  :where(.library > .queue:not(.queue-compact)) .queue-actions .icon {
-    width: 1.5rem;
+  .library > .queue:not(.queue-compact) > header {
+    --queue-action-size: 1.5rem;
   }
 }
 
@@ -4719,8 +4740,14 @@ button.icon.heart.on:hover,
 /* Up next and History head the panel as two tabs; the one shown is raised. */
 .queue-tabs {
   display: flex;
-  flex: none;
+  inline-size: max-content;
   gap: 0.15rem;
+}
+
+.queue-tabs[aria-hidden="true"] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
 }
 
 .queue-tabs [role="tab"] {
@@ -7154,9 +7181,27 @@ button.songs-back:hover {
   font-weight: 600;
 }
 
-.list-dash,
 .list-artist {
   color: var(--muted);
+}
+
+.list-field-hint {
+  margin-inline: 0.3em 0.4em;
+  padding-inline: 0.35em;
+  border: 1px solid var(--line);
+  border-radius: 0.35em;
+  color: var(--muted);
+  font-size: 0.72em;
+  white-space: nowrap;
+}
+
+.list-field-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .list-editor-status {

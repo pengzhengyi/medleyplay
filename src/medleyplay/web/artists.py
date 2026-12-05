@@ -11,6 +11,7 @@ from fastapi import APIRouter, Path, Request, Response, status
 from pydantic import BaseModel, Field, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
+from medleyplay.application.artist_profiles import ArtistProfile
 from medleyplay.application.artists import MAX_LOOK_UP, ArtistName, KnownArtist
 from medleyplay.domain.artists import MAX_ABOUT, MAX_SHOWN_AS, LookUp
 from medleyplay.web.cached import NOT_MODIFIED
@@ -169,6 +170,7 @@ class ArtistNamesOut(BaseModel):
 
     names: list[ArtistNameOut]
     artists: list[ArtistOut]
+    profiles: dict[str, ArtistProfile]
     recommending: bool = Field(
         default=False, description="Whether an AI model is being asked which artists they name."
     )
@@ -223,6 +225,7 @@ def artist_names(
         return ArtistNamesOut(
             names=[ArtistNameOut.of(each) for each in found.names],
             artists=[ArtistOut.of(each) for each in found.artists.values()],
+            profiles=found.profiles,
             recommending=service.recommending(),
         )
 
@@ -316,6 +319,7 @@ class PhotoCoverIn(BaseModel):
     """A cover already kept, such as an image fetched from a link a model suggested."""
 
     cover: str = Field(min_length=64, max_length=64)
+    provider_artist_id: str | None = Field(default=None, max_length=64)
 
 
 @artists_router.post("/{artist_id}/photo/cover", status_code=status.HTTP_204_NO_CONTENT)
@@ -323,7 +327,7 @@ def use_photo(
     artist_id: _ArtistId, body: PhotoCoverIn, _: SignedInAccount, service: ArtistsDep
 ) -> None:
     """Make a cover already kept the household's photo of the artist."""
-    service.use_photo(artist_id, body.cover)
+    service.use_photo(artist_id, body.cover, provider_artist_id=body.provider_artist_id)
 
 
 @artists_router.delete("/{artist_id}/photo", status_code=status.HTTP_204_NO_CONTENT)

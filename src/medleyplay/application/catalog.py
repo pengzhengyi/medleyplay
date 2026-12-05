@@ -813,12 +813,20 @@ def _videos_of(rows: Iterable[tuple[int, str, str]]) -> dict[int, str]:
 
 
 def _download_failures(
-    db: Session, sites: Mapping[int, SourceRow], downloaded: set[int]
+    db: Session,
+    sites: Mapping[int, SourceRow],
+    downloaded: set[int],
+    *,
+    restrict_targets: bool = False,
 ) -> dict[int, JobId | None]:
     """Map Tracks whose latest Download failed to the failed Job, or None if dismissed."""
     if not sites:
         return {}
     latest = select(func.max(JobRow.id)).where(JobRow.kind == DOWNLOAD_KIND).group_by(JobRow.target)
+    if restrict_targets:
+        latest = latest.where(
+            JobRow.target.in_(download_target(SourceId(source.id)) for source in sites.values())
+        )
     rows = db.execute(
         select(JobRow.target, JobRow.id, JobRow.failure_dismissed).where(
             JobRow.id.in_(latest), JobRow.state == JobState.FAILED
@@ -849,6 +857,22 @@ def dismissed_download_tracks(db: Session) -> set[int]:
     segment_of = {song: album for song, (album, _) in album_song_locations(db).items()}
     return _dismissed_downloads(
         _album_download_failures(failures, segment_of), _library_tracks(db) | downloaded, segment_of
+    )
+
+
+def is_hidden_by_dismissed_download(db: Session, track_id: TrackId) -> bool:
+    """Check dismissal and saved audio on the track and its split parent only."""
+    segment_of = {song: album for song, (album, _) in album_song_locations(db, track_id).items()}
+    related = SourceRow.track_id.in_({track_id, *segment_of.values()})
+    sites = _site_sources(db, related)
+    if not sites:
+        return False
+    downloaded = _downloaded(db, select(SourceRow.track_id).where(related))
+    failures = _download_failures(db, sites, downloaded, restrict_targets=True)
+    return track_id in _dismissed_downloads(
+        _album_download_failures(failures, segment_of),
+        _library_tracks(db, related) | downloaded,
+        segment_of,
     )
 
 

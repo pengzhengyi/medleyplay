@@ -430,6 +430,20 @@ export interface LyricsMatch {
   readonly note: string;
 }
 
+export type LyricsMatchPage =
+  | { readonly kind: "album"; readonly album: string; readonly artist: string }
+  | { readonly kind: "artist"; readonly id: string };
+
+export interface LyricsRosterSong {
+  readonly id: number;
+  readonly title: string;
+}
+
+interface LyricsPageMatches {
+  readonly songs?: readonly LyricsRosterSong[];
+  readonly matches: readonly LyricsMatch[];
+}
+
 /** A Track whose Download a Job is getting, and that Job, with how far it has got. */
 export interface DownloadUnderWay {
   readonly track_id: number;
@@ -501,7 +515,15 @@ export interface ArtistName {
 }
 
 /** Every artist name the Library shows, most Tracks first, and the artists they name. */
+export interface ArtistProfile {
+  readonly shown_as: string | null;
+  readonly about: string | null;
+  readonly photo: string | null;
+  readonly musicbrainz_id: string | null;
+}
+
 export interface ArtistNames {
+  readonly profiles?: Readonly<Record<string, ArtistProfile>>;
   readonly names: readonly ArtistName[];
   readonly artists: readonly KnownArtist[];
   /** Whether an AI model is being asked which artists the names name. */
@@ -928,6 +950,7 @@ export type PhotoSearch = "off" | "up_next" | "missing";
 /** An artist linked to MusicBrainz with no photo, and the photo suggested for it. */
 export interface MissingPhoto {
   readonly artist_id: string;
+  readonly library_artist_id: string;
   readonly name: string;
   readonly songs: number;
   /** The cover suggested as its photo, if any. */
@@ -1606,8 +1629,11 @@ function get<T>(path: string, first?: Promise<Response | undefined>): Promise<T>
       );
 }
 
-function albumLyricsPath(album: string, artist: string, pick?: number): string {
+function pageLyricsPath(page: LyricsMatchPage, pick?: number): string {
   const path = pick === undefined ? "" : `/picks/${String(pick)}`;
+  if (page.kind === "artist")
+    return `/api/artists/${encodeURIComponent(page.id)}/lyrics-match${path}`;
+  const { album, artist } = page;
   return `/api/albums/lyrics-match${path}?${new URLSearchParams({ album, artist }).toString()}`;
 }
 
@@ -1890,11 +1916,12 @@ export const api = {
       })),
       { "Accept-Language": language },
     ),
-  albumLyricsMatches: (album: string, artist: string) =>
-    call<readonly LyricsMatch[]>("GET", albumLyricsPath(album, artist)),
-  startAlbumLyricsMatch: (
-    album: string,
-    artist: string,
+  pageLyricsMatches: (page: LyricsMatchPage): Promise<LyricsPageMatches> =>
+    page.kind === "artist"
+      ? call<LyricsPageMatches>("GET", pageLyricsPath(page))
+      : call<readonly LyricsMatch[]>("GET", pageLyricsPath(page)).then((matches) => ({ matches })),
+  startPageLyricsMatch: (
+    page: LyricsMatchPage,
     start: {
       readonly account_id: number;
       readonly songs: readonly number[];
@@ -1902,13 +1929,13 @@ export const api = {
     },
     language: Language,
   ) =>
-    call<readonly LyricsMatch[]>("POST", albumLyricsPath(album, artist), start, {
+    call<readonly LyricsMatch[]>("POST", pageLyricsPath(page), start, {
       "Accept-Language": language,
     }),
-  albumLyricsPick: (album: string, artist: string, pick: number) =>
-    call<LyricsOption>("GET", albumLyricsPath(album, artist, pick)),
-  saveAlbumLyricsPicks: (album: string, artist: string, picks: readonly number[]) =>
-    call<readonly number[]>("PUT", albumLyricsPath(album, artist), { picks }),
+  pageLyricsPick: (page: LyricsMatchPage, pick: number) =>
+    call<LyricsOption>("GET", pageLyricsPath(page, pick)),
+  savePageLyricsPicks: (page: LyricsMatchPage, picks: readonly number[]) =>
+    call<readonly number[]>("PUT", pageLyricsPath(page), { picks }),
   /** Every artist name the Library shows, and the artists MusicBrainz knows them by. */
   artistNames: () => supportingReads.read<ArtistNames>("/api/artist-names"),
   /** Ask MusicBrainz about each name not linked yet; answers how many are being asked. */
@@ -2034,8 +2061,11 @@ export const api = {
       url,
     }),
   /** Make a cover already kept, such as a picture fetched, the household's photo of an artist. */
-  useArtistPhotoCover: (artistId: string, cover: string) =>
-    call<undefined>("POST", `/api/artists/${encodeURIComponent(artistId)}/photo/cover`, { cover }),
+  useArtistPhotoCover: (artistId: string, cover: string, providerArtistId?: string) =>
+    call<undefined>("POST", `/api/artists/${encodeURIComponent(artistId)}/photo/cover`, {
+      cover,
+      provider_artist_id: providerArtistId,
+    }),
   /** The long files a song list was found for, to split or keep as one file. */
   splitOffers: () => supportingReads.read<SplitOffers>("/api/split-offers"),
   /** Split each file by the offer seen for it; one whose offer changed is left as it is. */

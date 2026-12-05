@@ -21,11 +21,13 @@ import { useArtistPictures } from "./useArtistPictures";
 /** The photo suggested for the artist `artistId`, called `name`, or `fallback` while none is. */
 export function SuggestedPhoto({
   artistId,
+  profileId = artistId,
   name,
   fallback,
   onUsed,
 }: {
   readonly artistId: string;
+  readonly profileId?: string;
   readonly name: string;
   readonly fallback: ReactNode;
   /** Called once a photo is used, so the artist is read again. */
@@ -48,7 +50,8 @@ export function SuggestedPhoto({
   const picture = state?.pictures.find((each) => each.cover === suggested);
   const editor = changing && (
     <ArtistPhotoEditor
-      artistId={artistId}
+      artistId={profileId}
+      providerArtistId={artistId}
       name={name}
       shown={null}
       onChanged={onUsed}
@@ -91,7 +94,11 @@ export function SuggestedPhoto({
     setUsing(true);
     setError("");
     try {
-      await api.useArtistPhotoCover(artistId, suggested);
+      await api.useArtistPhotoCover(
+        profileId,
+        suggested,
+        profileId === artistId ? undefined : artistId,
+      );
       onUsed();
     } catch (failed) {
       setError(failed instanceof Error ? failed.message : String(failed));

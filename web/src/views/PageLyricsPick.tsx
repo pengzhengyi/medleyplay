@@ -3,31 +3,29 @@
 import { CaretLeftIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
-import { api, type LyricsOption } from "../api";
+import { api, type LyricsMatchPage, type LyricsOption } from "../api";
 import { useWords } from "../locale";
 import { LYRICS_SITE_NAMES } from "../lyrics";
 
-export function AlbumLyricsPick({
-  album,
-  artist,
+export function PageLyricsPick({
+  page,
   pick,
   heading,
   onBack,
   onEdit,
 }: {
-  readonly album: string;
-  readonly artist: string;
+  readonly page: LyricsMatchPage;
   readonly pick: number;
   readonly heading: string;
   readonly onBack: () => void;
-  readonly onEdit: () => void;
+  readonly onEdit?: (() => void) | undefined;
 }) {
   const t = useWords();
   const [option, setOption] = useState<LyricsOption>();
   const [error, setError] = useState("");
   useEffect(() => {
     let open = true;
-    api.albumLyricsPick(album, artist, pick).then(
+    api.pageLyricsPick(page, pick).then(
       (read) => {
         if (open) setOption(read);
       },
@@ -38,7 +36,7 @@ export function AlbumLyricsPick({
     return () => {
       open = false;
     };
-  }, [album, artist, pick]);
+  }, [page, pick]);
   return (
     <section aria-labelledby={heading} className="lyrics-editor">
       <header className="lyrics-editor-head">
@@ -72,9 +70,11 @@ export function AlbumLyricsPick({
           )}
         </>
       )}
-      <button type="button" className="dialog-button" onClick={onEdit}>
-        {t("Edit lyrics")}
-      </button>
+      {onEdit !== undefined && (
+        <button type="button" className="dialog-button" onClick={onEdit}>
+          {t("Edit lyrics")}
+        </button>
+      )}
     </section>
   );
 }

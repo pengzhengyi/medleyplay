@@ -9,11 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.accounts import AccountService
-from medleyplay.application.album_lyrics_scope import NamedLyricsAlbum
 from medleyplay.application.enrichment import ENRICH_KIND, enrich_target
 from medleyplay.application.jobs import JobKind
 from medleyplay.application.lyrics_match import MatchSongInput
 from medleyplay.application.lyrics_match_state import MATCH_CHOOSE, MATCH_FIND, match_target
+from medleyplay.application.lyrics_page_scope import NamedLyricsAlbum, NamedLyricsArtist
 from medleyplay.application.lyrics_search import (
     CHOOSE_LYRICS_KIND,
     choose_lyrics_target,
@@ -240,6 +240,27 @@ def test_album_heading_keeps_the_ready_choice_from_songs(
     assert matcher.status(alice, file) == (ready, missed)
 
 
+def test_album_reports_active_compatible_work_started_from_the_artist_page(
+    enriching: Enriching, alice: Account
+) -> None:
+    enriching.ai.add(alice, DEEPSEEK, "deepseek-flash", None)
+    melt = enriching.add_song("Melt", "ryo", "Re:Start")
+    (artist_id,) = enriching.catalog.get_track(alice.id, melt).artist_ids
+    other = enriching.add_song("Other")
+    search = enriching.lyrics_search.find(alice, other, "Other", "Radiohead")
+    enriching.wait_for(search, JobState.SUCCEEDED)
+    matcher = enriching.lyrics_match
+    (artist_match,) = matcher.start_page(
+        alice, NamedLyricsArtist(artist_id), [melt], confirmed=True
+    )
+
+    (album_match,) = matcher.start_album(alice, NamedLyricsAlbum("Re:Start", "ryo"), [melt])
+
+    assert album_match == artist_match
+    assert album_match.job_id is not None
+    assert album_match.state == "searching"
+
+
 def test_parallel_album_starts_make_one_match_and_changed_audio_refuses_the_whole_save(
     enriching: Enriching, alice: Account, units: sessionmaker[Session]
 ) -> None:
@@ -397,6 +418,46 @@ def test_named_album_excludes_a_dismissed_download_from_the_displayed_roster(
     (started,) = enriching.lyrics_match.start_album(alice, album, [song])
 
     assert (started.track_id, started.state) == (song, "searching")
+
+
+def test_an_artist_pick_cannot_save_after_its_split_parents_download_is_dismissed(
+    enriching: Enriching, alice: Account, songs: SongsService, clock: FakeClock
+) -> None:
+    enriching.ai.add(alice, DEEPSEEK, "deepseek-flash", None)
+    parent = enriching.catalog.add_track(
+        SourceKeyFactory.bilibili("BVsynthetic"),
+        TrackDetails("Live album", artist="ryo", album="Sessions", duration_ms=360_000),
+    )
+    saved = songs.save(
+        parent,
+        [SongRow(None, Song(0, "Melt", "ryo")), SongRow(None, Song(180_000, "Encore", "Other"))],
+    ).songs
+    track = saved[0].track_id
+    (artist_id,) = enriching.catalog.get_track(alice.id, track).artist_ids
+    artist = NamedLyricsArtist(artist_id)
+    matcher = enriching.lyrics_match
+    matcher.start_page(alice, artist, [track], confirmed=True)
+    enriching.finish_every_job()
+    (ready,) = matcher.artist_status(alice, artist).matches
+    assert ready.choice_job_id is not None
+    with enriching.units.begin() as db:
+        source_id = db.scalars(select(SourceRow.id).where(SourceRow.track_id == parent)).one()
+        db.add(
+            JobRow(
+                kind=DOWNLOAD_KIND,
+                target=download_target(SourceId(source_id)),
+                state=JobState.FAILED,
+                request={},
+                failure_dismissed=True,
+                created_at=clock(),
+            )
+        )
+
+    with pytest.raises(ConflictError, match="changed"):
+        matcher.save_page(artist, [ready.choice_job_id])
+
+    assert matcher.artist_status(alice, artist).songs == ()
+    assert enriching.lyrics.lyrics(track) is None
 
 
 def test_an_album_that_grows_past_the_start_limit_keeps_its_ready_choice_visible(

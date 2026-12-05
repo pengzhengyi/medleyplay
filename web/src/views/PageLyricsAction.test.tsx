@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type LyricsMatch } from "../api";
 import { serve, trackOf } from "../testing/server";
-import { AlbumLyricsAction } from "./AlbumLyricsAction";
+import { AlbumLyricsAction, ArtistLyricsAction } from "./PageLyricsAction";
 
 const MATCH = "/api/albums/lyrics-match?album=Re%3AStart&artist=ryo";
 const PICK = "/api/albums/lyrics-match/picks/24?album=Re%3AStart&artist=ryo";
@@ -46,6 +46,7 @@ describe("Auto-Match from the album page", () => {
         return { body: READY, status: 202 };
       },
     });
+
     const { rerender } = render(action());
 
     await open();
@@ -170,4 +171,77 @@ describe("Auto-Match from the album page", () => {
     expect(await screen.findByRole("button", { name: "Save ready lyrics" })).toBeEnabled();
     expect(calls).not.toContain(`POST ${MATCH}`);
   });
+});
+
+it("invalidates artist confirmation when the server roster changes while the dialog is open", async () => {
+  const url = "/api/artists/ryo-library-id/lyrics-match";
+  let roster = [{ id: 1, title: "Melt" }];
+  const { calls } = serve({
+    [`GET ${url}`]: () => ({ body: { songs: roster, matches: [] } }),
+  });
+  const artist = (version: string) => (
+    <ArtistLyricsAction
+      artistId="ryo-library-id"
+      name="ryo"
+      accountId={1}
+      songs={SONGS}
+      online
+      version={version}
+    />
+  );
+  const { rerender } = render(artist("1"));
+  await open();
+  const confirm = await screen.findByRole("button", { name: "Start matching" });
+  expect(confirm).toBeEnabled();
+
+  roster = [...roster, { id: 2, title: "Encore" }];
+  rerender(artist("2"));
+
+  expect(await screen.findByText(/The artist's songs changed/u)).toBeVisible();
+  expect(confirm).toBeDisabled();
+  expect(calls).not.toContain(`POST ${url}`);
+});
+
+it("only reviews an artist-scoped choice and leaves song editing outside the artist dialog", async () => {
+  const url = "/api/artists/ryo-library-id/lyrics-match";
+  const { calls } = serve({
+    [`GET ${url}`]: {
+      body: {
+        songs: SONGS,
+        matches: [
+          READY[0],
+          {
+            track_id: 2,
+            job_id: 25,
+            state: "skipped",
+            note: "Review this lyric pick where Auto-Match started.",
+          },
+        ],
+      },
+    },
+    [`GET ${url}/picks/24`]: {
+      body: { provider: "lrclib", title: "Melt", artist: "ryo", text: "Blue sky" },
+    },
+  });
+  render(
+    <ArtistLyricsAction
+      artistId="ryo-library-id"
+      name="ryo"
+      accountId={1}
+      songs={SONGS}
+      online
+      version="1"
+    />,
+  );
+
+  await open();
+  await userEvent.click(await screen.findByRole("button", { name: "Lyrics for Melt" }));
+  const review = within(await screen.findByRole("dialog", { name: "Review pick" }));
+  expect(await review.findByText("Blue sky")).toBeVisible();
+  expect(review.queryByRole("button", { name: "Edit lyrics" })).toBeNull();
+  await userEvent.click(review.getByRole("button", { name: "Match lyrics" }));
+
+  expect(screen.queryByRole("button", { name: "Lyrics for Encore" })).toBeNull();
+  expect(screen.getByText("Review this lyric pick where Auto-Match started.")).toBeVisible();
+  expect(calls).toContain(`GET ${url}/picks/24`);
 });

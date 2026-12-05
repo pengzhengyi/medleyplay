@@ -19,6 +19,7 @@ const FIND = "POST /api/artist-photos/find";
 function missing(artistId: string, name: string, change: Partial<MissingPhoto> = {}) {
   return {
     artist_id: artistId,
+    library_artist_id: `library-${artistId}`,
     name,
     songs: 3,
     suggested: null,
@@ -87,7 +88,7 @@ describe("finding artist photos in Clean up", () => {
     expect(within(chou ?? document.body).getByText("AI pick")).toBeVisible();
     expect(within(chou ?? document.body).getByRole("link", { name: "周杰伦" })).toHaveAttribute(
       "href",
-      "#/artist?name=%E5%91%A8%E6%9D%B0%E4%BC%A6",
+      "#/artist?id=library-chou&name=%E5%91%A8%E6%9D%B0%E4%BC%A6",
     );
   });
 
@@ -95,7 +96,7 @@ describe("finding artist photos in Clean up", () => {
     const sent: unknown[] = [];
     serve({
       [FIND]: { body: { asked: 0 } },
-      "POST /api/artists/beatles/photo/cover": (body) => {
+      "POST /api/artists/library-beatles/photo/cover": (body) => {
         sent.push(body);
         return { body: null };
       },
@@ -106,14 +107,17 @@ describe("finding artist photos in Clean up", () => {
       section().getByRole("button", { name: "Use the suggested photo of The Beatles" }),
     );
 
-    expect(sent).toEqual([{ cover: "picture-beatles" }]);
+    expect(sent).toEqual([{ cover: "picture-beatles", provider_artist_id: "beatles" }]);
     expect(reload).toHaveBeenCalled();
   });
 
   it("shows a photo being used as saving at once, taking no more input", async () => {
     serve({
       [FIND]: { body: { asked: 0 } },
-      "POST /api/artists/beatles/photo/cover": { body: null, after: new Promise(() => undefined) },
+      "POST /api/artists/library-beatles/photo/cover": {
+        body: null,
+        after: new Promise(() => undefined),
+      },
     });
     cleanUp(SUGGESTED);
 
@@ -138,7 +142,7 @@ describe("finding artist photos in Clean up", () => {
   it("keeps a photo used saving until the artists are read again without it", async () => {
     serve({
       [FIND]: { body: { asked: 0 } },
-      "POST /api/artists/beatles/photo/cover": { body: null },
+      "POST /api/artists/library-beatles/photo/cover": { body: null },
     });
     const { reload } = cleanUp(SUGGESTED);
 
@@ -156,7 +160,10 @@ describe("finding artist photos in Clean up", () => {
   it("lets a photo be used again when saving it fails", async () => {
     serve({
       [FIND]: { body: { asked: 0 } },
-      "POST /api/artists/beatles/photo/cover": { status: 500, body: { detail: "Disk full" } },
+      "POST /api/artists/library-beatles/photo/cover": {
+        status: 500,
+        body: { detail: "Disk full" },
+      },
     });
     cleanUp(SUGGESTED);
 
@@ -174,7 +181,10 @@ describe("finding artist photos in Clean up", () => {
   it("shows every photo as saving while all are used", async () => {
     serve({
       [FIND]: { body: { asked: 0 } },
-      "POST /api/artists/beatles/photo/cover": { body: null, after: new Promise(() => undefined) },
+      "POST /api/artists/library-beatles/photo/cover": {
+        body: null,
+        after: new Promise(() => undefined),
+      },
     });
     cleanUp(SUGGESTED);
 
@@ -207,21 +217,29 @@ describe("finding artist photos in Clean up", () => {
   });
 
   it("opens the photo editor to choose another", async () => {
-    serve({ [FIND]: { body: { asked: 0 } } });
+    const { calls } = serve({
+      [FIND]: { body: { asked: 0 } },
+      "PUT /api/artists/library-chou/photo": { status: 204 },
+    });
     cleanUp(SUGGESTED);
+    const user = userEvent.setup();
 
-    await userEvent.click(
-      section().getByRole("button", { name: "Choose another photo of 周杰伦…" }),
+    await user.click(section().getByRole("button", { name: "Choose another photo of 周杰伦…" }));
+    const editor = within(await screen.findByRole("dialog", { name: "Add a photo" }));
+    await user.upload(
+      editor.getByLabelText("Choose a photo file"),
+      new File(["photo"], "artist.jpg", { type: "image/jpeg" }),
     );
+    await user.click(editor.getByRole("button", { name: "Use this photo" }));
 
-    expect(await screen.findByRole("dialog", { name: "Add a photo" })).toBeVisible();
+    expect(calls).toContain("PUT /api/artists/library-chou/photo");
   });
 
   it("uses every photo suggested at once", async () => {
     const { calls } = serve({
       [FIND]: { body: { asked: 0 } },
-      "POST /api/artists/beatles/photo/cover": { body: null },
-      "POST /api/artists/chou/photo/cover": { body: null },
+      "POST /api/artists/library-beatles/photo/cover": { body: null },
+      "POST /api/artists/library-chou/photo/cover": { body: null },
     });
     cleanUp(SUGGESTED);
 
@@ -229,8 +247,8 @@ describe("finding artist photos in Clean up", () => {
 
     expect(calls).toEqual(
       expect.arrayContaining([
-        "POST /api/artists/beatles/photo/cover",
-        "POST /api/artists/chou/photo/cover",
+        "POST /api/artists/library-beatles/photo/cover",
+        "POST /api/artists/library-chou/photo/cover",
       ]),
     );
   });

@@ -143,6 +143,7 @@ class SharedNameService:
         A name left naming one artist is kept as one.
         """
         with self._units.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             now = self._clock()
             assign_songs(db, name, chosen, now)
             key = artist_key(name)

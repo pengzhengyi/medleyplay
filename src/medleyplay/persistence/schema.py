@@ -541,6 +541,12 @@ class JobRow(Base):
             sqlite_where=text("state IN ('waiting', 'queued', 'running')"),
         ),
         Index("ix_job_state", "state"),
+        Index(
+            "ix_job_download_target_id",
+            "target",
+            "id",
+            sqlite_where=text("kind = 'download_source'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -1048,6 +1054,20 @@ class LibraryArtistRow(Base):
     musicbrainz_id: Mapped[str | None] = mapped_column(
         ForeignKey("artist.id", ondelete="SET NULL"), unique=True, default=None
     )
+
+
+class LibraryArtistProfileRow(Base):
+    """The household's choices for a Library artist, linked or unlinked."""
+
+    __tablename__ = "library_artist_profile"
+
+    artist_id: Mapped[str] = mapped_column(
+        ForeignKey("library_artist.id", ondelete="CASCADE"), primary_key=True
+    )
+    shown_as: Mapped[str | None] = mapped_column(String(512), default=None)
+    about: Mapped[str | None] = mapped_column(String(1000), default=None)
+    photo: Mapped[str | None] = mapped_column(String(64), default=None)
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
 class ArtistNameRow(Base):

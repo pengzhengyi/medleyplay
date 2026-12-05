@@ -8633,10 +8633,11 @@ kbd {
 .np-body {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(min-content, 1fr);
   width: 100%;
   height: 100%;
   padding: max(0.75rem, env(safe-area-inset-top)) 1.5rem max(1.25rem, env(safe-area-inset-bottom));
+  overflow-y: auto;
   outline: none;
 }
 
@@ -8663,7 +8664,7 @@ kbd {
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  place-items: center;
+  place-items: safe center center;
   justify-content: center;
   gap: clamp(2.5rem, 5vw, 4.5rem);
   min-height: 0;
@@ -8750,6 +8751,23 @@ kbd {
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
+}
+
+.np-artist-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  min-width: 0;
+}
+
+.np-artist-one {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.np-artist-one > .favorite-group {
+  flex: none;
 }
 
 /* A still mark beside a name, sized as the moving one is. */
@@ -10275,17 +10293,6 @@ button.playing-kind[data-pinned] {
   .views {
     position: relative;
     top: auto;
-  }
-}
-
-@media (any-pointer: coarse) and (height <= 40rem) {
-  .np-body {
-    grid-template-rows: auto minmax(min-content, 1fr);
-    overflow-y: auto;
-  }
-
-  .np-stage {
-    align-items: safe center;
   }
 }
 

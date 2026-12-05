@@ -18,6 +18,7 @@
 - [Suggesting lyrics that nearly match](#suggesting-lyrics-that-nearly-match)
 - [Finding lyrics by hand](#finding-lyrics-by-hand)
   - [Auto-Match from the album page](#auto-match-from-the-album-page)
+  - [Auto-Match from the artist page](#auto-match-from-the-artist-page)
 - [What the API shows](#what-the-api-shows)
 - [Showing them](#showing-them)
 - [Editing them](#editing-them)
@@ -325,6 +326,29 @@ Saving works Offline and does not change the album or its list. Older split
 picks that did not record the source stay available in Songs; the album dialog
 does not retry them.
 
+### Auto-Match from the artist page
+
+> [!NOTE]
+> **Implemented.** The artist page matches lyrics for one Library artist.
+
+**Auto-Match lyrics** beside **Edit details** reads the artist's saved songs
+from the server, without contacting lyrics sites or AI. It counts a
+collaboration once and includes saved split songs. The roster follows performer
+credits by Library artist ID, not names or album artist credits. Whole album
+files and dismissed downloads do not appear.
+
+**Start matching** is always required, even when **Search directly** is on. The
+server checks the account, consent, and exact roster in the transaction that
+queues the jobs. For more than 300 songs, start matching by album instead.
+Ready picks remain available even if the roster grows past that limit.
+
+Jobs are shared by song, so the artist dialog never starts duplicate work to
+get its own pick. It reviews and saves only picks started for this Library
+artist. Before saving, it checks that the song still belongs to the artist,
+has the same audio, and has no lyrics. A song moved to another namesake does
+not take the pick into that artist's dialog. Song editing and album review
+remain available outside the artist dialog.
+
 ## What the API shows
 
 | Route | Who | Does |
@@ -343,6 +367,10 @@ does not retry them.
 | `POST /api/albums/lyrics-match` | Signed in | Starts missing lyrics for the displayed `account_id` and roster in `songs`; `confirmed: false` requires the account's Search directly preference |
 | `GET /api/albums/lyrics-match/picks/{id}` | Signed in | Reads one pending choice in that album without asking the finder or chooser |
 | `PUT /api/albums/lyrics-match` | Signed in | Saves the exact choice Job IDs in `picks`, all together; 409 if a pick or its song is stale |
+| `GET /api/artists/{artist_id}/lyrics-match` | Signed in | Reads the artist's saved performer `songs` and their Auto-Match `matches` |
+| `POST /api/artists/{artist_id}/lyrics-match` | Signed in | Starts missing lyrics for the verified `account_id` and `songs`; requires `confirmed: true` |
+| `GET /api/artists/{artist_id}/lyrics-match/picks/{id}` | Signed in | Reads one pending pick started for this artist, if the song still belongs to the artist |
+| `PUT /api/artists/{artist_id}/lyrics-match` | Signed in | Saves these exact `picks` together; 409 if any pick is out of scope or stale |
 | `POST /api/tracks/{id}/lyrics/match/find` | Signed in | Starts only the search stage for a saved song, without automatic saving |
 | `POST /api/tracks/{id}/lyrics/match/choose` | Signed in | Requests a pick for that search if it is still current |
 | `POST /api/tracks/{id}/lyrics/match/apply` | Signed in | Saves that pick for an unchanged song with no lyrics |

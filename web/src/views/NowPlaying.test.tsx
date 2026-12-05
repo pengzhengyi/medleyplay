@@ -327,6 +327,24 @@ describe("Now Playing", () => {
     expect(within(nowPlaying).getByRole("link", { name: "Blue" })).toBeInTheDocument();
   });
 
+  it("shows each artist and its own favorite heart without a comma between credits", async () => {
+    await playingIntro(
+      {},
+      trackOf(1, "Intro", {
+        artist: "Earth, Wind & Fire / The Band",
+        artists: ["Earth, Wind & Fire", "The Band"],
+      }),
+    );
+
+    const names = within(await openNowPlaying());
+
+    expect(names.getByRole("link", { name: "Earth, Wind & Fire" })).toBeVisible();
+    expect(names.getByRole("button", { name: "Favorite artist Earth, Wind & Fire" })).toBeVisible();
+    expect(names.getByRole("link", { name: "The Band" })).toBeVisible();
+    expect(names.getByRole("button", { name: "Favorite artist The Band" })).toBeVisible();
+    expect(names.queryByText(",", { exact: true })).not.toBeInTheDocument();
+  });
+
   it("names in the player the song's artist and album, each opening its page", async () => {
     await playingIntro();
     const player = screen.getByRole("region", { name: "Player" });

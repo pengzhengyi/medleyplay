@@ -1,4 +1,4 @@
-"""Determine the saved song membership of an album page."""
+"""Determine the saved songs of an album or Library artist."""
 
 import unicodedata
 from collections.abc import Callable
@@ -9,11 +9,21 @@ from typing import Final
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from medleyplay.application.catalog import dismissed_download_tracks
+from medleyplay.application.catalog import (
+    dismissed_download_tracks,
+    is_hidden_by_dismissed_download,
+)
 from medleyplay.application.settings import read_settings
+from medleyplay.domain.artists import LookUp, may_look_up
 from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.details import Kind, kind_of
-from medleyplay.persistence.schema import SegmentRow, SourceRow, TrackRow
+from medleyplay.persistence.schema import (
+    LibraryArtistRow,
+    SegmentRow,
+    SourceRow,
+    TrackArtistRow,
+    TrackRow,
+)
 
 _KATAKANA: Final = str.maketrans({code: code - 0x60 for code in range(ord("ァ"), ord("ヶ") + 1)})
 
@@ -75,14 +85,69 @@ class NamedLyricsAlbum:
         return _fold(self.name), _fold(self.artist)
 
 
+@dataclass(frozen=True)
+class NamedLyricsArtist:
+    """The Library artist whose performer credits define an artist page's lyrics roster."""
+
+    id: str
+
+    def songs(self, db: Session) -> dict[TrackId, tuple[TrackRow, SegmentRow | None]]:
+        """Return each of the artist's saved songs once, including collaborations."""
+        if not self._names_someone(db):
+            return {}
+        dismissed = dismissed_download_tracks(db)
+        limit = read_settings(db).album_from_ms
+        rows = db.execute(self._songs().order_by(TrackRow.id))
+        return {
+            TrackId(track.id): (track, segment)
+            for track, segment in rows
+            if track.id not in dismissed and _is_song(track, segment, limit)
+        }
+
+    def membership(self, db: Session) -> Callable[[TrackId], bool]:
+        """Check exact performer membership in the caller's transaction."""
+        names_someone = self._names_someone(db)
+        limit = read_settings(db).album_from_ms
+
+        def includes(track_id: TrackId) -> bool:
+            if not names_someone:
+                return False
+            row = db.execute(self._songs(track_id).where(TrackRow.id == track_id)).one_or_none()
+            return (
+                row is not None
+                and _is_song(row[0], row[1], limit)
+                and not is_hidden_by_dismissed_download(db, track_id)
+            )
+
+        return includes
+
+    def _names_someone(self, db: Session) -> bool:
+        artist = db.get(LibraryArtistRow, self.id)
+        return artist is not None and may_look_up(artist.name) is not LookUp.NEVER
+
+    def _songs(self, track_id: TrackId | None = None) -> Select[TrackRow, SegmentRow]:
+        performers = select(TrackArtistRow.track_id).where(
+            TrackArtistRow.artist_id == self.id, ~TrackArtistRow.album_artist
+        )
+        if track_id is not None:
+            performers = performers.where(TrackArtistRow.track_id == track_id)
+        return _songs().where(TrackRow.id.in_(performers))
+
+
+type LyricsPage = NamedLyricsAlbum | NamedLyricsArtist
+
+
 def _songs() -> Select[TrackRow, SegmentRow]:
-    split_parents = select(SourceRow.track_id).join(
-        SegmentRow, SegmentRow.album_source_id == SourceRow.id
+    split_parent = (
+        select(SourceRow.track_id)
+        .join(SegmentRow, SegmentRow.album_source_id == SourceRow.id)
+        .where(SourceRow.track_id == TrackRow.id)
+        .exists()
     )
     return (
         select(TrackRow, SegmentRow)
         .outerjoin(SegmentRow, SegmentRow.track_id == TrackRow.id)
-        .where(TrackRow.id.not_in(split_parents))
+        .where(~split_parent)
     )
 
 

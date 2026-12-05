@@ -349,8 +349,8 @@ and the full views are in [Web client](Web%20client.md).
   with a mouse connected, row actions and the seek thumb stay visible. The
   primary playback controls have larger targets without larger icons. The
   open queue and the page's bottom padding follow the player's measured
-  height, including when its controls need another line. On a short touch
-  screen, Now Playing scrolls if its controls need more room.
+  height, including when its controls need another line. Now Playing scrolls
+  when its contents are taller than the window, so the controls stay reachable.
 - **The player** shows the Track, shuffle, previous, play and pause, next,
   repeat, a seek bar, the volume, and the time.
   - **Under the title, the song's artists and its album are links** to their

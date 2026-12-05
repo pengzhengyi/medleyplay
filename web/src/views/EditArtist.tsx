@@ -17,6 +17,7 @@ import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type AnsweredBy,
   type ArtistSuggestionState,
+  type ArtistProfile,
   type KnownArtist,
   api,
   coverUrl,
@@ -38,6 +39,13 @@ const MAX_ABOUT = 1000;
 /** How often what the AI suggests is read again while it is asked. */
 const ASKING_EVERY_MS = 2000;
 
+type EditableArtist =
+  | KnownArtist
+  | (Pick<ArtistProfile, "shown_as" | "about" | "photo"> & {
+      readonly libraryId: string;
+      readonly known: KnownArtist | undefined;
+    });
+
 /** Say why a change failed, in the server's words when it gave some. */
 function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
@@ -47,7 +55,7 @@ function messageOf(failure: unknown): string {
  * What an AI model last suggested for the artist `artistId`, whether it is asked now,
  * why the last asking failed, and a way to ask it; read again while it is asked.
  */
-function useArtistSuggestion(artistId: string) {
+function useArtistSuggestion(artistId: string | undefined) {
   const [state, setState] = useState<ArtistSuggestionState>();
   // Counts the reads asked for, so each asks the server again.
   const [reads, setReads] = useState(0);
@@ -59,6 +67,7 @@ function useArtistSuggestion(artistId: string) {
     setReads((count) => count + 1);
   };
   useEffect(() => {
+    if (artistId === undefined) return undefined;
     let current = true;
     api.artistSuggestion(artistId).then(
       (found) => {
@@ -87,6 +96,7 @@ function useArtistSuggestion(artistId: string) {
     };
   }, [state, misses]);
   const ask = async () => {
+    if (artistId === undefined) return;
     setSending(true);
     setAskError("");
     try {
@@ -182,7 +192,7 @@ export function EditArtist({
   onChanged,
   onClose,
 }: {
-  readonly artist: KnownArtist;
+  readonly artist: EditableArtist;
   readonly written: string;
   readonly onChanged: () => void;
   readonly onClose: () => void;
@@ -197,12 +207,16 @@ export function EditArtist({
   const [picturing, setPicturing] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [replacingPhoto, setReplacingPhoto] = useState(false);
-  const ai = useArtistSuggestion(artist.id);
+  const known = "libraryId" in artist ? artist.known : artist;
+  const artistId = "libraryId" in artist ? artist.libraryId : artist.id;
+  const photo = artist.photo ?? known?.photo ?? null;
+  const ownPhoto = known?.own_photo ?? artist.photo !== null;
+  const ai = useArtistSuggestion(known?.id);
   const noAi = useAiSetUp();
   const suggested = ai.suggestion;
 
   const names = [
-    ...new Set([written, artist.name, ...artist.aliases.map((alias) => alias.name)]),
+    ...new Set([written, known?.name ?? "", ...(known?.aliases.map((alias) => alias.name) ?? [])]),
   ].filter((name) => name.trim() !== "");
   const changed =
     shownAs.trim() !== (artist.shown_as ?? "") || about.trim() !== (artist.about ?? "");
@@ -213,7 +227,7 @@ export function EditArtist({
     setSaving(true);
     setError("");
     try {
-      await api.setArtistDetails(artist.id, shownAs.trim() || null, about.trim() || null);
+      await api.setArtistDetails(artistId, shownAs.trim() || null, about.trim() || null);
       onChanged();
       dialog.current?.close();
     } catch (failure) {
@@ -256,12 +270,8 @@ export function EditArtist({
           <div className="edit-artist-photo">
             <PictureFrame
               className="edit-artist-frame"
-              replaceLabel={artist.photo === null ? "Add a photo" : "Replace the photo"}
-              save={
-                artist.photo === null
-                  ? undefined
-                  : { href: coverUrl(artist.photo, "original"), name }
-              }
+              replaceLabel={photo === null ? "Add a photo" : "Replace the photo"}
+              save={photo === null ? undefined : { href: coverUrl(photo, "original"), name }}
               removeLabel="Remove your photo"
               busy={busy}
               saving={picturing ? "Saving the photo…" : undefined}
@@ -269,25 +279,23 @@ export function EditArtist({
                 setReplacingPhoto(true);
               }}
               onRemove={
-                artist.own_photo
-                  ? () => void changePhoto(() => api.removeArtistPhoto(artist.id))
-                  : undefined
+                ownPhoto ? () => void changePhoto(() => api.removeArtistPhoto(artistId)) : undefined
               }
             >
               <span className="edit-artist-image">
-                {artist.photo === null ? (
+                {photo === null ? (
                   <span className="artist-initial">{initialOf(name)}</span>
                 ) : (
                   <img
                     className="edit-artist-picture"
-                    src={coverUrl(artist.photo, "original")}
+                    src={coverUrl(photo, "original")}
                     alt={t("Photo of {{name}}", { name })}
                   />
                 )}
               </span>
             </PictureFrame>
-            <small className={artist.own_photo ? "detail-origin yours" : "detail-origin"}>
-              {t(artist.photo === null ? "No photo" : artist.own_photo ? "Yours" : "From Wikidata")}
+            <small className={ownPhoto ? "detail-origin yours" : "detail-origin"}>
+              {t(photo === null ? "No photo" : ownPhoto ? "Yours" : "From Wikidata")}
             </small>
             {photoError !== "" && (
               <p className="error" role="alert">
@@ -296,42 +304,44 @@ export function EditArtist({
             )}
           </div>
           <div className="edit-artist-fields">
-            <div className="edit-artist-ask">
-              {ai.failure !== "" && (
-                <p className="error" role="alert">
-                  {t("Could not get artist suggestions: {{detail}}", { detail: ai.failure })}
-                </p>
-              )}
-              <button
-                type="button"
-                className="secondary outline edit-artist-ask-button"
-                disabled={ai.asking || busy}
-                aria-busy={ai.asking}
-                aria-disabled={noAi.missing}
-                title={
-                  noAi.missing
-                    ? noAi.why
-                    : t("Ask the AI to suggest a name and a note; nothing changes until you save")
-                }
-                onClick={() => {
-                  noAi.whenSetUp(() => void ai.ask());
-                }}
-              >
-                {ai.asking ? (
-                  <SpinnerGapIcon className="spin" aria-hidden />
-                ) : (
-                  <SparkleIcon aria-hidden />
+            {known !== undefined && (
+              <div className="edit-artist-ask">
+                {ai.failure !== "" && (
+                  <p className="error" role="alert">
+                    {t("Could not get artist suggestions: {{detail}}", { detail: ai.failure })}
+                  </p>
                 )}
-                {t(
-                  ai.waiting
-                    ? "Asking the AI once medleyplay is Online"
-                    : ai.asking
-                      ? "Asking the AI…"
-                      : "Ask AI",
-                )}
-              </button>
-              <AiSetUpHint newTab />
-            </div>
+                <button
+                  type="button"
+                  className="secondary outline edit-artist-ask-button"
+                  disabled={ai.asking || busy}
+                  aria-busy={ai.asking}
+                  aria-disabled={noAi.missing}
+                  title={
+                    noAi.missing
+                      ? noAi.why
+                      : t("Ask the AI to suggest a name and a note; nothing changes until you save")
+                  }
+                  onClick={() => {
+                    noAi.whenSetUp(() => void ai.ask());
+                  }}
+                >
+                  {ai.asking ? (
+                    <SpinnerGapIcon className="spin" aria-hidden />
+                  ) : (
+                    <SparkleIcon aria-hidden />
+                  )}
+                  {t(
+                    ai.waiting
+                      ? "Asking the AI once medleyplay is Online"
+                      : ai.asking
+                        ? "Asking the AI…"
+                        : "Ask AI",
+                  )}
+                </button>
+                <AiSetUpHint newTab />
+              </div>
+            )}
             <label className="edit-album-field">
               {t("Shown as")}
               <input
@@ -398,9 +408,10 @@ export function EditArtist({
         </div>
         {replacingPhoto && (
           <ArtistPhotoEditor
-            artistId={artist.id}
+            artistId={artistId}
+            providerArtistId={known?.id ?? null}
             name={name}
-            shown={artist.photo}
+            shown={photo}
             onChanged={onChanged}
             onClose={() => {
               setReplacingPhoto(false);
@@ -433,7 +444,7 @@ export function EditArtistButton({
   written,
   onChanged,
 }: {
-  readonly artist: KnownArtist;
+  readonly artist: EditableArtist;
   readonly written: string;
   readonly onChanged: () => void;
 }) {

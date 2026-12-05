@@ -86,6 +86,7 @@ class FindLyricsJob(_Model):
     finder: Annotated[str, StringConstraints(max_length=64)] = "lyrics"
     match: MatchSong | None = None
     match_album: str | None = None
+    match_artist_id: str | None = None
     interface_language: LyricsInterfaceLanguage | None = None
     recording: MatchRecording | None = None
 

@@ -44,6 +44,53 @@ test("a song list typed beside the details is checked line by line, then fills t
   await expect(dialog.getByRole("button", { name: "Split into songs" })).toBeVisible();
 });
 
+test("labeled song lists show field hints and keep quoted titles when reopened", async ({
+  page,
+  request,
+}) => {
+  const tracks = (await (await request.get("/api/tracks")).json()) as Track[];
+  const album = tracks.find((track) => track.title === "Alpha");
+  if (album === undefined) throw new Error("Missing Alpha fixture.");
+  const songs = `/api/tracks/${String(album.id)}/songs`;
+  await page.goto("/");
+  await row(page, "Alpha").getByRole("button", { name: "More actions for Alpha" }).click();
+  await page.getByRole("menuitem", { name: "Edit details…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Split into songs" }).click();
+  await dialog.getByRole("button", { name: "Fill from a list" }).click();
+  const list = dialog.getByRole("textbox", { name: "Song list" });
+
+  try {
+    await list.click();
+    await page.keyboard.type("0:00 Intro\ntime: 0:75 | title: Night Drive");
+    const invalid = list.locator(".cm-lintRange-error");
+    await expect(invalid).toHaveText("0:75");
+    await invalid.hover();
+    await expect(dialog.locator(".cm-tooltip-lint")).toContainText(
+      "This line has an invalid time.",
+    );
+
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type('0:00 Intro\nartist: Blue Room | 0:30 | "Night Drive - Live"');
+    await expect(list.locator(".list-field-hint")).toHaveText(["Time", "Title", "Time", "Title"]);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.getByRole("button", { name: "2 songs", exact: true }).click();
+    await expect(dialog.getByRole("textbox", { name: "Title of song 2" })).toHaveValue(
+      "Night Drive - Live",
+    );
+    await dialog.getByRole("button", { name: "Fill from a list" }).click();
+    await expect(list).toContainText('title: "Night Drive - Live"');
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "2 songs", exact: true })).toBeVisible();
+    const saved = await request.get(songs);
+    expect(saved.ok()).toBe(true);
+    const body = (await saved.json()) as { songs: { title: string; artist: string }[] };
+    expect(body.songs[1]).toMatchObject({ title: "Night Drive - Live", artist: "Blue Room" });
+  } finally {
+    expect((await request.delete(songs)).ok()).toBe(true);
+  }
+});
+
 test("an empty song list's caret is one line tall, not as tall as the two-line example", async ({
   page,
 }) => {

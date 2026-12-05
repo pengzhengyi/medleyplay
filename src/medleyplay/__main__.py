@@ -27,6 +27,13 @@ from medleyplay.console_lifecycle import add_server_commands, add_service_comman
 from medleyplay.console_logs import capture_logs, server_log
 from medleyplay.console_preview import DryRun, preview
 from medleyplay.console_profiles import AsName, LaunchPort, ProfileName, resolve_profile
+from medleyplay.console_sharing import (
+    LegacyShareApp,
+    Shareable,
+    ShareHelper,
+    ShareOptions,
+    require_mac_sharing,
+)
 from medleyplay.domain.devices import Admission
 from medleyplay.domain.errors import MedleyplayError
 from medleyplay.exit_codes import FOLDER_IN_USE, PORT_BUSY, SERVER_NAME_BUSY
@@ -121,7 +128,7 @@ def main(
         return settings(folder).data_dir
 
     _add_server_commands(app, settings, serve or _run_server, read_password, platform)
-    add_service_commands(app, locate)
+    add_service_commands(app, locate, platform)
     add_config_commands(app, locate)
     add_console_commands(
         app,
@@ -211,7 +218,9 @@ def _add_server_commands(
         as_name: AsName = None,
         host: str | None = None,
         port: LaunchPort = None,
-        share_app: Path | None = None,
+        shareable: Shareable = False,
+        share_helper: ShareHelper = None,
+        share_app: LegacyShareApp = None,
         safe_mode: bool = False,
         console: Annotated[bool, typer.Option(help="Enable the private local console.")] = False,
         capture_log: Annotated[bool, typer.Option("--capture-log", hidden=True)] = False,
@@ -239,7 +248,13 @@ def _add_server_commands(
     ) -> None:
         """Run the foreground server."""
         data_dir, port, live_name, share_app = resolve_profile(
-            context, profile, data_dir, port, as_name, share_app
+            context,
+            profile,
+            data_dir,
+            port,
+            as_name,
+            ShareOptions(shareable, share_helper, share_app),
+            platform,
         )
         selected = settings(data_dir)
         if not selected.data_dir_chosen and selected.data_dir == former_data_dir(platform):
@@ -348,7 +363,7 @@ def _add_devices(app: typer.Typer, settings: SelectSettings) -> None:
 
 
 def _add_sharing(app: typer.Typer, settings: SelectSettings, platform: str) -> None:
-    group = typer.Typer(help="Control the Mac LAN sharing pilot.")
+    group = typer.Typer(help="Start, check, or stop LAN sharing on a Mac server prepared for it.")
     app.add_typer(group, name="share")
 
     @group.callback()
@@ -363,12 +378,14 @@ def _add_sharing(app: typer.Typer, settings: SelectSettings, platform: str) -> N
     @group.command("start")
     def start_sharing(
         context: typer.Context,
-        address: Annotated[str | None, typer.Argument(help="Private IPv4 address to bind.")] = None,
+        address: Annotated[
+            str | None, typer.Argument(help="Private IPv4 address. Omit it to detect the address.")
+        ] = None,
         port: LaunchPort = None,
         *,
         dry_run: DryRun = False,
     ) -> None:
-        """Start the LAN listener on one detected or explicitly selected private address."""
+        """Share on one private LAN address. The server must have started with a Share helper."""
         endpoint = address if address is not None else "the detected private LAN address"
         detail = f"Start the LAN listener on {endpoint}"
         detail += f" at port {port}." if port is not None else " at the server's port."
@@ -597,17 +614,11 @@ def _listen_settings(
 ) -> tuple[Settings, str]:
     if share_app is None:
         return settings, host if host is not None else "0.0.0.0"  # noqa: S104  # nosec B104
-    _require_mac_sharing(platform)
+    require_mac_sharing(platform)
     if host not in {None, "127.0.0.1"}:
-        message = "--share-app requires a private host listener at 127.0.0.1."
+        message = "A Share helper requires a private host listener at 127.0.0.1."
         raise ConfigError(message)
     return dataclasses.replace(settings, share_app=share_app), "127.0.0.1"
-
-
-def _require_mac_sharing(platform: str) -> None:
-    if platform != "darwin":
-        message = "The LAN sharing pilot runs only on macOS."
-        raise ConfigError(message)
 
 
 def _share_control(settings: Settings, bundle: Path, port: int) -> "ShareControl":
@@ -616,7 +627,11 @@ def _share_control(settings: Settings, bundle: Path, port: int) -> "ShareControl
     try:
         executable = signed_executable(bundle)
     except ConfigError as error:
-        sys.stderr.write(f"LAN sharing is unavailable: {error}\n")
+        message = f"LAN sharing is unavailable: {error}. Fix the helper and restart the server."
+        if settings.capture_log:
+            logging.getLogger(__name__).warning("%s", message)
+        else:
+            sys.stderr.write(f"{message}\n")
         executable = None
     return ShareControl(
         settings.data_dir, executable, settings.allowed_hosts, port=port, bundle=bundle
@@ -633,7 +648,7 @@ def _share(
 ) -> int:
     from medleyplay.lan_sharing import ShareRequest, share_command  # noqa: PLC0415
 
-    _require_mac_sharing(platform)
+    require_mac_sharing(platform)
     reply = share_command(
         settings.data_dir, ShareRequest(action=action, address=address, port=port)
     )

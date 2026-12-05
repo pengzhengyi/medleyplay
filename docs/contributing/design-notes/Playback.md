@@ -166,20 +166,21 @@ sequenceDiagram
 
 ## History
 
-- **History lists the songs an Account played,** newest first, in a *History*
-  tab beside *Up next*. A song is there once it counts as played, by the rule
-  above, so a skipped song isn't; a song played twice is there twice. A play a
-  device sends late, after being away, sorts by when it was played. Each row
-  shows the cover, the title and artist, and when: *just now*, *12 min ago*,
+- **History lists the songs an Account played,** newest first. The expanded
+  queue shows *Up next* and *History* as tabs when they fit, or as options
+  in a selector when they don't. A song is there once it counts as played, by
+  the rule above, so a skipped song isn't; a song played twice is there twice.
+  A play a device sends late, after being away, sorts by when it was played.
+  Each row shows the cover, the title and artist, and when: *just now*, *12 min ago*,
   *9:14 PM* today, *Yesterday 9:14 PM*, *Mon 9:14 PM* within the week, then the
   date. Clicking a row plays that song now and leaves *Up next* as it is; its
   button adds the song to the end of *Up next*. A song that can't play now is
   grayed, as in the Library.
 - **It is the Account's, on every device:** it reads the plays the server
-  recorded, so a phone's plays show on the computer. It loads when the tab
+  recorded, so a phone's plays show on the computer. It loads when History
   opens, when the page is shown again, and after the server accepts a play this
   page sends.
-- **It shows the last 50 songs,** or as many as the tab's own *Keeps the last …
+- **It shows the last 50 songs,** or as many as its *Keeps the last …
   songs* offers: 25, 50, 100, 250, or 500, saved with the Account's preferences.
 - **The server keeps plays a while,** since a play's row is also how a play
   sent again is known and counted once. It forgets a play only once it was
@@ -348,8 +349,8 @@ and the full views are in [Web client](Web%20client.md).
   with a mouse connected, row actions and the seek thumb stay visible. The
   primary playback controls have larger targets without larger icons. The
   open queue and the page's bottom padding follow the player's measured
-  height, including when its controls need another line. On a short touch
-  screen, Now Playing scrolls if its controls need more room.
+  height, including when its controls need another line. Now Playing scrolls
+  when its contents are taller than the window, so the controls stay reachable.
 - **The player** shows the Track, shuffle, previous, play and pause, next,
   repeat, a seek bar, the volume, and the time.
   - **Under the title, the song's artists and its album are links** to their

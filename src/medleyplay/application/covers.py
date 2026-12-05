@@ -28,6 +28,7 @@ from medleyplay.persistence.schema import (
     ArtistPictureSearchRow,
     ArtistRow,
     ImageLinksRow,
+    LibraryArtistProfileRow,
     TrackValueRow,
 )
 
@@ -147,6 +148,13 @@ class CoverService:
             named.update(
                 db.scalars(
                     select(ArtistHouseholdRow.photo).where(ArtistHouseholdRow.photo.is_not(None))
+                )
+            )
+            named.update(
+                db.scalars(
+                    select(LibraryArtistProfileRow.photo).where(
+                        LibraryArtistProfileRow.photo.is_not(None)
+                    )
                 )
             )
             named.update(

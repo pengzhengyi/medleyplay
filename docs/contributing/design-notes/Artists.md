@@ -420,9 +420,9 @@ used, and one used becomes the household's photo.
 - **Dismissed for good:** a picture dismissed is kept in `artist_picture_search`
   (`dismissed`) and never suggested again, even when the pictures are found again, as
   a cover is named by its bytes; the next likeliest is suggested instead, if one is.
-- **Replaced from the page:** a linked artist's photo, or its album covers while it
-  has none, shows *Save* and *Replace* on hover, as in the artist's editor, opening
-  the photo editor without *Edit details*.
+- **Replaced from the page:** the picture controls offer *Add a photo* on the
+  mosaic or initial and *Replace the photo* when a photo is shown. They open
+  the photo editor without *Edit details*, even for an unlinked Library artist.
 - **Looked up without anyone asking:** Settings → Deezer → *Look up photos of artists
   with none* (`find_artist_photos`) chooses which artists linked to MusicBrainz with
   no photo, and never looked up, Deezer is asked about on its own: those of the song
@@ -572,7 +572,7 @@ not.
   search for the MusicBrainz id), and a Rate Your Music search for its name, each
   in a new tab. The links ask nothing of those sites; the household opens them. A
   name not linked yet offers *Link it to an artist*, which opens Clean up.
-- **Edit details** on a linked artist's page opens *Edit artist*: its photo, with
+- **Edit details** on the artist's page opens *Edit artist*: its photo, with
   where it is from (*From Wikidata* or *Yours*), to replace in the picture editor
   ([Track details](Track%20details.md#replacing-a-cover-or-a-photo)), uploading one
   or asking an AI model, or, when it is the household's, remove at once; *Shown as*, offering every name it goes by, with
@@ -583,7 +583,18 @@ not.
   reads its answer every 2 seconds until it comes; each
   suggestion shows beneath its field as *deepseek-flash suggests “甲壳虫乐队”*, its
   reason and model in the tooltip, with *Use*, until the field says the same. Why
-  an asking failed shows beside *Ask AI*.
+  an asking failed shows beside *Ask AI*. An unlinked artist supports upload,
+  name, and note edits without provider lookups.
+- [**Auto-Match lyrics**](Lyrics.md#auto-match-from-the-artist-page) beside
+  **Edit details** opens a review of the artist's songs before matching.
+- **Household details belong to the Library artist ID.** They do not change
+  written credits or album covers. Linked artists use the same profile;
+  clearing a household photo reveals the provider photo or the placeholder,
+  never an earlier household upload. A namesake with no songs can keep its
+  profile for explicit reassignment; new imports do not take that profile by
+  name alone. Joining whole artists combines nonconflicting household fields
+  and refuses a join that would overwrite different values. Assigning only
+  some albums does not transfer a profile.
 - **Two artists of one name are two:** in the Artists view, each a tile of its own,
   the two told apart by the album most of their songs are on (*on Blue Night*);
   each with its own page, opened by its id, listing only its own songs; and each its
@@ -610,7 +621,7 @@ not.
 | `POST /api/artist-splits/split` | Signed in | Split up to 500 names into the artists each lists; 422 for a name naming one |
 | `POST /api/artist-splits/keep` | Signed in | Keep up to 500 names as written |
 | `POST /api/artist-splits/forget` | Signed in | Forget what was decided for up to 500 names, so each is offered again |
-| `GET /api/artist-names` | Signed in | Every name, most Tracks first: its Tracks, whether it may be looked up, its link, what MusicBrainz answered and when, the suggestion, whether it is being asked now, and the ids of the Library's artists it names, its first first; and every artist those name, with its aliases, and its Wikidata page and photo once Wikidata has answered |
+| `GET /api/artist-names` | Signed in | Artist names, their Track counts, links, lookup results, suggestions, and Library artist IDs. The answer includes known artists with their aliases and provider details, and `profiles` keyed by Library artist ID. |
 | `POST /api/artist-names/look-up` | Signed in | Ask about up to 500 names at once; each not linked, and that may be looked up, gets a Job. Answers how many were asked about, or 409 while the `musicbrainz` plugin is off |
 | `PUT /api/artist-names/link` | Signed in | Link a name to an artist MusicBrainz named, or to none, and ask Wikidata the artist's names; 404 for an artist never named |
 | `POST /api/artist-names/recommend` | Signed in | Ask an AI model about up to 500 names looked up and not linked; answers how many were asked about, or 409 while the `ai-details` plugin is off, no AI provider is set up, or a model is asked already |

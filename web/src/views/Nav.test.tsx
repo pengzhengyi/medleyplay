@@ -4,8 +4,14 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { moved, resetRailOrder, setRailOrder, DEFAULT_RAIL_ORDER } from "../railOrder";
+import { railEntriesIn } from "./railViews";
 import { LanguageSelect } from "./LanguageSelect";
 import { Nav } from "./Nav";
+
+vi.mock("./railViews", async (original) => {
+  const actual = await original<typeof import("./railViews")>();
+  return { ...actual, railEntriesIn: vi.fn(actual.railEntriesIn) };
+});
 
 /** The names of the rail's links, in order. */
 const railNames = () => screen.getAllByRole("link").map((link) => link.textContent);
@@ -15,6 +21,17 @@ afterEach(() => {
 });
 
 describe("moving between views", () => {
+  it("reuses the rail when its navigation inputs are unchanged", () => {
+    const props = { route: { view: "library" } as const, toDo: 2 };
+    const view = render(<Nav {...props} />);
+    vi.mocked(railEntriesIn).mockClear();
+
+    view.rerender(<Nav {...props} />);
+
+    expect(railEntriesIn).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Clean up, 2 to clean up" })).toBeVisible();
+  });
+
   it("gives a movable link localized keyboard instructions without changing its destination", async () => {
     render(<Nav route={{ view: "library" }} />);
     const albums = screen.getByRole("link", { name: "Albums" });

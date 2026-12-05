@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- In **Fill from a list**, use labeled pipe or tab fields in any order.
+  The editor shows inferred time, title, and artist labels and underlines
+  the parts of each line that need correction.
+
 - Save launch profiles with a Library path, port, and optional macOS Share
   helper. `server start --profile NAME` reuses the saved setup.
+- On macOS, use `--shareable` to prepare LAN sharing with the helper at the
+  recommended location, or `--share-helper PATH` for a custom location.
+  Profile help explains what gets saved for the next launch.
 - On a Mac with the Share helper enabled, `share start` detects an
   unambiguous private LAN address. Supply an address when more than one is
   available. Existing sharing permissions still apply.
@@ -119,6 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   choose whether to confirm first (the default) or search directly.
 - Select **Auto-Match lyrics** beside the edit pencil on a named album to match
   its songs. Review and save ready lyrics without editing the song list.
+- On an artist page, select **Auto-Match lyrics** beside **Edit details** to
+  review that artist's songs and confirm a match. Existing lyrics are kept.
 - **Auto-Match lyrics** looks for the same recording and duration, keeps the
   original sung language, and prefers an available paired translation in your
   interface language when the recording and timing fit equally well.
@@ -848,7 +857,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opened sooner.
 - Shorter waits when choosing a song in Up next or a song list, including songs
   within an album. Playback requests start before the queue redraw, while the
-  Library reuses unchanged rows and avoids work for closed song menus.
+  Library reuses unchanged rows and navigation controls, avoids work for closed
+  song menus, and prepares artist pages with less repeated work. Artist and album
+  pages stay current. See
+  [page lookahead](docs/contributing/design-notes/Web%20client.md#page-lookahead)
+  and [navigation reuse](docs/contributing/design-notes/Web%20client.md#playback-independent-navigation).
 - Minimize **Up next** to see just the next queued song or the latest play.
   Expand it to see the full list. On small screens, the queue stays above the
   player even when the controls wrap.
@@ -858,9 +871,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supporting Library reads use lower browser priority, so opening an editor can
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.
-- Large album galleries open sooner while keeping kind and lyrics labels current.
-  Album and artist cards also reuse repeated song-count and duration labels;
-  every card remains available to navigation and browser search.
+- Large album galleries open faster while keeping full-catalog Search, playback,
+  and keyboard navigation. **Show all albums** restores the complete list
+  for reading tools and browser Find; otherwise Find covers mounted cards.
+  Kind, lyrics, and duration labels remain current.
 - Lazy-loaded editors and views show useful controls sooner after their code
   loads, whether preloaded or opened while loading. Drafts and load recovery
   remain intact.
@@ -883,8 +897,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit details has a compact cross beside the album fold arrow to mark a song
   as a single. It asks for confirmation and leaves the change unsaved until
   **Save**; stored metadata and files are not deleted.
-- Large album galleries open faster while keeping every album and the same
-  keyboard navigation.
 - The Library/Bilibili toggle sits to the left of the search field.
 - In **Clean up → Missing artist or album**, **Ask AI** and **Ask again**
   now sit alongside **Use**, **Edit**, and **Skip**.
@@ -1079,6 +1091,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Add or replace an artist photo and edit the artist's display name and note
+  without linking the artist to MusicBrainz first. Album covers stay unchanged.
+
+- Now Playing separates artist credits with space instead of commas and keeps
+  each artist's favorite heart beside their name.
+- When the tabs don't fit in the expanded queue, use a selector to switch
+  between **Up next** and **History** without collapsing the queue.
 - Cover thumbnails are made once more, replacing any magenta and green striped
   ones that a Mac app built from source on an Intel Mac made, which browsers kept.
 - Failed sign-ins count per username and address, so the account's owner can

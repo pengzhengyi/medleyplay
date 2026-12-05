@@ -268,8 +268,15 @@ def share_command(data_dir: Path, request: ShareRequest) -> ShareReply:
             client.sendall(request.model_dump_json(exclude_none=True).encode() + b"\n")
             with client.makefile("rb") as stream:
                 return ShareReply.model_validate_json(stream.readline(_CONTROL_LIMIT))
-    except (OSError, ValidationError) as error:
-        message = "Start medleyplay with --share-app before running a LAN sharing command."
+    except OSError as error:
+        message = (
+            "Could not reach LAN sharing controls for this Library. Check the running server "
+            "and its data folder. If it started without a Share helper, restart it with "
+            "--shareable or --share-helper PATH."
+        )
+        raise ConfigError(message) from error
+    except ValidationError as error:
+        message = "The server returned an invalid LAN sharing response. Check its status."
         raise ConfigError(message) from error
 
 

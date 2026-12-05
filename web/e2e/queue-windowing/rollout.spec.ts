@@ -162,6 +162,80 @@ test("minimizing a windowed queue preserves fallback mode and compact menu actio
   await expect(queue.getByRole("listitem")).toHaveCount(500);
 });
 
+test("a narrow expanded queue switches to a selector without collapsing its contents", async ({
+  page,
+}) => {
+  await page.route("**/api/me/preferences", (route) =>
+    route.fulfill({ json: { history_length: 50, revision: 1 } }),
+  );
+  await page.route("**/api/plays?limit=50", (route) => route.fulfill({ json: [] }));
+  await page.goto("/queue-windowing.html?resize=1");
+  const queue = page.locator("#queue");
+  const select = queue.getByRole("combobox", { name: "Up next or History" });
+  const firstTab = queue.getByRole("tab", { name: "Up next" });
+  await firstTab.focus();
+
+  await queue.evaluate((panel) => {
+    panel.style.width = "16.75rem";
+  });
+
+  await expect(select).toBeFocused();
+  await expect(select).toHaveValue("queue");
+  await expect(queue.getByRole("tablist")).toHaveCount(0);
+  await expect(queue.getByRole("button", { name: "Show all", exact: true })).toBeVisible();
+  const aligned = await queue.locator("header").evaluate((header) => {
+    const selectBox = header.querySelector("select")?.getBoundingClientRect();
+    const next = header.querySelector(".queue-actions")?.getBoundingClientRect();
+    return (
+      selectBox !== undefined &&
+      next !== undefined &&
+      selectBox.right <= next.left &&
+      Math.abs(selectBox.top + selectBox.height / 2 - (next.top + next.height / 2)) < 1
+    );
+  });
+  expect(aligned).toBe(true);
+
+  await select.selectOption("history");
+  await expect(select).toHaveValue("history");
+  await expect(queue.getByText("Nothing played yet.")).toBeVisible();
+  await expect(queue.getByRole("tabpanel")).toHaveCount(0);
+
+  await queue.evaluate((panel) => {
+    panel.style.removeProperty("width");
+  });
+
+  await expect(queue.getByRole("tab", { name: "History" })).toBeFocused();
+  await expect(queue.getByRole("tabpanel", { name: "History" })).toBeVisible();
+  await expect(select).toHaveCount(0);
+});
+
+test.describe("the queue on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 800 } });
+
+  test("keeps the localized expanded selector and actions reachable with enlarged text", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("medleyplay.language", "zh-Hans");
+    });
+    await page.goto("/queue-windowing.html?resize=1");
+    const queue = page.locator("#queue");
+    await queue.evaluate((panel) => {
+      document.documentElement.style.fontSize = "24px";
+      panel.style.width = "calc(100vw - 1rem)";
+    });
+
+    const select = queue.getByRole("combobox", { name: "选择接下来播放或历史记录" });
+    await expect(select).toHaveValue("queue");
+    await expect(queue.getByRole("button", { name: "最小化队列" })).toBeInViewport();
+    await expect(queue.getByRole("button", { name: "显示全部", exact: true })).toBeVisible();
+    await expect.poll(async () => (await select.boundingBox())?.width ?? 0).toBeGreaterThan(140);
+    await expect
+      .poll(() => queue.locator("header").evaluate((head) => head.scrollWidth - head.clientWidth))
+      .toBeLessThanOrEqual(1);
+  });
+});
+
 async function clickWithoutFocus(control: Locator) {
   await control.evaluate((element) => {
     (element as HTMLButtonElement).click();

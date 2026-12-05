@@ -356,12 +356,14 @@ def test_an_artist_with_no_photo_is_listed_with_its_songs_until_looked_up(
     enriching: Enriching,
 ) -> None:
     _photo_dropped(enriching)
+    (library_id,) = enriching.artists.names().names[0].artist_ids
 
     missing = enriching.artist_pictures.missing()
 
     assert missing == (
         MissingPhoto(
             artist_id=BEATLES,
+            library_artist_id=library_id,
             name="The Beatles",
             songs=1,
             suggested=None,

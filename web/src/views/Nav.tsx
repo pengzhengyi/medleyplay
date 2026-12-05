@@ -32,7 +32,7 @@ import {
   SignOutIcon,
 } from "@phosphor-icons/react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import type { ReactNode } from "react";
+import { type ReactNode, memo } from "react";
 
 import { type RailView, setRailOrder, useRailOrder } from "../railOrder";
 import { type RailEntry, type Top, railAnnouncements, railEntriesIn } from "./railViews";
@@ -66,7 +66,7 @@ export interface NavAccount {
  * With `onToggle`, a rail that shows its names, or not while `collapsed`; with
  * `onMinimize`, one that minimizes to the view shown, as it is while `minimized`.
  */
-export function Nav({
+export const Nav = memo(function Nav({
   route,
   toDo = 0,
   collapsed = false,
@@ -212,7 +212,7 @@ export function Nav({
       )}
     </nav>
   );
-}
+});
 
 /** The view shown, opening a menu of every view, and Sign out at its foot. */
 function ViewMenu({

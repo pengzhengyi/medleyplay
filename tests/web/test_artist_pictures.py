@@ -235,6 +235,7 @@ def test_an_artist_with_no_photo_is_listed_as_missing_one(
         "artists": [
             {
                 "artist_id": "b10bbbfc",
+                "library_artist_id": artist_id,
                 "name": "The Beatles",
                 "songs": 1,
                 "suggested": None,

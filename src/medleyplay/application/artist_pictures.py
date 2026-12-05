@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
 from medleyplay.application.ai import is_set_up, provider_named
+from medleyplay.application.artist_profiles import linked_household
 from medleyplay.application.jobs import JobKind, JobService, Lane
 from medleyplay.application.plugins import PluginService
 from medleyplay.application.scan_covers import NotACoverError, keep_copy
@@ -42,9 +43,9 @@ from medleyplay.domain.jobs import Job, JobState, failure_shown_to
 from medleyplay.domain.settings import PhotoSearch
 from medleyplay.persistence.schema import (
     ArtistAliasRow,
-    ArtistHouseholdRow,
     ArtistPictureSearchRow,
     ArtistRow,
+    LibraryArtistProfileRow,
     LibraryArtistRow,
     TrackArtistRow,
     TrackRow,
@@ -188,6 +189,7 @@ class MissingPhoto:
     """
 
     artist_id: str
+    library_artist_id: str
     name: str
     songs: int
     suggested: str | None
@@ -335,13 +337,14 @@ class ArtistPictureService:
             names = {artist_id: every_name_of(db, artist_id) for artist_id in songs}
         finding = self._jobs.active_targets(FIND_PICTURES_KIND)
         found: list[MissingPhoto] = []
-        for artist_id, count in songs.items():
+        for artist_id, (library_id, count) in songs.items():
             row = rows.get(artist_id)
             pictures = () if row is None else _pictures_of(row)
             pick = None if row is None else _pick_of(row, pictures)
             found.append(
                 MissingPhoto(
                     artist_id=artist_id,
+                    library_artist_id=library_id,
                     name=named[artist_id],
                     songs=count,
                     suggested=_suggested(names[artist_id], row, pick),
@@ -403,7 +406,7 @@ def _name_of(db: Session, artist_id: str) -> str:
     if artist is None:
         message = "There is no such artist."
         raise NotFoundError(message)
-    household = db.get(ArtistHouseholdRow, artist_id)
+    household = linked_household(db, artist_id)
     shown = household.shown_as if household is not None else None
     return (shown or artist.name).strip()[:MAX_NAME] or artist.name[:MAX_NAME]
 
@@ -442,22 +445,32 @@ def _suggested(
     return None if likeliest is None else left[likeliest].cover
 
 
-def _without_photo(db: Session, track_ids: list[int] | None) -> dict[str, int]:
+def _without_photo(db: Session, track_ids: list[int] | None) -> dict[str, tuple[str, int]]:
     """Return the artists linked to MusicBrainz with no photo, and how many songs each has.
 
     With `track_ids`, only the artists of those songs.
     """
     bound = (
-        select(LibraryArtistRow.musicbrainz_id, func.count(func.distinct(TrackArtistRow.track_id)))
+        select(
+            LibraryArtistRow.musicbrainz_id,
+            LibraryArtistRow.id,
+            func.count(func.distinct(TrackArtistRow.track_id)),
+        )
         .join(TrackArtistRow, TrackArtistRow.artist_id == LibraryArtistRow.id)
         .join(ArtistRow, ArtistRow.id == LibraryArtistRow.musicbrainz_id)
-        .outerjoin(ArtistHouseholdRow, ArtistHouseholdRow.artist_id == ArtistRow.id)
-        .where(ArtistRow.photo.is_(None) & ArtistHouseholdRow.photo.is_(None))
-        .group_by(LibraryArtistRow.musicbrainz_id)
+        .outerjoin(
+            LibraryArtistProfileRow, LibraryArtistProfileRow.artist_id == LibraryArtistRow.id
+        )
+        .where(ArtistRow.photo.is_(None) & LibraryArtistProfileRow.photo.is_(None))
+        .group_by(LibraryArtistRow.musicbrainz_id, LibraryArtistRow.id)
     )
     if track_ids is not None:
         bound = bound.where(TrackArtistRow.track_id.in_(track_ids))
-    return {artist_id: count for artist_id, count in db.execute(bound) if artist_id is not None}
+    return {
+        artist_id: (library_id, count)
+        for artist_id, library_id, count in db.execute(bound)
+        if artist_id is not None
+    }
 
 
 def _picked_among(row: ArtistPictureSearchRow, found: tuple[FoundPicture, ...]) -> bool:
@@ -481,7 +494,7 @@ def _pick_of(row: ArtistPictureSearchRow, found: tuple[FoundPicture, ...]) -> Pi
 def every_name_of(db: Session, artist_id: str) -> list[str]:
     """Return every name the artist goes by: the household's for it, MusicBrainz's, and aliases."""
     artist = db.get_one(ArtistRow, artist_id)
-    household = db.get(ArtistHouseholdRow, artist_id)
+    household = linked_household(db, artist_id)
     aliases = db.scalars(select(ArtistAliasRow.name).where(ArtistAliasRow.artist_id == artist_id))
     shown = [household.shown_as] if household is not None and household.shown_as else []
     return [*shown, artist.name, artist.sort_name, *aliases]

@@ -1,11 +1,13 @@
 # Browser responsiveness
 
 > [!NOTE]
-> **Implemented.** The Albums gallery skips offscreen rendering.
-> Albums and Artists reuse unchanged cards during playback, keeping
-> their complete lists and existing controls.
+> **Implemented; performance retention approved.** Albums uses windowed rows,
+> with **Show all albums** for complete-list reading.
+> The Artists list stays complete. Both reuse unchanged cards during playback.
 > The first Library startup sequence is unchanged.
 > Gallery renders also reuse repeated count-and-duration labels.
+> [Windowed Albums](#windowed-albums) has maintainer approval to ship with
+> manual screen-reader review outstanding. Current-revision CI still gates merge.
 
 ## Contents
 
@@ -18,16 +20,18 @@
 - [Artist contents during playback](#artist-contents-during-playback)
 - [Gallery first render](#gallery-first-render)
 - [Shared translation for kind marks](#shared-translation-for-kind-marks)
+- [Windowed Albums](#windowed-albums)
 - [Further investigations](#further-investigations)
 - [References](#references)
 
 ## Scope
 
-Reduce unnecessary layout and painting in Albums, and repeated card
-rendering in Albums and Artists. Keep every card in the DOM, in the same
-order, with the same links, counts, favorites, and playback actions.
-Do not paginate the catalog,
-change its API, or introduce a rendering dependency.
+Reduce unnecessary card construction, layout, and painting while keeping
+complete catalog data, ordering, links, favorites, and playback actions.
+The containment sections describe the full-list Albums renderer, available
+through **Show all albums**. The [windowed renderer](#windowed-albums) owns
+default Albums mounting; Artists and Search keep complete lists.
+Neither approach paginates catalog data or changes its API.
 
 [First Library load](First%20Library%20load.md) owns the startup sequence.
 [Web client](Web%20client.md#search) owns search behavior.
@@ -36,7 +40,7 @@ Those behaviors are not changed by this component.
 
 ## Album rendering
 
-The Albums view opts its shared list component into deferred rendering.
+The **Show all albums** mode opts its full-list component into deferred rendering.
 Search-result album lists do not opt in. Artists, artist-name choosers,
 Playlists, Radio, and the virtualized Songs table do not use this containment.
 The opt-in uses a CSS class, not translated labels.
@@ -133,7 +137,7 @@ They are not measurements from physical phones or other browser engines.
 
 ## Crosscheck
 
-- [x] Keep the complete Albums list and whole-catalog playback actions.
+- [x] Keep the complete list in full-list mode and whole-catalog playback actions.
 - [x] Skip offscreen album rendering without changing first-card layout.
 - [x] Preserve keyboard focus, hover feedback, favorites, and navigation.
 - [x] Exercise resizing and enlarged text without a fixed card-height guess.
@@ -208,7 +212,8 @@ gallery-mount improvement is claimed.**
 
 ### Rendering boundary
 
-The implementation stays local to `Views.tsx`:
+The Albums shell lives in `Views.tsx`; `AlbumList.tsx` owns its complete
+card list. Windowed mounting is described [below](#windowed-albums).
 
 | Part | Implementation | What stays live |
 | --- | --- | --- |
@@ -235,9 +240,9 @@ updates replace their input data rather than mutating it. Changes to the
 current or next track may still rebuild the derived album list; removing
 that occasional work is outside this component.
 
-Every card and the existing CSS containment stay in place. There is no
-virtualization, pagination, translated-string cache, whole-`CurrentView`
-cache, or player state ownership change. Artist-card reuse is described
+The complete-list renderer keeps every card and its CSS containment.
+It owns neither a persistent translated-string cache nor player state.
+Artist-card reuse is described
 [separately](#artist-contents-during-playback).
 
 ### Playback validation
@@ -394,12 +399,13 @@ separate candidates, not part of this change.
 
 > [!NOTE]
 > **Implemented.** Reuse repeated count-and-duration labels within one
-> render. Every card and its complete contents remain in the first DOM update.
+> render of the mounted cards.
 
-The Albums and Artists galleries construct every card before showing the
-first one. Reusing lists avoids repeated work during playback, but does not
-avoid this first-mount cost. CSS containment skips browser rendering,
-not React element construction or text formatting.
+The full-list Albums and Artists renderers construct every card before
+showing the first one. Reusing lists avoids repeated work during playback,
+but does not avoid this first-mount cost. CSS containment skips browser
+rendering, not React element construction or text formatting.
+Windowed Albums limits construction as described [below](#windowed-albums).
 
 This change targets repeated formatting, not all card construction.
 Individual pages,
@@ -617,8 +623,9 @@ expanding it into a shared-label provider or changing gallery access.
 `KindMarkWithWords` takes a required `t: Words` and retains the current
 rendering and lyrics-context read. `KindMark` is a small wrapper that
 obtains `useWords` and delegates to that renderer.
-`AlbumList` already subscribes for its metadata labels; it passes that
-translator to `KindMarkWithWords`. Other callers keep using `KindMark`.
+`AlbumList` and `WindowedAlbums` subscribe for their metadata labels; their
+shared `AlbumLink` passes that translator to `KindMarkWithWords`.
+Other callers keep using `KindMark`.
 An internal props type keeps the two component signatures consistent.
 
 Language changes still reach album marks through the gallery, while
@@ -668,6 +675,369 @@ timings are not compared with Linux timings. Neither the build-only
 prototype nor the blocked local control starts substitute for the
 complete hosted matrix. No startup or INP improvement is claimed.
 
+## Windowed Albums
+
+> [!NOTE]
+> **Implemented; performance retention approved.** Render the visible album rows and a nearby
+> buffer instead of constructing every card before the first useful frame.
+> In-app Search remains authoritative for the whole catalog. Browser Find
+> searches only mounted cards. Independent correctness and retention reviews
+> are approved. The maintainer accepts the remaining manual screen-reader review
+> risk; no actual screen-reader interaction review is claimed.
+
+### Goal and boundary
+
+Reduce Albums opening time and mounted-card count as the catalog grows,
+without replacing continuous page scrolling. The complete filtered album
+array stays in memory. Search, counts, order, Play, and Shuffle use their
+existing data and actions, never the mounted subset.
+
+Only the `albums` route, including its artist filter, opts in. Search
+results, Artists, artist-name choosers, individual album pages, Playlists,
+Radio, and the Songs table keep their renderers. No server pagination,
+router replacement, new package, or first-Library startup change is included.
+
+The implementation uses the existing `@tanstack/react-virtual` dependency.
+Its window scrolling adapter already serves `TrackTable`; its measurement and
+range APIs cover the required mechanism. The gallery behavior is exercised in the real browser. API fit and
+correctness checks do not by themselves establish a performance improvement.
+
+### Rendering and geometry
+
+A **row** is a consecutive group of albums that fits the current column
+count. A **window** is the visible rows, the nearby buffer, and the rows
+retained for keyboard access. An **anchor** identifies the first unobscured
+album, its fallback index, and its offset below the sticky header.
+
+```mermaid
+flowchart LR
+  D["Complete filtered album array"] --> R["Responsive rows"]
+  W["Gallery width and CSS dimensions"] --> R
+  R --> V["Window virtualizer"]
+  P["Page viewport and gallery offset"] --> V
+  F["First, last, focused, and requested rows"] --> V
+  V --> C["Mounted rows and album links"]
+  C --> M["Measured row heights"]
+  M --> V
+  D --> A["Counts and existing playback actions"]
+```
+
+Virtualize vertically by complete rows, not by independent columns or
+masonry lanes. Each rendered row uses CSS Grid in the existing left-to-right
+order. The page remains the scroll container; there is no nested scrollbar.
+A sized list container reserves the estimated total height, and rendered
+rows occupy their corresponding vertical positions within it. Every row
+has exactly the computed number of equal-width columns, including a partial final row.
+The `gap` supplied to the adapter equals the CSS row gap.
+
+CSS remains the owner of minimum card width, gaps, padding, and line
+heights. Expose the existing desktop and phone minimum widths as CSS
+variables rather than copying breakpoints into TypeScript. Observe the
+gallery's content width, including changes caused by the navigation rail.
+Derive columns from that width, the resolved minimum width, and the gap,
+with at least one column. Rendering and estimation use the same values.
+Resolve `rem` lengths through a small CSS sizing probe with a computed
+pixel width; do not parse `10rem` as ten pixels. Observe that probe as well
+as the gallery, since root text-size changes can alter columns without
+changing the gallery's pixel width. Font loading also invalidates geometry.
+
+Maintain `scrollMargin` from the gallery's document offset, including
+header notices, wrapped controls, and filter changes. Read the sticky
+header and bottom player/navigation bounds for `scrollPaddingStart` and
+`scrollPaddingEnd`; a focused album must not be hidden by those controls.
+Apply the same margins to keyboard-focused links so native Tab moves also
+clear the fixed bars, leaving space for the focus outline.
+Anchor offsets are relative to that unobstructed viewport. Recalculate
+these bounds on relevant layout changes, not on every card's render.
+
+Start with a geometry estimate from the square cover and the existing
+single-line title and metadata. Measure only rendered rows through the
+virtualization component's `measureElement`; font or text-size changes invalidate affected
+measurements. Width or column-count changes invalidate row geometry and
+restore the anchor. Do not mount hidden cards to measure them, collapse the
+container while recalculating, or apply `content-visibility` to measured rows.
+The full-list renderer keeps its existing containment.
+
+Use two buffer rows above and below the viewport. The retention comparison
+keeps this value fixed; it is not a universal low-end-device performance claim.
+Always retain the first and last rows for native keyboard entry. The mounted
+set is the union of visible and buffer rows, both boundary rows, one focused
+row, and one pending navigation row, without duplicates. This constant
+extra work preserves entry and exit without hidden focus guards. Only the
+explicit full-list mode mounts every row regardless of the viewport.
+
+| Part | Responsibility and boundary |
+| --- | --- |
+| `Albums` | Own complete data and existing playback controls; key the gallery by Account. |
+| `AlbumGallery` | Select the renderer, observe geometry, and keep the route's mode and anchor current. |
+| `AlbumLink` | Keep the cover, favorite badge, kind mark, translated labels, and destination identical in both modes. |
+| `WindowedAlbums` | Own responsive rows, virtualizer, measurements, and mounted-card focus transitions. Keep TanStack types here. |
+| `AlbumPositions` | Keep bounded route records outside the route-keyed fragment, scoped to the Account. Restore scroll, not focus, on a revisit. |
+| `AlbumList` | Remain the full-list renderer for Search and the explicit compatibility mode. |
+
+Do not turn this first component into a generic gallery framework. Artist
+adoption is a later measured decision. Keep the shared translator and
+lyrics-context behavior described above. Scrolling must not rebuild
+complete-catalog labels or playback arrays.
+Extend card and favorite selectors such as `.groups li` to cover the
+windowed list items as well. Preserve the full-list selectors and appearance;
+the shared link renderer alone does not account for wrapper-dependent CSS.
+
+### Links, keyboard access, and full-list mode
+
+Keep list semantics rather than introducing an interactive ARIA grid.
+The windowed container is a named `role="list"`; row wrappers are
+presentational, and cards are `role="listitem"` with their one-based
+`aria-posinset` and full filtered `aria-setsize`. Each card keeps an ordinary
+anchor. Use valid wrapper markup rather than inserting row `div` elements directly
+into a native `ul`. These attributes describe position; they do not make
+unmounted cards available to screen-reader browse commands.
+
+Mounted links stay in logical album order and remain ordinary tab stops.
+Tab entry from before the gallery reaches the first album; reverse entry
+from after it reaches the last, even when the page is scrolled midway.
+This matches the complete list and makes reversing the entry key exit
+immediately. Both boundary rows stay mounted for this reason.
+
+Tab and Shift+Tab from an album target the adjacent album in the complete
+filtered order, not the next mounted DOM sibling. Let the browser handle
+the move normally only when that logical neighbor is mounted;
+when the next album is absent, prevent that one Tab move, mount its row,
+then scroll and focus its link after commit. At the first and last album,
+leave Tab to move outside the gallery normally. Do not intercept modified
+link activation or introduce arrow, Home, End, or Page key bindings.
+Existing player shortcuts retain their ownership.
+
+Pin the row containing actual DOM focus even when the user scrolls far
+away; render pinned and visible rows in logical order. A pending focus
+request records album identity and data generation, not just a row index.
+Cancel it when the route, filter, Account, or requested album changes,
+or when the user moves focus elsewhere. Preserve focus across row regrouping
+only if it was inside the gallery; passive updates must not steal focus.
+If another Tab arrives before the pending target commits, advance from
+that target in the requested direction, not from stale DOM focus. Resolve
+each target against the current array. Reaching an outer boundary first
+commits and focuses the endpoint; the next Tab exits natively. A generation
+is a counter changed when the ordered album identities change.
+Route or Account changes replace the gallery and discard its pending work;
+content-only updates do not discard a valid request.
+
+Provide a visible **Show all albums** toggle before every nonempty Albums
+list. Its visibility never depends on the current scroll range. When pressed,
+it selects the existing full list and exposes `aria-pressed="true"`; pressing
+it again restores windowing. Keep its label and DOM element stable.
+Associate short help: "Full list for reading tools; slower for large libraries."
+Activation keeps the toggle focused and visible; it does not restore a distant
+album anchor behind that control. Passive revisits still restore the saved
+mode and anchor. Do not detect assistive technology or change modes automatically.
+
+Full-list mode is both an accessible reading option and a reversible
+fallback, not the default for large catalogs. Its selection follows the
+same bounded route memory as the anchor. Search continues covering all
+albums in either mode, and native browser Find is not intercepted.
+
+### Position, updates, and failure boundaries
+
+`CurrentView` currently keys its child fragment by route, and `useRoute`
+follows hash changes without a gallery position store. Keep the new
+position records above that keyed fragment, not in a disposable album card
+or global persistent storage.
+
+Remember at most eight Albums-route records in least-recently-used order,
+keyed by `hrefOf(route)` for the Albums route, including the artist filter.
+Clear them on Account change or sign-out. A revisit restores that route's
+most recent anchor and mode; exact per-history-entry positions and restoration
+across a page reload are outside this component.
+Browser Back, an album page's Albums link, and the navigation-rail link all
+restore that same record. An entry is fresh only when no record exists.
+Revisits never restore DOM focus; the navigation control keeps it.
+
+| Event | Intended result |
+| --- | --- |
+| Fresh Albums entry, including a direct page load | Show the first rows without waiting for every card or cover to load. |
+| Leave and revisit the same Albums route | Mount the saved anchor's row and restore its viewport offset; unrelated routes do not move. |
+| Resize, zoom, font load, or rail change | Recalculate geometry and preserve the visible album anchor where space permits. |
+| Metadata, favorites, language, or lyrics update | Keep mounted contents current; newly mounted cards read the latest data. |
+| Anchor album removed or renamed | Try its identity first; otherwise use its saved index, clamped to the new filtered array. This is a positional fallback, not inferred identity. |
+| Focused album removed | Focus its surviving neighbor, or the gallery heading when empty, only if the removed card held focus. |
+| Filter change | Use that filter's own position record, or start at its beginning; never reuse another filter's row index. |
+| Empty list | Preserve the existing empty state, with no virtual rows or mode button. |
+| Initially zero-width or hidden gallery | Retain a non-collapsed loading frame and wait for positive width; do not build the full catalog as a measurement fallback. |
+| Unavailable measurement support, such as no `ResizeObserver` | Use the existing full list; no silent empty gallery or retry loop. |
+
+Album identity uses the folded artist-and-album key used for catalog grouping.
+Use that identity for React card keys too, independently of row indexes.
+Store an index only as a deletion fallback. Regrouping can still remount cards because their
+parent row changes; explicitly restore any retained focus. Row keys follow their grouped album identities, so stale sizes cannot be
+assigned to unrelated rows. Width or row-height changes clear measurements
+through `virtual.measure()` without replacing same-column row elements.
+
+Record the anchor while Albums is active, not only during unmount, when a
+hash navigation may already have moved the browser. Pause recording until
+positive geometry is available and pending restoration has settled or been
+canceled. Native `scroll` events during height changes or hash restoration
+must neither cancel restoration nor overwrite the saved anchor.
+Before recording, compare the gallery and sizing probe with the measured
+geometry. A scroll callback can observe changed CSS before the resize observer
+updates the rows; keep the last settled anchor during that interval.
+
+Apply restoration only to the active Albums generation after its target
+row is mounted. Allow one measurement correction, then stop. Explicit user
+scroll intent (wheel, touch, scrolling keys, or scrollbar pointer interaction)
+or a new user focus action cancels pending restoration; programmatic scroll
+events alone do not. Do not change global `history.scrollRestoration` or
+rewrite unrelated history state.
+
+Back, Forward, and user interruption are verified. If a route-local correction cannot reliably avoid
+browser scroll races, stop for design review rather than adding global
+router or history ownership.
+
+Cover error state currently lives in `Cover`, so remounting may retry a
+failed image. A single retry when the user returns to an unmounted card is
+allowed, consistent with reopening the current gallery. An automatic retry
+loop while stationary, or repeated visible flicker, blocks retention.
+Exercise both cases; a new cross-card failure cache needs another design
+review rather than being added silently.
+
+### Evidence and acceptance
+
+Behavior comes before timing. Keep old full-list tests for Search and
+compatibility mode; replace the default Albums all-mounted assertion with
+bounded mounting and complete-catalog reachability checks. Do not weaken
+content, link, favorite, or playback assertions.
+
+- [x] Compare every album's identity, text, cover reference, and destination
+      with the full-list baseline by scrolling through the entire catalog.
+      Timing samples check viewport parity separately, outside traversal work.
+- [x] Verify first and last albums, a partial final row, empty and one-row
+      lists, artist filtering, and Play/Shuffle's complete existing order.
+- [x] Exercise forward and reverse Tab across unmounted boundaries, entry
+      and exit, rapid repeated keys, pointer-scrolling with a focused card,
+      removal during a pending move, and modified link activation. Enter
+      a scrolled gallery from both sides and immediately reverse direction.
+- [x] Verify metadata, favorite, locale, lyrics-only, and cover updates both
+      while mounted and after scrolling away and back.
+- [x] Check Back/Forward, fresh route entry, filter changes, Account changes,
+      resize, rail width, enlarged text, and interrupted restoration.
+- [x] Preserve desktop/phone, light/dark, reduced-motion, focus-outline,
+      hover-shadow, and cover geometry without overlapping or clipped rows.
+- [ ] Complete an actual screen-reader interaction review.
+      Automated list-position and full-list checks are not a substitute.
+      The maintainer accepts shipping while this manual review remains outstanding.
+- [x] Demonstrate bounded DOM and no steadily growing listeners or retained
+      detached cards after repeated end-to-end scrolling.
+
+Use existing Vitest and Playwright tooling. Unit tests cover row grouping,
+identity changes, and pending-focus cancellation. Browser tests cover real
+measurement, scrolling, focus, and route behavior. All browser automation is
+silent and headless, with synthetic data and no household service access.
+Any interactive assistive-technology review is arranged separately.
+
+Before implementation timing, register fixed production baseline and
+candidate hashes, fixtures, viewport sizes, buffer, cache policy, and host-load
+limits. The primary case is settled Albums navigation with the existing
+7,000-track varied-duration fixture. Require seven alternating pairs,
+at least six improvements each in content, scripting, and frame opportunity,
+paired content savings
+of at least 20% and 20 ms, and at least 10% paired savings to the first
+useful frame opportunity. These are proposed retention thresholds, not
+predicted gains or CI timing assertions.
+
+Content readiness means all cards intersecting the initial physical viewport
+`[0, window.innerHeight]` have the correct links and text at their expected
+positions without overlap. Apply the same definition to both builds;
+one inserted link or the mode button is insufficient. Measure its following
+frame opportunity separately. Cover bytes need not have arrived: the
+existing square placeholders must already be correctly sized.
+DOM readiness and frame opportunities are not exact pixel presentation,
+field INP, or physical-phone performance.
+
+Use small, medium, full-album, direct-entry, Artists, and Search controls.
+Investigate control regressions exceeding both 10% and 5 ms; direct entry
+uses a 20 ms floor. Confirm suspected regressions in a preregistered
+seven-pair follow-up, keeping both cohorts. Measure scripted rapid scrolling,
+playback input response, and post-scroll mounting separately, so a faster
+opening cannot conceal worse interaction. Choose scrolling thresholds
+with the baseline trace before candidate tuning, and freeze them before
+retention runs. Playback input uses the same repeatable 10% and 5 ms control
+bar; post-scroll mounting and blank-frame limits require an explicit
+baseline-derived threshold before tuning. A repeatable small-catalog
+regression fails retention too; a new small-list bypass requires measured
+evidence and design review, not an exception after seeing final results.
+
+Retain only after independent design, implementation, evidence, and
+merge-readiness reviews. Failed behavior gates block retention even when opening
+is faster. If the gain is too small or scrolling regresses, keep the current
+renderer rather than expanding scope. This component has no hidden rollout
+flag. The maintainer approves the default with the remaining manual
+screen-reader review risk explicitly accepted. This approval does not establish
+assistive-technology usability or replace current-revision CI.
+This component does not authorize deployment or replacement of the household preview.
+
+### Windowed measurements
+
+Separate production builds use identical backend code and pinned dependencies on
+one four-core hosted Linux runner, with headless Chromium at 1280 by 844.
+Only the local-file plugin is enabled over a disposable synthetic catalog.
+Each invocation has an unrecorded warmup, fresh browser contexts, and
+alternating baseline and implementation samples. No build runs during timing.
+
+The primary catalog has 7,000 tracks with varied durations and 3,262 albums.
+Seven paired samples open Albums from a settled Library. The content measure
+checks that the initial viewport's expected cards contain text and links
+at the correct positions; it includes that bounded layout check. It is not
+the single-link insertion measure used in the earlier full-list experiments.
+
+| Albums measure | Baseline median | Implementation median | Median paired saving |
+| --- | ---: | ---: | ---: |
+| Click to viewport content | 264.9 ms | 48.6 ms | 221.2 ms (82.1%) |
+| Click to frame opportunity | 312.2 ms | 50.6 ms | 265.8 ms (84.0%) |
+| Scripting | 145.9 ms | 31.4 ms | 118.8 ms (78.9%) |
+| Initially mounted cards | 3,262 | 22 | — |
+
+Every primary content, frame, and scripting pair improves. Columns are
+separate medians; subtracting them need not give the median paired saving.
+The complete-list mode's text, image references, and destinations match
+the baseline digest. The windowed traversal checks every album separately.
+
+The same runner covers smaller and differently grouped catalogs. A
+1,906-track catalog with 885 albums saves a paired 56.8 ms of content time;
+grouping that track count into 164 full albums saves 5.1 ms. The 210-track,
+93-album control instead costs 1.1 ms more content time, below the control
+bar, while its frame opportunity improves by 5.6 ms. Direct entry to Albums
+saves a paired 239.4 ms; that control is not a general Library-startup claim.
+
+Artists stays nearly unchanged. Search keeps its complete list and includes
+the normal input debounce in its readiness measure. Its initial control
+costs a paired 25.2 ms (16.4%) more scripting, crossing the investigation bar,
+although content and frame changes are below 3%.
+A separately specified seven-pair Search follow-up on another four-core
+Linux runner costs 2.4 ms (1.5%) more scripting, 5.1 ms (1.0%) more content
+time, and 3.5 ms (0.6%) more frame time. It does not repeat the threshold
+regression. Both Search cohorts remain in the evidence; their absolute
+timings are not compared across runners. No Search improvement is claimed.
+
+Scripted jumps across the complete gallery and back have median per-sample
+95th-percentile frame gaps of 33.4 versus 16.7 ms. Local row-coverage checks
+find no uncovered or overlapping viewport areas at the sampled frames, and
+no additional settling frames are needed. These are DOM and animation-frame
+observations, not proof of exact pixel presentation or physical-wheel latency.
+Separate repeated-scroll checks show no growth in collected DOM nodes or
+listeners after garbage collection.
+
+The playback control uses real silent audio and verifies clock advancement
+and three volume decreases. Median input-to-frame opportunity is 331.4
+versus 329.7 ms, a paired 1.7 ms difference: this does not establish a
+meaningful playback-input improvement. Playback scroll gaps improve from
+116.7 to 83.4 ms without uncovered ranges.
+
+The complete matrix's observed load is 0.82–1.93, with zero CPU steal and
+baseline reference ratios within 4%. The follow-up also meets the load,
+steal, parity, and reference gates. Shared-Mac diagnostics and the incomplete
+hosted attempt are not substituted for this complete matrix. Performance
+retention is approved. Manual screen-reader review remains outstanding under
+the maintainer's accepted risk; current-revision CI still gates the new default.
+
 ## Further investigations
 
 Investigate browser work between the track response and the first playable
@@ -701,3 +1071,7 @@ catalog, not just the visible window.
   measure both startup and first-use latency.
 - [React memo](https://react.dev/reference/react/memo):
   unchanged props are required to reuse a rendered result.
+- [TanStack Virtualizer API](https://tanstack.com/virtual/latest/docs/api/virtualizer):
+  visible ranges, measurement, stable keys, and scrolling to an item.
+- [TanStack React adapter](https://tanstack.com/virtual/latest/docs/framework/react/react-virtual):
+  use the window as the scroll container without supplying replacement widgets.

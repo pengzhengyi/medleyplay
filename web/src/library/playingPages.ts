@@ -81,7 +81,7 @@ export function playingPageReader(tracks: readonly Track[], links: ArtistLinks |
         if (!name || artists.has(key)) return;
         const page = readArtist(name, bound);
         artists.set(key, page);
-        const photo = links?.photoOf(links.groupOfBound(page.name, bound));
+        const photo = links?.photoOf(links.groupOfBound(page.name, bound), bound);
         if (photo) {
           pictures.add(photo);
         } else {

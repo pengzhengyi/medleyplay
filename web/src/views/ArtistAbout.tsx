@@ -12,7 +12,7 @@ import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Trans } from "react-i18next";
 
-import { type KnownArtist, type Track, coverUrl } from "../api";
+import { type ArtistProfile, type KnownArtist, type Track, coverUrl } from "../api";
 import { initialOf } from "../format";
 import { artistMosaic, fold } from "../library/views";
 import { hrefOf } from "../routes";
@@ -84,17 +84,22 @@ export function ArtistPicture({
   name,
   songs,
   artist,
+  libraryArtistId,
+  profile,
   onPhotoUsed,
 }: {
   readonly name: string;
   readonly songs: readonly Track[];
   readonly artist: KnownArtist | undefined;
+  readonly libraryArtistId?: string | undefined;
+  readonly profile?: ArtistProfile | undefined;
   readonly onPhotoUsed?: (() => void) | undefined;
 }) {
   const t = useWords();
   const covers = artistMosaic(songs);
   const [replacing, setReplacing] = useState(false);
-  const photo = artist?.photo ?? null;
+  const photo = profile?.photo ?? artist?.photo ?? null;
+  const target = libraryArtistId ?? artist?.id;
   const mosaic = (
     <div
       className={`artist-art tiles-${String(covers.length)}`}
@@ -121,7 +126,7 @@ export function ArtistPicture({
       </div>
     );
   const framed =
-    artist === undefined || onPhotoUsed === undefined ? (
+    target === undefined || onPhotoUsed === undefined ? (
       shown
     ) : (
       <PictureFrame
@@ -138,13 +143,20 @@ export function ArtistPicture({
   return (
     <div className="artist-picture">
       {photo === null && artist !== undefined && onPhotoUsed !== undefined ? (
-        <SuggestedPhoto artistId={artist.id} name={name} fallback={framed} onUsed={onPhotoUsed} />
+        <SuggestedPhoto
+          artistId={artist.id}
+          profileId={libraryArtistId ?? artist.id}
+          name={name}
+          fallback={framed}
+          onUsed={onPhotoUsed}
+        />
       ) : (
         framed
       )}
-      {replacing && artist !== undefined && onPhotoUsed !== undefined && (
+      {replacing && target !== undefined && onPhotoUsed !== undefined && (
         <ArtistPhotoEditor
-          artistId={artist.id}
+          artistId={target}
+          providerArtistId={artist?.id ?? null}
           name={name}
           shown={photo}
           onChanged={onPhotoUsed}
@@ -165,10 +177,12 @@ export function ArtistFacts({
   name,
   artist,
   toLink,
+  note,
 }: {
   readonly name: string;
   readonly artist: KnownArtist | undefined;
   readonly toLink: boolean;
+  readonly note?: string | null | undefined;
 }) {
   const t = useWords();
   const others = artist === undefined ? [] : otherNames(artist, name);
@@ -176,10 +190,11 @@ export function ArtistFacts({
   const hidden = allNames ? 0 : Math.max(0, others.length - NAMES_SHOWN);
   const photo = artist?.photo ?? null;
   const credit = overHttps(artist?.photo_page ?? null);
+  const about = note ?? artist?.about;
   return (
     <section className="artist-facts" aria-label={t("About the artist")}>
       {artist !== undefined && <p className="artist-who">{describe(artist)}</p>}
-      {artist?.about != null && <p className="artist-note">{artist.about}</p>}
+      {about != null && <p className="artist-note">{about}</p>}
       {others.length > 0 && (
         <p className="artist-names">
           {t("Goes by {{names}}", {

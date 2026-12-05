@@ -104,6 +104,50 @@ const TWO_JAYS = twoJaysNames();
 const JAYS_SONGS = twoJaysSongs();
 
 describe("two artists of one name", () => {
+  it("uses an uploaded photo only for the Library artist it belongs to", () => {
+    const links = linksOf(
+      {
+        ...TWO_JAYS,
+        profiles: {
+          [OTHER_JAY]: {
+            shown_as: "Jay the singer",
+            about: null,
+            photo: "jay-photo",
+            musicbrainz_id: null,
+          },
+        },
+      },
+      JAYS_SONGS,
+    );
+
+    expect(links.photoOf(links.groupOfBound("Jay", OTHER_JAY))).toBe("jay-photo");
+    expect(links.shownAsOf(links.groupOfBound("Jay", OTHER_JAY))).toBe("Jay the singer");
+    expect(links.photoOf(links.groupOf("Jay"))).toBeNull();
+  });
+
+  it("does not use a linked name's photo for a different bound artist", () => {
+    const first = artistIdOf("Jay");
+    const provider = knownArtistOf("known-jay", "Jay", { photo: "jay-photo" });
+    const links = linksOf(
+      {
+        names: [{ ...artistNameOf("Jay", provider.id), artist_ids: [first, OTHER_JAY] }],
+        artists: [provider],
+        profiles: {
+          [OTHER_JAY]: {
+            shown_as: null,
+            about: null,
+            photo: null,
+            musicbrainz_id: provider.id,
+          },
+        },
+      },
+      JAYS_SONGS,
+    );
+
+    expect(links.photoOf(links.groupOfBound("Jay", first), first)).toBeNull();
+    expect(links.photoOf(links.groupOfBound("Jay", OTHER_JAY), OTHER_JAY)).toBe("jay-photo");
+  });
+
   it("keep another artist called a name apart from the name's first", () => {
     const links = linksOf(TWO_JAYS, JAYS_SONGS);
 

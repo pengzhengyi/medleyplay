@@ -19,7 +19,17 @@ from medleyplay.plugin_api import LyricsOption
 from medleyplay.programs.find_lyrics import ChooseLyricsJob, FindLyricsJob
 
 PICK_CHANGED: Final = "A lyric pick or its song changed. Review the current picks and save again."
-type PickScope = TrackId | Callable[[TrackId], bool]
+
+
+@dataclass(frozen=True)
+class ArtistPicks:
+    """The artist who started Auto-Match and a check for current song membership."""
+
+    artist_id: str
+    includes: Callable[[TrackId], bool]
+
+
+type PickScope = TrackId | Callable[[TrackId], bool] | ArtistPicks
 
 
 @dataclass(frozen=True)
@@ -45,13 +55,13 @@ class ReadyPick:
 
 
 def ready_picks(
-    db: Session, album: PickScope, choice_ids: Collection[JobId]
+    db: Session, scope: PickScope, choice_ids: Collection[JobId]
 ) -> tuple[ReadyPick, ...]:
-    """Require each choice to be the pending pick of an unchanged song of this album."""
-    return tuple(_ready_pick(db, album, job_id) for job_id in dict.fromkeys(choice_ids))
+    """Require each choice to be the pending pick of an unchanged song in scope."""
+    return tuple(_ready_pick(db, scope, job_id) for job_id in dict.fromkeys(choice_ids))
 
 
-def _ready_pick(db: Session, album: PickScope, job_id: JobId) -> ReadyPick:
+def _ready_pick(db: Session, scope: PickScope, job_id: JobId) -> ReadyPick:
     choice = db.get(JobRow, job_id)
     if choice is None or choice.kind != MATCH_CHOOSE or choice.state != JobState.SUCCEEDED:
         raise ConflictError(PICK_CHANGED)
@@ -70,7 +80,7 @@ def _ready_pick(db: Session, album: PickScope, job_id: JobId) -> ReadyPick:
     ):
         raise ConflictError(PICK_CHANGED)
     request = FindLyricsJob.model_validate(root.request)
-    if request.track_id != asked.track_id or not _in_album(db, request, album):
+    if request.track_id != asked.track_id or not _in_scope(db, request, scope):
         raise ConflictError(PICK_CHANGED)
     try:
         option = validate_match_in(db, request, asked, search)
@@ -79,9 +89,15 @@ def _ready_pick(db: Session, album: PickScope, job_id: JobId) -> ReadyPick:
     return ReadyPick(search, option)
 
 
-def _in_album(db: Session, search: FindLyricsJob, album: PickScope) -> bool:
-    if not isinstance(album, int):
-        return search.recording is not None and album(TrackId(search.track_id))
+def _in_scope(db: Session, search: FindLyricsJob, scope: PickScope) -> bool:
+    if isinstance(scope, ArtistPicks):
+        return (
+            search.recording is not None
+            and search.match_artist_id == scope.artist_id
+            and scope.includes(TrackId(search.track_id))
+        )
+    if not isinstance(scope, int):
+        return search.recording is not None and scope(TrackId(search.track_id))
     segment = None if search.match is None else db.get(SegmentRow, search.match.segment_id)
     source = None if segment is None else db.get(SourceRow, segment.album_source_id)
-    return source is not None and source.track_id == album
+    return source is not None and source.track_id == scope

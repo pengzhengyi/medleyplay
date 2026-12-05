@@ -255,6 +255,58 @@ afterEach(() => {
 });
 
 describe("album contents stay current", () => {
+  it("remembers reading mode independently for an artist-filtered Albums route", () => {
+    const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY });
+    const { rerender } = render(<CurrentView {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show all albums" }));
+
+    rerender(<CurrentView {...props} route={{ view: "albums", artist: "ryo" }} />);
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    rerender(<CurrentView {...props} />);
+
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("resets the full-list reading mode when the Account changes on the same route", () => {
+    const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY, accountId: 1 });
+    const { rerender } = render(<CurrentView {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show all albums" }));
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    rerender(<CurrentView {...props} accountId={2} />);
+
+    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("focuses the Albums heading when the focused final album disappears", async () => {
+    const props = viewPropsOf({
+      route: { view: "albums" },
+      tracks: [trackOf(1, "Melt", { artist: "ryo", album: "Supercell" })],
+    });
+    const { rerender } = render(<CurrentView {...props} />);
+    within(screen.getByRole("list", { name: "Albums" }))
+      .getByRole("link")
+      .focus();
+
+    rerender(<CurrentView {...props} tracks={[]} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Albums" })).toHaveFocus();
+    });
+  });
+
   it.each(["albums", "search"] as const)(
     "updates metadata, covers and favorites in the mounted %s gallery",
     async (view) => {
@@ -1917,6 +1969,109 @@ describe("an artist's page", () => {
     expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
   });
 
+  it("adds a photo and opens details for an unlinked Library artist", async () => {
+    const id = artistIdOf("ryo");
+    const { calls } = open(`#/artist?id=${id}`, {
+      ...withRyo(false),
+      "GET /api/artist-names": {
+        body: { names: [artistNameOf("ryo")], artists: [], profiles: {} },
+      },
+      [`PUT /api/artists/${id}/photo`]: { status: 204 },
+    });
+    const user = userEvent.setup();
+    const add = await screen.findByRole("button", { name: "Add a photo…" });
+    await user.click(add);
+    const editor = within(await screen.findByRole("dialog", { name: "Add a photo" }));
+    expect(editor.getAllByRole("tab").map((tab) => tab.textContent.trim())).toEqual(["Upload"]);
+    await user.upload(
+      editor.getByLabelText("Choose a photo file"),
+      new File(["photo"], "artist.jpg", { type: "image/jpeg" }),
+    );
+    await user.click(editor.getByRole("button", { name: "Use this photo" }));
+    await waitFor(() => {
+      expect(calls).toContain(`PUT /api/artists/${id}/photo`);
+      expect(screen.queryByRole("dialog", { name: "Add a photo" })).toBeNull();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Edit details" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit artist" }));
+    expect(details.getByRole("combobox", { name: /Shown as/u })).toBeEnabled();
+    expect(details.queryByRole("button", { name: "Ask AI" })).toBeNull();
+  });
+
+  it("uses the artist's server roster and waits for consent even with direct album matching", async () => {
+    const id = artistIdOf("ryo");
+    const url = `/api/artists/${id}/lyrics-match`;
+    const roster = [
+      { id: 1, title: "Melt" },
+      { id: 999, title: "New collaboration" },
+    ];
+    const started: unknown[] = [];
+    const { calls } = open(`#/artist?id=${id}`, {
+      ...withRyo(false),
+      "GET /api/features": {
+        body: { multiple_accounts: false, providers: {}, ai_set_up: true },
+      },
+      "GET /api/artist-names": {
+        body: { names: [artistNameOf("ryo")], artists: [], profiles: {} },
+      },
+      "GET /api/me/preferences": { body: { lyrics_match_confirmation: "direct", revision: 1 } },
+      [`GET ${url}`]: { body: { songs: roster, matches: [] } },
+      [`POST ${url}`]: (body) => {
+        started.push(body);
+        return { status: 202, body: [] };
+      },
+    });
+
+    const match = await screen.findByRole("button", { name: "Auto-Match lyrics" });
+    expect(match.closest(".picture-tools")).toContainElement(
+      screen.getByRole("button", { name: "Edit details" }),
+    );
+    expect(calls).not.toContain(`GET ${url}`);
+    await userEvent.click(match);
+    const dialog = within(await screen.findByRole("dialog", { name: "Match lyrics" }));
+    const confirm = await dialog.findByRole("button", { name: "Start matching" });
+    expect(dialog.getByText("New collaboration")).toBeVisible();
+    expect(started).toEqual([]);
+    await userEvent.click(confirm);
+
+    expect(started).toEqual([{ account_id: 1, songs: [1, 999], confirmed: true }]);
+  });
+
+  it("offers no edits from an artist URL whose Library identity was retired", async () => {
+    open("#/artist?id=retired&name=ryo", withRyo(true));
+
+    await screen.findByRole("button", { name: "Melt" });
+    expect(screen.queryByRole("button", { name: "Add a photo…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull();
+  });
+
+  it("uses the bound artist's local profile instead of a stale MusicBrainz link", async () => {
+    const id = artistIdOf("ryo");
+    const linked = knownArtistOf("ryo-id", "Another ryo", { photo: "wrong-artist-photo" });
+    open(`#/artist?id=${id}&name=ryo`, {
+      ...withRyo(true),
+      "GET /api/artist-names": {
+        body: {
+          names: [artistNameOf("ryo", linked.id)],
+          artists: [linked],
+          profiles: {
+            [id]: {
+              shown_as: null,
+              about: "Local artist note.",
+              photo: null,
+              musicbrainz_id: null,
+            },
+          },
+        },
+      },
+    });
+
+    expect(await screen.findByText("Local artist note.")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Album covers of ryo" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "MusicBrainz" })).toBeNull();
+  });
+
   it("is named as the household chose, and edits the linked artist", async () => {
     open("#/artist?name=ryo", withRyo(true, "supercell"));
 
@@ -1956,6 +2111,45 @@ describe("an artist's page", () => {
         "/api/covers/ryo-photo?size=small&recipe=2",
       );
     });
+  });
+
+  it("shows each namesake's picture beside its own search suggestion", async () => {
+    open("", {
+      ...signedIn(twoJaysSongs()),
+      "GET /api/artist-names": {
+        body: {
+          ...twoJaysNames(),
+          profiles: {
+            [artistIdOf("Jay")]: {
+              shown_as: "Jay the pianist",
+              about: null,
+              photo: "jay-piano",
+              musicbrainz_id: null,
+            },
+            [OTHER_JAY]: {
+              shown_as: "Jay the singer",
+              about: null,
+              photo: "jay-voice",
+              musicbrainz_id: null,
+            },
+          },
+        },
+      },
+    });
+    await screen.findByRole("button", { name: "Blue Night" });
+
+    await userEvent.type(screen.getByRole("combobox", { name: "Search" }), "Jay");
+
+    const pianist = await screen.findByRole("option", { name: /Jay the pianist/u });
+    const singer = await screen.findByRole("option", { name: /Jay the singer/u });
+    expect(pianist.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/covers/jay-piano?size=small&recipe=2",
+    );
+    expect(singer.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/covers/jay-voice?size=small&recipe=2",
+    );
   });
 
   it("opens by the id of the Library's artist, headed by the name its songs write", async () => {

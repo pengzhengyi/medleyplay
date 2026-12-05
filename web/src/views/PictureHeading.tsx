@@ -69,13 +69,11 @@ export function PictureHeading({
           <div className="picture-actions">
             <div className="picture-play" ref={playPlace} />
             {heart}
-            {action ? (
+            {(Boolean(edit) || Boolean(action)) && (
               <div className="picture-tools">
                 {edit}
                 {action}
               </div>
-            ) : (
-              edit
             )}
           </div>
         </div>

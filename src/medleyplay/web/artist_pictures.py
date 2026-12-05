@@ -156,6 +156,7 @@ class MissingPhotoOut(BaseModel):
     """An artist linked to MusicBrainz with no photo, and the photo suggested for it."""
 
     artist_id: str
+    library_artist_id: str
     name: str
     songs: int
     suggested: str | None = Field(description="The cover suggested as its photo, if any.")
@@ -168,6 +169,7 @@ class MissingPhotoOut(BaseModel):
         """Return an artist with no photo as the API shows it."""
         return MissingPhotoOut(
             artist_id=missing.artist_id,
+            library_artist_id=missing.library_artist_id,
             name=missing.name,
             songs=missing.songs,
             suggested=missing.suggested,

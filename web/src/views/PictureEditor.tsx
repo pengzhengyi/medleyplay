@@ -218,12 +218,17 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
           },
         ]
       : []),
-    {
-      value: "ai",
-      label: "Ask AI",
-      icon: <SparkleIcon weight="bold" aria-hidden />,
-      why: pictured === undefined ? "Fill in the album to ask the AI for its cover." : undefined,
-    },
+    ...(kind === "cover" || pictured !== undefined
+      ? [
+          {
+            value: "ai",
+            label: "Ask AI",
+            icon: <SparkleIcon weight="bold" aria-hidden />,
+            why:
+              pictured === undefined ? "Fill in the album to ask the AI for its cover." : undefined,
+          },
+        ]
+      : []),
   ];
   return (
     <Modal

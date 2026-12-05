@@ -739,6 +739,55 @@ def _migrate_to(engine: Engine, revision: str, *, down: bool = False) -> None:
             (command.downgrade if down else command.upgrade)(config, revision)
 
 
+def test_artist_profile_migration_moves_bound_household_values_only(tmp_path: Path) -> None:
+    engine = make_engine(database_url(tmp_path))
+    _migrate_to(engine, "0068")
+    with engine.begin() as connection:
+        for artist in ("bound", "unbound"):
+            connection.execute(
+                text(
+                    "INSERT INTO artist (id, name, sort_name, disambiguation, country, found_at)"
+                    " VALUES (:artist, :artist, :artist, '', '', '2026-11-07 00:00:00')"
+                ),
+                {"artist": artist},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO artist_household (artist_id, shown_as, about, photo, changed_at)"
+                    " VALUES (:artist, 'My artist', 'My note', :photo, '2026-11-07 00:00:00')"
+                ),
+                {"artist": artist, "photo": "a" * 64},
+            )
+        connection.execute(
+            text(
+                "INSERT INTO library_artist (id, name, musicbrainz_id)"
+                " VALUES ('local', 'Local credit', 'bound')"
+            )
+        )
+
+    migrate(engine)
+
+    with engine.connect() as connection:
+        profile = connection.execute(
+            text("SELECT artist_id, shown_as, about, photo FROM library_artist_profile")
+        ).one()
+        remaining = connection.scalars(text("SELECT artist_id FROM artist_household")).all()
+    _migrate_to(engine, "0068", down=True)
+    with engine.connect() as connection:
+        restored = connection.execute(
+            text(
+                "SELECT artist_id, shown_as, about, photo FROM artist_household ORDER BY artist_id"
+            )
+        ).all()
+    engine.dispose()
+    assert profile == ("local", "My artist", "My note", "a" * 64)
+    assert remaining == ["unbound"]
+    assert restored == [
+        ("bound", "My artist", "My note", "a" * 64),
+        ("unbound", "My artist", "My note", "a" * 64),
+    ]
+
+
 def test_missing_details_upgrade_keeps_tracks_and_cascades_suggestions_on_delete(
     tmp_path: Path,
 ) -> None:

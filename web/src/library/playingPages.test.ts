@@ -65,6 +65,32 @@ describe("the album and artist pages prepared during playback", () => {
     expect([...pages.pictures].sort()).toEqual(["portrait", "sleeve"]);
   });
 
+  it("prepares the photo for the bound artist instead of a namesake's photo", () => {
+    const tracks = twoJaysSongs();
+    const provider = knownArtistOf("known-jay", "Jay", { photo: "namesake-photo" });
+    const links = linksOf(
+      {
+        names: [
+          { ...artistNameOf("Jay", provider.id), artist_ids: [artistIdOf("Jay"), OTHER_JAY] },
+        ],
+        artists: [provider],
+        profiles: {
+          [artistIdOf("Jay")]: {
+            shown_as: null,
+            about: null,
+            photo: "household-photo",
+            musicbrainz_id: provider.id,
+          },
+        },
+      },
+      tracks,
+    );
+
+    const pages = playingPageReader(tracks, links).prepare(1, 2);
+
+    expect([...pages.pictures]).toEqual(["household-photo"]);
+  });
+
   it("does not warm the next entry alone when there is no current song", () => {
     const tracks = [trackOf(1, "First", { cover: "sleeve" })];
     expect([...playingPageReader(tracks, NO_LINKS).prepare(undefined, 1).pictures]).toEqual([]);

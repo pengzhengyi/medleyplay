@@ -1,18 +1,32 @@
-/** @file Open a lyrics-only album dialog and review or save its Auto-Match picks. */
+/** @file Review or save Auto-Match picks for the saved songs of an album or artist. */
 
 import { MagicWandIcon } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { api, type LyricsMatch, type Track } from "../api";
+import {
+  api,
+  type LyricsMatch,
+  type LyricsMatchPage,
+  type LyricsRosterSong,
+  type Track,
+} from "../api";
 import { useWords } from "../locale";
-import { AlbumLyricsPick } from "./AlbumLyricsPick";
+import { PageLyricsPick } from "./PageLyricsPick";
 import { SongLyricsButton } from "./AlbumLyricsMatch";
 import { Modal } from "./Modal";
 import { useAiSetUp } from "./aiSetUp";
 import { SongsCard, SongsHeading } from "./SongsCard";
 import { SongsControlsContext } from "./songsControls";
 import { feedback } from "./useAlbumLyricsMatch";
-import { useAlbumLyricsOpening } from "./useAlbumLyricsOpening";
+import { usePageLyricsOpening } from "./usePageLyricsOpening";
 
 const MAX_SONGS = 300;
 
@@ -20,22 +34,47 @@ function resultIsActive(match: LyricsMatch): boolean {
   return match.state === "searching" || match.state === "choosing" || match.state === "waiting";
 }
 
-export function AlbumLyricsAction({
-  album,
-  artist,
-  accountId,
-  songs,
-  version,
-  online,
-  lyricsOf,
-}: {
-  readonly album: string;
-  readonly artist: string;
+interface ActionProps {
   readonly accountId: number;
   readonly songs: readonly Track[];
   readonly version: string;
   readonly online: boolean;
   readonly lyricsOf: (song: Track) => ReactNode;
+}
+
+export function AlbumLyricsAction({
+  album,
+  artist,
+  ...props
+}: ActionProps & { readonly album: string; readonly artist: string }) {
+  const page = useMemo((): LyricsMatchPage => ({ kind: "album", album, artist }), [album, artist]);
+  return <PageLyricsAction {...props} page={page} name={album} />;
+}
+
+export function ArtistLyricsAction({
+  artistId,
+  name,
+  ...props
+}: Omit<ActionProps, "lyricsOf"> & { readonly artistId: string; readonly name: string }) {
+  const page = useMemo((): LyricsMatchPage => ({ kind: "artist", id: artistId }), [artistId]);
+  return <PageLyricsAction {...props} page={page} name={name} />;
+}
+
+const songIds = (songs: readonly LyricsRosterSong[]) =>
+  songs.map(({ id }) => id).sort((a, b) => a - b);
+
+function PageLyricsAction({
+  page,
+  name,
+  accountId,
+  songs,
+  version,
+  online,
+  lyricsOf,
+}: Omit<ActionProps, "lyricsOf"> & {
+  readonly page: LyricsMatchPage;
+  readonly name: string;
+  readonly lyricsOf?: ActionProps["lyricsOf"];
 }) {
   const t = useWords();
   const ai = useAiSetUp();
@@ -45,6 +84,7 @@ export function AlbumLyricsAction({
   const backTo = useRef<HTMLButtonElement>(null);
   const reads = useRef(0);
   const [results, setResults] = useState<readonly LyricsMatch[]>([]);
+  const [roster, setRoster] = useState<readonly LyricsRosterSong[]>();
   const [skips, setSkips] = useState<readonly LyricsMatch[]>([]);
   const [reread, setReread] = useState(0);
   const [readError, setReadError] = useState("");
@@ -52,33 +92,64 @@ export function AlbumLyricsAction({
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editorLocked, setEditorLocked] = useState(false);
-  const [panel, setPanel] = useState<{ readonly track: Track; readonly pick?: number }>();
-  const ids = songs.map(({ id }) => id).sort((a, b) => a - b);
+  const [panel, setPanel] = useState<{
+    readonly track: Track | undefined;
+    readonly pick?: number;
+  }>();
+  const artist = page.kind === "artist";
+  const displayed = artist ? roster : songs;
+  const artistCatalog = artist ? songs : undefined;
+  const ids = displayed === undefined ? [] : songIds(displayed);
+  const rosterChanged = artist
+    ? t("The artist's songs changed. Reopen Match lyrics to see the current songs.")
+    : t("The album's songs changed. Reopen Match lyrics to see the current songs.");
   const why =
-    ids.length === 0
-      ? t("Split into songs first.")
-      : ids.length > MAX_SONGS
-        ? t("An album can have at most 300 songs to Auto-Match.")
-        : !online
-          ? t("Go Online to auto-match lyrics.")
-          : ai.missing
-            ? ai.why
-            : "";
+    displayed === undefined
+      ? ""
+      : ids.length === 0
+        ? artist
+          ? t("There are no saved songs by this artist.")
+          : t("Split into songs first.")
+        : ids.length > MAX_SONGS
+          ? artist
+            ? t("An artist can have at most 300 songs to Auto-Match. Match by album instead.")
+            : t("An album can have at most 300 songs to Auto-Match.")
+          : !online
+            ? t("Go Online to auto-match lyrics.")
+            : ai.missing
+              ? ai.why
+              : "";
   const refresh = () => {
     reads.current += 1;
     setReread((count) => count + 1);
   };
-  const opening = useAlbumLyricsOpening(album, artist, accountId, ids, why, dialog, (matches) => {
-    setSkips(matches.filter(({ job_id, state }) => job_id === null && state === "skipped"));
-    refresh();
-  });
-  const { open } = opening;
+  const opening = usePageLyricsOpening(
+    page,
+    accountId,
+    ids,
+    why,
+    rosterChanged,
+    dialog,
+    (matches) => {
+      setSkips(matches.filter(({ job_id, state }) => job_id === null && state === "skipped"));
+      refresh();
+    },
+  );
+  const { open, showRoster } = opening;
+  const local = useMemo(
+    () => new Map(open && !artist ? songs.map((song) => [song.id, song]) : []),
+    [open, songs, artist],
+  );
   useEffect(() => {
     if (!open) return;
     const read = ++reads.current;
-    api.albumLyricsMatches(album, artist).then(
-      (matches) => {
+    api.pageLyricsMatches(page).then(
+      ({ matches, songs: savedSongs }) => {
         if (read !== reads.current) return;
+        if (savedSongs !== undefined) {
+          setRoster(savedSongs);
+          showRoster(songIds(savedSongs));
+        }
         setResults(matches);
         setReadError("");
       },
@@ -91,7 +162,7 @@ export function AlbumLyricsAction({
     return () => {
       if (read === reads.current) reads.current += 1;
     };
-  }, [open, album, artist, version, online, reread]);
+  }, [open, page, showRoster, version, online, artistCatalog, reread]);
   useLayoutEffect(() => {
     if (panel === undefined) backTo.current?.focus();
     else document.getElementById(title)?.focus();
@@ -108,7 +179,7 @@ export function AlbumLyricsAction({
     }
     matches.set(found.track_id, found);
   }
-  const picks = songs.flatMap(({ id }) => {
+  const picks = (displayed ?? []).flatMap(({ id }) => {
     const result = matches.get(id);
     return result?.state === "ready" && result.choice_job_id != null ? [result.choice_job_id] : [];
   });
@@ -117,7 +188,7 @@ export function AlbumLyricsAction({
     setSaving(true);
     setSaveError("");
     try {
-      const savedIds = new Set(await api.saveAlbumLyricsPicks(album, artist, picks));
+      const savedIds = new Set(await api.savePageLyricsPicks(page, picks));
       setResults((prior) =>
         prior.map((row) =>
           savedIds.has(row.track_id) ? { ...row, state: "saved", choice_job_id: null } : row,
@@ -136,6 +207,7 @@ export function AlbumLyricsAction({
     opening.close();
     reads.current += 1;
     setResults([]);
+    setRoster(undefined);
     setSkips([]);
     setReadError("");
     setSaveError("");
@@ -171,12 +243,14 @@ export function AlbumLyricsAction({
               <SongsHeading
                 id={panel === undefined ? title : undefined}
                 title={t("Match lyrics")}
-                album={album}
+                album={name}
               />
               {why && <p role="status">{why}</p>}
-              {opening.phase === "checking" && !why && (
+              {opening.phase === "checking" && !why && (!artist || !readError) && (
                 <p role="status" aria-busy="true">
-                  {t("Reading lyrics preferences…")}
+                  {artist
+                    ? t("Reading the artist's saved songs…")
+                    : t("Reading lyrics preferences…")}
                 </p>
               )}
               {opening.phase === "starting" && (
@@ -204,11 +278,7 @@ export function AlbumLyricsAction({
                   </button>
                 </div>
               )}
-              {opening.changed && (
-                <p role="status">
-                  {t("The album's songs changed. Reopen Match lyrics to see the current songs.")}
-                </p>
-              )}
+              {opening.changed && <p role="status">{rosterChanged}</p>}
               {opening.error && !opening.changed && <p role="alert">{opening.error}</p>}
               {readError && (
                 <div role="status">
@@ -219,23 +289,33 @@ export function AlbumLyricsAction({
                 </div>
               )}
               <ol className="song-rows" role="list">
-                {songs.map((track) => {
-                  const match = matches.get(track.id);
+                {displayed?.map((song) => {
+                  const track = local.get(song.id);
+                  const match = matches.get(song.id);
                   const status = match === undefined ? undefined : feedback(match, t);
+                  const canOpen = track !== undefined || status?.choiceJobId != null;
                   return (
-                    <li key={track.id} className="album-lyrics-song">
-                      <SongLyricsButton
-                        song={track.title}
-                        saved
-                        match={status}
-                        onOpen={(button) => {
-                          backTo.current = button;
-                          const pick = status?.choiceJobId;
-                          setPanel(pick == null ? { track } : { track, pick });
-                        }}
-                      />
-                      <span>{track.title}</span>
-                      <small className="album-lyrics-song-status" aria-hidden="true">
+                    <li key={song.id} className="album-lyrics-song">
+                      {canOpen ? (
+                        <SongLyricsButton
+                          song={song.title}
+                          saved
+                          match={status}
+                          onOpen={(button) => {
+                            backTo.current = button;
+                            const pick = status?.choiceJobId;
+                            setPanel(pick == null ? { track } : { track, pick });
+                          }}
+                        />
+                      ) : (
+                        <span aria-hidden />
+                      )}
+                      <span>{song.title}</span>
+                      <small
+                        className="album-lyrics-song-status"
+                        aria-hidden={canOpen}
+                        role={canOpen ? undefined : "status"}
+                      >
                         {status?.note}
                       </small>
                     </li>
@@ -270,18 +350,21 @@ export function AlbumLyricsAction({
                       onLock: setEditorLocked,
                     }}
                   >
-                    {lyricsOf(panel.track)}
+                    {panel.track === undefined ? null : lyricsOf?.(panel.track)}
                   </SongsControlsContext>
                 ) : (
-                  <AlbumLyricsPick
-                    album={album}
-                    artist={artist}
+                  <PageLyricsPick
+                    page={page}
                     pick={panel.pick}
                     heading={title}
                     onBack={back}
-                    onEdit={() => {
-                      setPanel({ track: panel.track });
-                    }}
+                    onEdit={
+                      panel.track === undefined
+                        ? undefined
+                        : () => {
+                            setPanel({ track: panel.track });
+                          }
+                    }
                   />
                 )}
               </div>

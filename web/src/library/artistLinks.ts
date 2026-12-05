@@ -35,8 +35,8 @@ export interface ArtistLinks {
   readonly namesOf: (group: string) => readonly string[];
   /** The name the household shows the group's artist by, if it chose one. */
   readonly shownAsOf: (group: string) => string | undefined;
-  /** The cover holding the group's artist's photo, the household's or Wikidata's; none for a name alone. */
-  readonly photoOf: (group: string) => string | null;
+  /** The cover holding the artist's photo. A Library ID takes precedence over the name group. */
+  readonly photoOf: (group: string, id?: string) => string | null;
   /** The id of the Library's artist the name names first, as its songs are bound; none for a name no song writes. */
   readonly idOf: (name: string) => string | undefined;
   /** The folded names the Library's artist `id` is the first of, whose songs are bound to it. */
@@ -102,6 +102,12 @@ export function linksOf(found: ArtistNames, tracks: readonly Track[] = []): Arti
     }
   }
   const photos = new Map(found.artists.map((artist) => [`artist:${artist.id}`, artist.photo]));
+  const known = new Map(found.artists.map((artist) => [artist.id, artist]));
+  for (const [id, profile] of Object.entries(found.profiles ?? {})) {
+    const linked = profile.musicbrainz_id === null ? undefined : known.get(profile.musicbrainz_id);
+    photos.set(id, profile.photo ?? linked?.photo ?? null);
+    if (profile.shown_as !== null) shownAs.set(id, profile.shown_as);
+  }
   const idOf = (name: string) => ids.get(own(name));
   const groupOf = (name: string) => groups.get(own(name)) ?? idOf(name) ?? own(name);
   return {
@@ -111,7 +117,8 @@ export function linksOf(found: ArtistNames, tracks: readonly Track[] = []): Arti
     aliasesOf: (group) => aliases.get(group) ?? [],
     namesOf: (group) => members.get(group) ?? [...(idNames.get(group) ?? [group])],
     shownAsOf: (group) => shownAs.get(group),
-    photoOf: (group) => photos.get(group) ?? null,
+    photoOf: (group, id) =>
+      photos.get(id !== undefined && found.profiles !== undefined ? id : group) ?? null,
     idOf,
     namesOfId: (id) => [...(idNames.get(id) ?? [])],
   };

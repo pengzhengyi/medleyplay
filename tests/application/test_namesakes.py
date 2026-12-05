@@ -120,6 +120,41 @@ def test_another_artist_called_a_name_leaves_once_no_song_is_bound_to_it(
     assert _artists_named(enriching, "Jay") == (first,)
 
 
+def test_a_customized_namesake_is_recoverable_after_its_last_song_moves(
+    enriching: Enriching, units: sessionmaker[Session]
+) -> None:
+    song = enriching.add_song("Blue Night", artist="Jay", album="Blue Night")
+    first = _artist_id(units, song)
+    enriching.details.choose_artist(song, "Jay", None)
+    another = _artist_id(units, song)
+    enriching.artists.set_details(another, shown_as="Jay the singer", about=None)
+
+    enriching.details.choose_artist(song, "Jay", first)
+
+    assert _artists_named(enriching, "Jay") == (first, another)
+    profile = enriching.artists.names().profiles
+    assert first not in profile
+    assert profile[another].shown_as == "Jay the singer"
+    enriching.details.choose_artist(song, "Jay", another)
+    assert _artist_id(units, song) == another
+
+
+def test_an_import_does_not_take_a_dormant_profile_with_the_same_name(
+    enriching: Enriching, units: sessionmaker[Session]
+) -> None:
+    song = enriching.add_song("Blue Night", artist="Jay")
+    original = _artist_id(units, song)
+    enriching.artists.set_details(original, shown_as=None, about="The first Jay.")
+    enriching.details.put_household(song, {"artist": "Morgan"})
+
+    added = enriching.add_song("Morning light", artist="Jay")
+
+    current = _artist_id(units, added)
+    assert current != original
+    assert _artists_named(enriching, "Jay") == (current, original)
+    assert enriching.artists.names().profiles[original].about == "The first Jay."
+
+
 def test_a_choice_is_forgotten_once_the_song_no_longer_writes_the_name(
     enriching: Enriching, units: sessionmaker[Session]
 ) -> None:

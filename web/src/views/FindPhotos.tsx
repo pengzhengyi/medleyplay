@@ -23,7 +23,8 @@ import { useWords } from "../locale";
 const READ_EVERY_MS = 3000;
 const SETTINGS_HELP = "They are looked up as <settings>Settings → Deezer</settings> says.";
 type Suggested = MissingPhoto & { readonly suggested: string };
-const suggestionKey = (photo: Suggested) => JSON.stringify([photo.artist_id, photo.suggested]);
+const suggestionKey = (photo: Suggested) =>
+  JSON.stringify([photo.library_artist_id, photo.artist_id, photo.suggested]);
 
 /** The artists with no photo, each with the one suggested, to use. */
 export function FindPhotos({
@@ -99,7 +100,7 @@ export function FindPhotos({
   const take = (chosen: readonly Suggested[]) =>
     save(chosen.map(suggestionKey), async () => {
       for (const each of chosen) {
-        await api.useArtistPhotoCover(each.artist_id, each.suggested);
+        await api.useArtistPhotoCover(each.library_artist_id, each.suggested, each.artist_id);
       }
     });
   const takeAll = async () => {
@@ -150,7 +151,7 @@ export function FindPhotos({
       {suggested.length > 0 && (
         <ul className="photo-suggestions" aria-label={t("Photos suggested")}>
           {suggested.map((each) => (
-            <li key={each.artist_id} className="photo-suggestion-item">
+            <li key={each.library_artist_id} className="photo-suggestion-item">
               <SuggestedFrame
                 of={each.name}
                 why={t(
@@ -168,7 +169,7 @@ export function FindPhotos({
               </SuggestedFrame>
               <a
                 className="photo-suggestion-name"
-                href={hrefOf({ view: "artist", name: each.name })}
+                href={hrefOf({ view: "artist", name: each.name, id: each.library_artist_id })}
               >
                 {each.name}
               </a>
@@ -203,7 +204,8 @@ export function FindPhotos({
       )}
       {changing !== undefined && (
         <ArtistPhotoEditor
-          artistId={changing.artist_id}
+          artistId={changing.library_artist_id}
+          providerArtistId={changing.artist_id}
           name={changing.name}
           shown={null}
           onChanged={onChanged}

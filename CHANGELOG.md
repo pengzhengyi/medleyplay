@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- In **Fill from a list**, use labeled pipe or tab fields in any order.
+  The editor shows inferred time, title, and artist labels and underlines
+  the parts of each line that need correction.
+
 - Save launch profiles with a Library path, port, and optional macOS Share
   helper. `server start --profile NAME` reuses the saved setup.
 - On macOS, use `--shareable` to prepare LAN sharing with the helper at the

@@ -557,6 +557,95 @@ def test_checking_a_good_list_gives_its_songs_and_no_problems() -> None:
     assert checked.problems == ()
 
 
+def test_flexible_song_fields_and_legacy_lines_share_one_reading() -> None:
+    text = (
+        "0:00 Intro\n"
+        "artist: Blue Room | 3:12 | Night Drive\n"
+        "\t6:41\ttitle: Encore\n"
+        'title: "Night | ""Live""" | artist: Blue Room | time: 9:20\n'
+        "10:10 | Old Song - Old Artist\n"
+        "Finale | time: 11:10\n"
+        "12:00\ttitle: Overture\t"
+    )
+    expected = (
+        Song(0, "Intro"),
+        Song(192_000, "Night Drive", "Blue Room"),
+        Song(401_000, "Encore"),
+        Song(560_000, 'Night | "Live"', "Blue Room"),
+        Song(610_000, "Old Song", "Old Artist"),
+        Song(670_000, "Finale"),
+        Song(720_000, "Overture"),
+    )
+
+    checked = check_song_list(text)
+
+    assert checked.problems == ()
+    assert checked.songs == read_song_list(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("line", "message", "marked"),
+    [
+        ("Blue Room | 3:12 | Night Drive", "Label one text field", ("Blue Room", "Night Drive")),
+        ("artist: Blue Room | 3:12", "no title", ("artist: Blue Room | 3:12",)),
+        ("Intro | time: 3:75", "invalid time", ("3:75",)),
+        ("time: 3:12 | Night Drive | 6:41", "more than one time", ("3:12", "6:41")),
+        ('time: 3:12 | title: "Night', "quoted field", ('"Night',)),
+        ('title: "Night | time: 3:12', "quoted field", ('"Night | time: 3:12',)),
+        ('"Night | time: 3:12', "quoted field", ('"Night | time: 3:12',)),
+        (
+            'artist: "Blue Room | 3:12 | title: Night Drive 6:41',
+            "quoted field",
+            ('"Blue Room | 3:12 | title: Night Drive 6:41',),
+        ),
+        (
+            '"Night Drive | 3:12 | artist: Blue Room 6:41',
+            "quoted field",
+            ('"Night Drive | 3:12 | artist: Blue Room 6:41',),
+        ),
+        (
+            'artist: Blue Room | "Night Drive | 3:12',
+            "quoted field",
+            ('"Night Drive | 3:12',),
+        ),
+        (
+            '3:12 | "Night Drive | artist: Blue Room',
+            "quoted field",
+            ('"Night Drive | artist: Blue Room',),
+        ),
+        ("3:12\tInto the Night\tartist: Blue Room\t", "empty field", ("",)),
+    ],
+)
+def test_delimited_song_errors_mark_the_original_text(
+    line: str, message: str, marked: tuple[str, ...]
+) -> None:
+    text = f"0:00 Opening\n{line}\n12:00 Closing"
+
+    checked = check_song_list(text)
+
+    problems = tuple(problem for problem in checked.problems if problem.line == 2)
+    assert len(problems) == len(marked)
+    assert all(message in problem.message for problem in problems)
+    assert (
+        tuple(
+            text[problem.span.start : problem.span.end]
+            for problem in problems
+            if problem.span is not None
+        )
+        == marked
+    )
+    with pytest.raises(InvalidInputError, match="Line 2"):
+        read_song_list(text)
+
+
+def test_a_time_label_inside_closed_legacy_quotes_does_not_opt_in() -> None:
+    title = 'Intro | title: "Act | time: Teaser" (live)'
+    checked = check_song_list(f"0:00 Opening\n3:12 {title}")
+
+    assert checked.problems == ()
+    assert checked.songs[-1] == Song(192_000, title)
+
+
 def test_checking_a_list_names_every_line_that_is_not_a_song() -> None:
     text = f"""\
 00:00 Intro
@@ -566,10 +655,10 @@ Night Drive
 09:00 {"x" * MAX_LINE}
 """
 
-    assert check_song_list(text).problems == (
-        LineProblem(2, "This line has no time, such as 3:12."),
-        LineProblem(3, "This line has no title."),
-        LineProblem(5, "This line is too long for a song."),
+    assert tuple((p.line, p.message) for p in check_song_list(text).problems) == (
+        (2, "This line has no time, such as 3:12."),
+        (3, "This line has no title."),
+        (5, "This line is too long for a song."),
     )
 
 
@@ -581,9 +670,9 @@ def test_checking_a_list_names_a_song_starting_before_or_just_after_the_one_abov
 03:00 Encore
 """
 
-    assert check_song_list(text).problems == (
-        LineProblem(3, "This starts before the song above."),
-        LineProblem(4, "This starts less than a second after the song above."),
+    assert tuple((p.line, p.message) for p in check_song_list(text).problems) == (
+        (3, "This starts before the song above."),
+        (4, "This starts less than a second after the song above."),
     )
 
 
@@ -593,9 +682,10 @@ def test_checking_a_list_names_a_song_starting_after_the_file_ends() -> None:
 09:00 Night Drive
 """
 
-    assert check_song_list(text, length_ms=300_000).problems == (
-        LineProblem(2, "This starts after the file ends, at 5:00."),
-    )
+    (problem,) = check_song_list(text, length_ms=300_000).problems
+    assert (problem.line, problem.message) == (2, "This starts after the file ends, at 5:00.")
+    assert problem.span is not None
+    assert text[problem.span.start : problem.span.end] == "09:00"
 
 
 @pytest.mark.parametrize(

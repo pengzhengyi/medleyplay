@@ -1091,6 +1091,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add or replace an artist photo and edit the artist's display name and note
   without linking the artist to MusicBrainz first. Album covers stay unchanged.
 
+- Now Playing separates artist credits with space instead of commas and keeps
+  each artist's favorite heart beside their name.
 - When the tabs don't fit in the expanded queue, use a selector to switch
   between **Up next** and **History** without collapsing the queue.
 - Cover thumbnails are made once more, replacing any magenta and green striped

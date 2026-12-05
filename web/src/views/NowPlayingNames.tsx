@@ -66,6 +66,7 @@ export function NowPlayingNames({
   const song = songPlaying(track, playing);
   const album = track.album !== "" ? track.album : track.kind === "album" ? track.title : "";
   const albumArtist = albumArtistOf(track);
+  const artists = artistNamesOf(track);
   const mark = (
     <PlayingKind
       playing={playing}
@@ -140,37 +141,35 @@ export function NowPlayingNames({
         <div className="np-line np-by">
           {track.artist !== "" && (
             <span className="np-artist">
-              <span
-                className="np-mark"
-                title={t(artistNamesOf(track).length > 1 ? "Artists" : "Artist")}
-              >
+              <span className="np-mark" title={t(artists.length > 1 ? "Artists" : "Artist")}>
                 <MicrophoneStageIcon weight="fill" aria-hidden />
               </span>
               {/* A song by several artists names each, each with its own page and heart. */}
-              {artistNamesOf(track).map((name, place) => (
-                <span key={name} className="np-artist-one">
-                  {place > 0 && <span className="np-artist-and">, </span>}
-                  <a
-                    className="np-artist-name"
-                    href={hrefOf(artistRouteOf(track, place))}
-                    onClick={onNavigate}
-                  >
-                    {name}
-                  </a>
-                  {canFavorite(name) && (
-                    <FavoriteHeart
-                      kind="artist"
-                      name={name}
-                      favorite={isFavoriteArtist(favorites, name, track.artist_ids[place])}
-                      onChange={(favorite) => {
-                        onFavoriteArtist(name, favorite, track.artist_ids[place]);
-                      }}
-                      loved={0}
-                      suggestionKey=""
-                    />
-                  )}
-                </span>
-              ))}
+              <span className="np-artist-list">
+                {artists.map((name, place) => (
+                  <span key={name} className="np-artist-one">
+                    <a
+                      className="np-artist-name"
+                      href={hrefOf(artistRouteOf(track, place))}
+                      onClick={onNavigate}
+                    >
+                      {name}
+                    </a>
+                    {canFavorite(name) && (
+                      <FavoriteHeart
+                        kind="artist"
+                        name={name}
+                        favorite={isFavoriteArtist(favorites, name, track.artist_ids[place])}
+                        onChange={(favorite) => {
+                          onFavoriteArtist(name, favorite, track.artist_ids[place]);
+                        }}
+                        loved={0}
+                        suggestionKey=""
+                      />
+                    )}
+                  </span>
+                ))}
+              </span>
             </span>
           )}
           {track.video !== null && (

@@ -61,13 +61,43 @@ both read its full length.
   least a second long and starts before the file ends, at most 300 songs, and
   titles and artists as for any Track.
 - **Lists are found** in the video's chapters or description, read by the
-  parser in [Track details](Track%20details.md#what-medleyplay-reads), and the
-  household can paste one: one song a line, its time first or last, such as
-  `00:00 Intro`, `1. 03:12 Night Drive - Blue Room`, or `Blue Room 1:07:40`.
+  parser in [Track details](Track%20details.md#what-medleyplay-reads).
 - **A found list is a proposal.** It shows in the editor, in the album view as
   *Split into N songs*, and in Clean up; nothing is split until someone in the
   household says so, unless the household's setting *Split albums* is *Auto* and
   the list can be trusted (see [Split offers](#split-offers)).
+
+### Type or paste a list
+
+Write one song per line with a start time and a title. The artist is
+optional on each line. A plain line puts the time first or last, with
+`Title - Artist` if it names an artist. Numbered lines still work.
+
+```text
+0:00 Intro
+artist: Blue Room | 3:12 | Night Drive
+Encore | 6:41
+title: "Night | Live" | time: 9:20
+```
+
+Pipe or tab fields can appear in any order. Label text with `title:` or
+`artist:` if its role is unclear. Use `time:` to mark a timestamp explicitly.
+Keep a literal separator inside double quotes; double a quote to include it
+in a value. A tab row can leave one artist cell empty. Commas and slashes
+are not field separators.
+
+An unmarked line keeps its existing reading if that reading is valid.
+For example, `3:12 | Night Drive - Blue Room` still has the artist `Blue Room`.
+Use an explicit `time:` field or pair a `title:` or `artist:` field with a
+standalone time to opt into the delimited form. Once a line opts in, a
+malformed field gets an error rather than a legacy interpretation.
+
+The server checks the editor and pasted lists with the same parser. The
+editor labels the fields it infers and underlines errors at their source.
+Hover for details, choose a problem below the editor to move to it, or use
+**Inspect line fields** to check the reading at the cursor. The labels are
+not part of the list. When saved titles contain separators, the editor
+quotes them when reopening the list.
 
 ## Splitting a file
 

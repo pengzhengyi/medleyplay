@@ -19,11 +19,20 @@ left out.
 import itertools
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from medleyplay.domain.details import Field, Value, Values, found_value
 from medleyplay.domain.errors import InvalidInputError
+from medleyplay.domain.song_list_fields import (
+    TIME_PATTERN,
+    DelimitedLine,
+    FieldProblem,
+    SongField,
+    SongRole,
+    SourceSpan,
+    milliseconds,
+)
 
 MAX_SONGS: Final = 300
 MIN_SONGS: Final = 2
@@ -50,14 +59,14 @@ _YEAR_AFTER: Final = re.compile(r"^(.*(?:[^\s\d]|[^\x00-\x7f]\s))((?:19|20)\d{2}
 # A space, `|`, `/`, hyphens, dashes, and the middle dot, full-width forms included.
 _SEPARATORS: Final = " |\uff5c/\uff0f-\u2013\u2014\uff0d\u00b7"
 
-_TIME: Final = r"(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?![\d:])"
 _OPEN: Final = r"[\[(\uff08\u3010]?"
 _CLOSE: Final = r"[\])\uff09\u3011]?"
 # A time at the start of a line, after an optional number such as `1.` or `01`.
 _TIME_FIRST: Final = re.compile(
-    rf"^\s*(?:\d{{1,3}}\s*[.)、]?\s+)?{_OPEN}\s*{_TIME}\s*{_CLOSE}(.*)$"
+    rf"^\s*(?:\d{{1,3}}\s*[.)、]?\s+)?{_OPEN}\s*{TIME_PATTERN}\s*{_CLOSE}(.*)$"
 )
-_TIME_LAST: Final = re.compile(rf"^(.*?)\s*{_OPEN}\s*(?<![\d:]){_TIME}\s*{_CLOSE}\s*$")
+_TIME_LAST: Final = re.compile(rf"^(.*?)\s*{_OPEN}\s*(?<![\d:]){TIME_PATTERN}\s*{_CLOSE}\s*$")
+_LINE_ENDS: Final = "\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
 @dataclass(frozen=True)
@@ -121,24 +130,19 @@ def read_song_list(text: str) -> tuple[Song, ...]:
     Blue Room 1:07:40
     ```
 
-    The error names the first line with no time or no title, or the check the list fails.
+    A delimited line can identify its fields explicitly, for example
+    `artist: Blue Room | 3:12 | title: Night Drive`.
     """
     songs: list[Song] = []
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
-        if len(line) > MAX_LINE:
-            message = f"Line {number} is too long for a song."
+        read = _read_song_line(line)
+        if read.song is None:
+            problem = read.problems[0].message
+            message = f"Line {number}: {problem}"
             raise InvalidInputError(message)
-        timed = _timed(line)
-        if timed is None:
-            message = f"Line {number} has no time."
-            raise InvalidInputError(message)
-        song = _song(*timed)
-        if song is None:
-            message = f"Line {number} has no title."
-            raise InvalidInputError(message)
-        songs.append(song)
+        songs.append(read.song)
     check_songs(songs)
     return tuple(songs)
 
@@ -149,6 +153,7 @@ class LineProblem:
 
     line: int | None
     message: str
+    span: SourceSpan | None = None
 
 
 @dataclass(frozen=True)
@@ -157,6 +162,7 @@ class ListCheck:
 
     songs: tuple[Song, ...]
     problems: tuple[LineProblem, ...]
+    fields: tuple[SongField, ...] = ()
 
 
 def check_song_list(text: str, *, length_ms: int | None = None) -> ListCheck:
@@ -174,34 +180,116 @@ def check_song_list(text: str, *, length_ms: int | None = None) -> ListCheck:
     """
     songs: list[Song] = []
     problems: list[LineProblem] = []
-    for number, line in enumerate(text.splitlines(), start=1):
+    fields: list[SongField] = []
+    offset = 0
+    for number, raw in enumerate(text.splitlines(keepends=True), start=1):
+        start, offset = offset, offset + len(raw)
+        line = raw.rstrip(_LINE_ENDS)
         if not line.strip():
             continue
-        song = _line_song(line)
-        if isinstance(song, str):
-            problems.append(LineProblem(number, song))
+        read = _read_song_line(line)
+        fields.extend(replace(field, span=field.span.shifted(start)) for field in read.fields)
+        song = read.song
+        if song is None:
+            problems.extend(
+                LineProblem(number, problem.message, problem.span.shifted(start))
+                for problem in read.problems
+            )
             continue
         before = songs[-1] if songs else None
+        time = next(field.span for field in read.fields if field.role is SongRole.TIME)
         problems.extend(
-            LineProblem(number, message) for message in _start_problems(song, before, length_ms)
+            LineProblem(number, message, time.shifted(start))
+            for message in _start_problems(song, before, length_ms)
         )
         songs.append(song)
     if len(songs) < MIN_SONGS:
         problems.append(LineProblem(None, f"A song list has at least {MIN_SONGS} songs."))
     elif len(songs) > MAX_SONGS:
         problems.append(LineProblem(None, f"A song list has at most {MAX_SONGS} songs."))
-    return ListCheck(tuple(songs), tuple(problems))
+    return ListCheck(tuple(songs), tuple(problems), tuple(fields))
 
 
-def _line_song(line: str) -> Song | str:
-    """Return the song a line of a list names, or why it names none."""
+@dataclass(frozen=True)
+class _SongLine:
+    song: Song | None
+    fields: tuple[SongField, ...] = ()
+    problems: tuple[FieldProblem, ...] = ()
+
+
+def _read_song_line(line: str) -> _SongLine:
+    span = SourceSpan(0, len(line))
     if len(line) > MAX_LINE:
-        return "This line is too long for a song."
-    timed = _timed(line)
+        return _SongLine(None, problems=(FieldProblem("This line is too long for a song.", span),))
+    delimited = DelimitedLine.scan(line) if "|" in line or "\t" in line else None
+    if delimited is not None and delimited.explicit:
+        return _delimited_song(delimited, span)
+    legacy = _legacy_song_line(line, span)
+    if legacy.song is None and delimited is not None and delimited.recognizable:
+        return _delimited_song(delimited, span)
+    return legacy
+
+
+def _delimited_song(line: DelimitedLine, span: SourceSpan) -> _SongLine:
+    read = line.read(span)
+    if read.problems:
+        return _SongLine(None, read.fields, read.problems)
+    title = found_value(Field.TITLE, read.title)
+    if not isinstance(title, str):
+        target = next((field.span for field in read.fields if field.role is SongRole.TITLE), span)
+        return _SongLine(None, read.fields, (FieldProblem("This line has no title.", target),))
+    assert read.start_ms is not None  # noqa: S101  # nosec B101 -- no reported problem implies a time
+    artist = found_value(Field.ARTIST, read.artist)
+    return _SongLine(
+        Song(read.start_ms, title, artist if isinstance(artist, str) else ""), read.fields
+    )
+
+
+def _legacy_song_line(raw: str, span: SourceSpan) -> _SongLine:
+    words: list[str] = []
+    offsets: list[int] = []
+    for word in re.finditer(r"\S+", raw):
+        if words:
+            offsets.append(word.start() - 1)
+        words.append(word[0])
+        offsets.extend(range(word.start(), word.end()))
+    text = " ".join(words)
+    timed = _timed_parts(text)
     if timed is None:
-        return "This line has no time, such as 3:12."
-    song = _song(*timed)
-    return "This line has no title." if song is None else song
+        return _SongLine(
+            None, problems=(FieldProblem("This line has no time, such as 3:12.", span),)
+        )
+
+    def field(role: SongRole, part: SourceSpan) -> SongField:
+        return SongField(role, SourceSpan(offsets[part.start], offsets[part.end - 1] + 1))
+
+    time = field(SongRole.TIME, timed.time)
+    song = _song(timed.start_ms, text[timed.rest.start : timed.rest.end])
+    if song is None:
+        return _SongLine(None, (time,), (FieldProblem("This line has no title.", span),))
+    title, artist = _legacy_name_spans(text, timed.rest)
+    fields = [time, field(SongRole.TITLE, title)]
+    if artist is not None:
+        fields.append(field(SongRole.ARTIST, artist))
+    return _SongLine(song, tuple(sorted(fields, key=lambda part: part.span.start)))
+
+
+def _legacy_name_spans(text: str, span: SourceSpan) -> tuple[SourceSpan, SourceSpan | None]:
+    whole = _trim_span(text, span)
+    divider = _DASH.search(text, whole.start, whole.end)
+    if divider is not None:
+        title = _trim_span(text, SourceSpan(whole.start, divider.start()))
+        artist = _trim_span(text, SourceSpan(divider.end(), whole.end))
+        if title.start < title.end and artist.start < artist.end:
+            return title, artist
+    return whole, None
+
+
+def _trim_span(text: str, span: SourceSpan) -> SourceSpan:
+    fragment = text[span.start : span.end]
+    stripped = fragment.lstrip(_SEPARATORS)
+    start = span.end - len(stripped)
+    return SourceSpan(start, start + len(stripped.rstrip(_SEPARATORS)))
 
 
 def _start_problems(song: Song, before: Song | None, length_ms: int | None) -> list[str]:
@@ -277,19 +365,31 @@ def _timed(raw: str) -> tuple[int, str] | None:
     # One space between words keeps the patterns' optional spaces from trying every
     # split of a long run of padding.
     line = " ".join(raw.split())
-    first = _TIME_FIRST.match(line)
-    if first is not None and (start := _milliseconds(*first.group(1, 2, 3))) is not None:
-        return start, first.group(4)
-    last = _TIME_LAST.match(line)
-    if last is not None and (start := _milliseconds(*last.group(2, 3, 4))) is not None:
-        return start, last.group(1)
-    return None
-
-
-def _milliseconds(hours: str | None, minutes: str, seconds: str) -> int | None:
-    if int(seconds) >= 60 or (hours is not None and int(minutes) >= 60):  # noqa: PLR2004
+    timed = _timed_parts(line)
+    if timed is None:
         return None
-    return ((int(hours or 0) * 60 + int(minutes)) * 60 + int(seconds)) * 1_000
+    return timed.start_ms, line[timed.rest.start : timed.rest.end]
+
+
+@dataclass(frozen=True)
+class _Timed:
+    start_ms: int
+    time: SourceSpan
+    rest: SourceSpan
+
+
+def _timed_parts(line: str) -> _Timed | None:
+    for pattern, first, rest in ((_TIME_FIRST, 1, 4), (_TIME_LAST, 2, 1)):
+        match = pattern.match(line)
+        if (
+            match is not None
+            and (start := milliseconds(*match.group(first, first + 1, first + 2))) is not None
+        ):
+            begin = match.start(first if match[first] is not None else first + 1)
+            return _Timed(
+                start, SourceSpan(begin, match.end(first + 2)), SourceSpan(*match.span(rest))
+            )
+    return None
 
 
 def _song(start_ms: int, text: str) -> Song | None:

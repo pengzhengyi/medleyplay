@@ -51,3 +51,18 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/desktop"
+    schedule:
+      interval: "weekly"
+    groups:
+      desktop-npm:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+      desktop-npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

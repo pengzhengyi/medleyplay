@@ -673,7 +673,7 @@ test("an album's tile asks for a thumbnail of its cover, and shows the original 
 
     const tile = page.locator(".cover-tile img").first();
 
-    await expect(tile).toHaveAttribute("src", /\?size=medium&recipe=1$/u);
+    await expect(tile).toHaveAttribute("src", /\?size=medium&recipe=2$/u);
     await expect.poll(() => tile.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
   } finally {
     await page.request.delete(`/api/tracks/${String(bravo)}/cover`);

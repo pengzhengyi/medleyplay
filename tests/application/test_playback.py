@@ -28,6 +28,7 @@ from medleyplay.domain.jobs import JobState
 from medleyplay.domain.libraries import LibraryId, LibraryKind, library_locator
 from medleyplay.domain.segments import SongRow
 from medleyplay.domain.video_text import Song as ListedSong
+from medleyplay.host_os.files import read_at
 from medleyplay.persistence.schema import LibraryRow, SourceRow, TrackRow
 from tests.support.audio import Song, folder_of, wav_bytes, zip_of
 from tests.support.factories import NewAccountFactory, SourceKeyFactory, TrackDetailsFactory
@@ -64,7 +65,7 @@ def _sources(units: sessionmaker[Session]) -> dict[str, tuple[TrackId, SourceId]
 
 def _read(audio: AudioFile) -> bytes:
     try:
-        return os.pread(audio.descriptor, audio.length, audio.offset)
+        return read_at(audio.descriptor, audio.length, audio.offset)
     finally:
         audio.close()
 
@@ -385,6 +386,7 @@ def test_a_link_out_of_the_library_is_refused(
         liar.open_audio(source_id)
 
 
+@pytest.mark.posix_only
 def test_a_fifo_is_refused_without_waiting_for_a_writer(
     liar: PlaybackService, units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
 ) -> None:
@@ -440,6 +442,7 @@ def test_a_file_deleted_after_it_was_located_is_missing(
         liar.open_audio(source_id)
 
 
+@pytest.mark.posix_only
 def test_a_file_that_cant_be_opened_is_refused(
     liar: PlaybackService, units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
 ) -> None:

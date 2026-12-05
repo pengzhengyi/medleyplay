@@ -1,3 +1,4 @@
+import { startCompletion } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -102,6 +103,99 @@ describe("typing a song list", () => {
 
     expect(onListed).toHaveBeenLastCalledWith(undefined);
     expect(screen.getByText("Checking…")).toBeVisible();
+  });
+
+  it("shows inferred roles without changing the text and lets the reader inspect a row", async () => {
+    const initial = "0:00 Intro\nartist: Blue Room | 3:12 | Night Drive";
+    render(
+      <ListEditor
+        initial={initial}
+        check={() =>
+          Promise.resolve({
+            songs: [],
+            problems: [],
+            fields: [
+              { line: 2, role: "artist", range: { start: 8, end: 17 }, explicit: true },
+              { line: 2, role: "time", range: { start: 20, end: 24 }, explicit: false },
+              { line: 2, role: "title", range: { start: 27, end: 38 }, explicit: false },
+            ],
+          })
+        }
+        artists={[]}
+        onListed={vi.fn()}
+      />,
+    );
+    const inspect = await screen.findByRole("button", { name: "Inspect line fields" });
+    const view = editorView();
+    const hints = () =>
+      [...view.dom.querySelectorAll(".list-field-hint")].map((hint) => hint.textContent);
+    expect(hints()).toEqual(["Time", "Title"]);
+    expect(view.state.doc.toString()).toBe(initial);
+
+    act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
+    });
+    await userEvent.click(inspect);
+
+    expect(screen.getByText("Artist: Blue Room; Time: 3:12; Title: Night Drive")).toBeVisible();
+    act(() => {
+      view.dispatch({ changes: { from: 0, insert: " " } });
+    });
+    expect(hints()).toEqual([]);
+    expect(screen.queryByText("Artist: Blue Room; Time: 3:12; Title: Night Drive")).toBeNull();
+  });
+
+  it("underlines the exact reported range and keeps the error reachable", async () => {
+    const { container } = render(
+      <ListEditor
+        initial={"0:00 Intro\n3:75 | title: Night Drive"}
+        check={() =>
+          Promise.resolve({
+            songs: [],
+            problems: [{ line: 2, message: "Invalid time.", range: { start: 0, end: 4 } }],
+          })
+        }
+        artists={[]}
+        onListed={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Line 2: Invalid time." }));
+
+    expect(container.querySelector(".cm-lintRange-error")?.textContent).toBe("3:75");
+    const view = editorView();
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(2).from);
+  });
+
+  it("inserts a selected artist with its literal quotes inside an artist field", async () => {
+    render(
+      <ListEditor
+        initial={"0:00 Intro\nartist: Bl | time: 3:12 | title: Night Drive"}
+        check={() =>
+          Promise.resolve({
+            songs: [
+              { start_ms: 0, title: "Intro", artist: "" },
+              { start_ms: 192_000, title: "Night Drive", artist: "Bl" },
+            ],
+            problems: [],
+          })
+        }
+        artists={['"Blue Room"']}
+        onListed={vi.fn()}
+      />,
+    );
+    await screen.findByText("2 songs");
+    const view = editorView();
+    act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.line(2).from + "artist: Bl".length } });
+      startCompletion(view);
+    });
+
+    await userEvent.click(await screen.findByRole("option", { name: /Blue Room/u }));
+
+    expect(view.state.doc.toString()).toBe(
+      '0:00 Intro\nartist: """Blue Room""" | time: 3:12 | title: Night Drive',
+    );
   });
 
   it("lists each line the server says is no song, and offers no songs until it checks clean", async () => {

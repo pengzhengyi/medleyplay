@@ -20,9 +20,9 @@ describe("where a cover is served", () => {
   });
 
   it("serves a thumbnail by its size and the recipe it is made by", () => {
-    expect(coverUrl(BREMEN, "small")).toBe(`/api/covers/${BREMEN}?size=small&recipe=1`);
-    expect(coverUrl(BREMEN, "medium")).toBe(`/api/covers/${BREMEN}?size=medium&recipe=1`);
-    expect(THUMBNAIL_RECIPE).toBe(1);
+    expect(coverUrl(BREMEN, "small")).toBe(`/api/covers/${BREMEN}?size=small&recipe=2`);
+    expect(coverUrl(BREMEN, "medium")).toBe(`/api/covers/${BREMEN}?size=medium&recipe=2`);
+    expect(THUMBNAIL_RECIPE).toBe(2);
   });
 });
 

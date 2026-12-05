@@ -2,14 +2,7 @@
  * @file The signed-in page: the views, the search, the queue, and the player.
  */
 
-import {
-  CloudSlashIcon,
-  DeviceMobileSpeakerIcon,
-  GithubLogoIcon,
-  KeyboardIcon,
-  WaveformIcon,
-} from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AI_ENRICHER,
@@ -25,7 +18,7 @@ import {
 } from "../api";
 import { preloadWhenIdle } from "../lazyPart";
 import { LOOKUPS, type Lookup, coverStatusOf } from "../library/lookups";
-import { playingPages } from "../library/playingPages";
+import { albumPageOf } from "../library/playingPages";
 import type { CoverAlbum } from "./PictureEditor";
 import { afterNextPaint } from "../library/stages";
 import { useLibrary } from "../library/useLibrary";
@@ -37,7 +30,7 @@ import type { DeviceConnection } from "../listen";
 import { type StepCommand, albumSteps, playingOf, songPlaying, stepFor } from "../player/albumNow";
 import { useStation } from "../library/useStation";
 import { linksOf, withLinkedFavorites } from "../library/artistLinks";
-import { playingFavorite } from "../library/favoriteGroups";
+import { albumKey, playingFavorite } from "../library/favoriteGroups";
 import { useArtistNames } from "../library/useArtistNames";
 import { useNamesToTidy } from "../library/useNamesToTidy";
 import { useArtistSplits } from "../library/useArtistSplits";
@@ -56,7 +49,6 @@ import {
   sameCoverPlace,
 } from "../library/views";
 import { current, repeatAfter, upNext } from "../player/queue";
-import { checkable, offlineBecause } from "../mode";
 import { usePlayer } from "../player/usePlayer";
 import { usePlaybackMode } from "../player/usePlaybackMode";
 import { useSleepTimer } from "../player/useSleepTimer";
@@ -67,7 +59,6 @@ import { useFormattingLocale, useWords } from "../locale";
 import { learnLayout, openAccount, useBindings } from "../shortcuts";
 import { AddToPlaylist } from "./AddToPlaylist";
 import { AskAiAgain } from "./AskAiAgain";
-import { CheckNetwork } from "./CheckNetwork";
 import { AddFile } from "./AddFile";
 import { AddLink } from "./AddLink";
 import { VideoLookups } from "./VideoLookups";
@@ -77,24 +68,23 @@ import { EditDetails } from "./EditDetails";
 import { LazyPart } from "./LazyPart";
 import type { AiAsk, SilenceFinder } from "./EditSongs";
 import { LibrarySkeleton } from "./LibrarySkeleton";
+import { LibraryHeader } from "./LibraryHeader";
 import { NowPlaying } from "./NowPlaying";
 import { DeviceWindow, LyricsEditor, PRELOADED, SongsEditor } from "./parts";
-import { AccountMenu, Nav } from "./Nav";
+import { Nav } from "./Nav";
 import { PlayOn } from "./PlayOn";
 import { PlayerBar } from "./PlayerBar";
 import { QueuePanel } from "./QueuePanel";
-import { SearchBox } from "./SearchBox";
 import { HoldForShortcuts, ShortcutList } from "./ShortcutList";
 import { type ShortcutHandlers, Shortcuts } from "./Shortcuts";
 import { REPEATS, shuffleSaid } from "./playModes";
-import { ThemeSwitch } from "./ThemeSwitch";
-import { WaitingDevices } from "./WaitingDevices";
-import type { TrackActions } from "./TrackTable";
+import { type LibraryTrackActions, useLibraryTrackActions } from "./useLibraryTrackActions";
+import { useLibraryNavigationActions } from "./useLibraryNavigationActions";
 import { CurrentView } from "./Views";
 import { AiSetUpContext } from "./aiSetUp";
 import { DeviceManagement, useDeviceManagement } from "./deviceManagement";
-import { Hint } from "./Hint";
 import { setRailCollapsed, setRailMinimized, useRailCollapsed, useRailMinimized } from "../rail";
+import { choice } from "../storedChoice";
 
 /** How long a notice, such as a song added to a Playlist, stays. */
 const NOTICE_MS = 4000;
@@ -102,6 +92,7 @@ const NOTICE_MS = 4000;
 const SEEK_SECONDS = 5;
 /** Where the queue can close, as the page's styles have it; wider, it is always open. */
 const NARROW = "(width <= 64rem)";
+const [setQueueMinimized, useQueueMinimized] = choice("medleyplay.queue-minimized", "yes");
 type LibraryNotice =
   | string
   | { readonly kind: "playlist"; readonly title: string; readonly playlists: readonly string[] }
@@ -213,6 +204,7 @@ export function Library({
   const station = onComputer ? remoteStation : localStation;
   // On a narrow screen the queue opens over the page, from the player.
   const [queueOpen, setQueueOpen] = useState(false);
+  const queueMinimized = useQueueMinimized();
   // When the Mode a check left Offline began, so the header says it is still Offline.
   const [stillSince, setStillSince] = useState<string | null>(null);
   // The view Now Playing was opened over, while it is open; going to another view closes it.
@@ -298,12 +290,26 @@ export function Library({
   const nowPlaying = nowPlayingOver !== undefined && playing !== undefined;
   // The song being added to Playlists, while its dialog is open, and what was last done.
   const [adding, setAdding] = useState<Track | undefined>(undefined);
-  // The song whose details are being edited, while its dialog is open.
-  // The Track whose details are edited, and whether the dialog opens on its file's songs.
   const [editing, setEditing] = useState<
-    | { readonly track: Track; readonly songs: boolean; readonly review?: MissingDetailReview }
+    | {
+        readonly track: Track;
+        readonly panel: "details" | "songs" | "lyrics";
+        readonly review?: MissingDetailReview;
+        readonly opener?: HTMLButtonElement | null;
+      }
     | undefined
   >(undefined);
+  const editedTrackId = editing?.track.id;
+  const albumsWithMultipleDiscs = useMemo(() => {
+    if (editedTrackId === undefined) return undefined;
+    const albums = new Set<string>();
+    for (const track of tracks) {
+      if (track.id !== editedTrackId && (track.disc_number ?? 0) > 1 && track.album !== "") {
+        albums.add(albumKey(albumArtistOf(track), track.album));
+      }
+    }
+    return albums;
+  }, [editedTrackId, tracks]);
   // The songs of their own whose album is being edited, while its dialog is open.
   const [editingAlbum, setEditingAlbum] = useState<readonly Track[] | undefined>(undefined);
   // The link or code being added from Bilibili, and the Track whose file is being added by hand.
@@ -323,6 +329,11 @@ export function Library({
   const [listingShortcuts, setListingShortcuts] = useState(false);
   // Whether the guide to listening on another device is open.
   const [listening, setListening] = useState(false);
+  const devicesButton = useRef<HTMLButtonElement>(null);
+  const closeDevices = () => {
+    setListening(false);
+    devicesButton.current?.focus({ preventScroll: true });
+  };
   const devices = useDeviceManagement(
     !admin
       ? null
@@ -338,11 +349,14 @@ export function Library({
   );
   // The header stays at the top, so what else stays there sits under it, however tall it is.
   const top = useRef<HTMLElement>(null);
+  const content = useRef<HTMLElement>(null);
   const deck = useRef<HTMLElement>(null);
+  const queueHeader = useRef<HTMLElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const header = top.current;
     const playerBar = deck.current;
+    const queueHeading = queueHeader.current;
     const libraryLayout = layout.current;
     if (
       header === null ||
@@ -358,9 +372,16 @@ export function Library({
         `${String(header.offsetHeight)}px`,
       );
       libraryLayout.style.setProperty("--player-height", `${String(playerBar.offsetHeight)}px`);
+      if (queueHeading !== null) {
+        const height = Math.ceil(queueHeading.getBoundingClientRect().height);
+        libraryLayout.style.setProperty("--queue-header-height", `${String(height)}px`);
+      }
     });
-    measured.observe(header);
-    measured.observe(playerBar);
+    measured.observe(header, { box: "border-box" });
+    measured.observe(playerBar, { box: "border-box" });
+    if (queueHeading !== null) {
+      measured.observe(queueHeading, { box: "border-box" });
+    }
     return () => {
       measured.disconnect();
     };
@@ -407,19 +428,20 @@ export function Library({
     );
   };
   /** Use `cover` on every song of `songs`. */
-  const setAlbumCover = async (songs: readonly Track[], cover: string, album?: CoverAlbum) => {
+  const setAlbumCover = async (songs: readonly Track[], cover: string, subject?: CoverAlbum) => {
     const [first] = songs;
     if (first === undefined) throw new CoverScopeError("This track is no longer in the Library.");
+    const album = subject ?? { album: first.album, artist: albumArtistOf(first) };
     await coverAlbumOf(first, { kind: "songs", ids: songs.map(({ id }) => id) }, cover, {
-      album: album ?? { album: first.album, artist: albumArtistOf(first) },
+      album,
     });
-    noteAlbumCover(songs.length);
+    noteAlbumCover(album);
   };
-  const noteAlbumCover = (count: number) => {
+  const noteAlbumCover = ({ album }: CoverAlbum) => {
     setNotice({
       kind: "message",
-      key: "Used the cover on {{count}} songs.",
-      values: { count },
+      key: "Used the cover for “{{album}}”.",
+      values: { album },
     });
   };
   // The image becomes the first song's cover, then every song's.
@@ -434,7 +456,7 @@ export function Library({
       throw new Error("The cover could not be kept.");
     }
     await coverAlbumOf(first, place, cover, { album, uploaded: true });
-    noteAlbumCover(songs.length);
+    noteAlbumCover(album);
     return cover;
   };
   /**
@@ -479,10 +501,7 @@ export function Library({
       library.reloadTracks();
       throw new CoverScopeError(uploaded ? partial : "This track is no longer in the Library.");
     }
-    const page =
-      album !== undefined
-        ? playingPages(latest, undefined).album(album.artist, album.album)
-        : undefined;
+    const page = album !== undefined ? albumPageOf(latest, album.artist, album.album) : undefined;
     const target: CoverPlace =
       page === undefined
         ? coverPlaceOf(current, latest)
@@ -566,7 +585,22 @@ export function Library({
     () => new Map(library.downloading.map((download) => [download.track_id, download])),
     [library.downloading],
   );
-  const actions: TrackActions = {
+  const canFind = useCallback(
+    (lookup: Lookup, track: Track) =>
+      (library.findable.get(lookup.enricher)?.has(track.id) ?? false) ||
+      (library.askedRecently.get(lookup.enricher)?.has(track.id) ?? false),
+    [library.findable, library.askedRecently],
+  );
+  const online = library.mode?.online !== false;
+  const statusOf = useCallback(
+    (track: Track) => coverStatusOf(library.lookups.get(track.id), online, t),
+    [library.lookups, online, t],
+  );
+  const downloadOf = useCallback(
+    (track: Track) => downloadsByTrack.get(track.id),
+    [downloadsByTrack],
+  );
+  const currentActions = {
     onPlay: player.playList,
     onPlayAll: player.playAll,
     onPlayNext: player.playNext,
@@ -579,20 +613,20 @@ export function Library({
     },
     onAddToPlaylist: setAdding,
     onEditDetails: (track, review) => {
-      setEditing({ track, songs: false, ...(review === undefined ? {} : { review }) });
+      setEditing({ track, panel: "details", ...(review === undefined ? {} : { review }) });
+    },
+    onMatchLyrics: (track, opener) => {
+      setEditing({ track, panel: "lyrics", opener });
     },
     onEditAlbum: setEditingAlbum,
     onUseAlbumCover: setAlbumCover,
     onUploadAlbumCover: uploadAlbumCover,
     onKeepDownloaded: library.keepDownloaded,
     // The AI asked about a Track lately is offered too, asked again once someone agrees.
-    canFind: (lookup: Lookup, track: Track) =>
-      (library.findable.get(lookup.enricher)?.has(track.id) ?? false) ||
-      (library.askedRecently.get(lookup.enricher)?.has(track.id) ?? false),
+    canFind,
     // The song's cover shows the lookup as it goes; screen readers hear it asked.
-    statusOf: (track: Track) =>
-      coverStatusOf(library.lookups.get(track.id), library.mode?.online !== false, t),
-    downloadOf: (track: Track) => downloadsByTrack.get(track.id),
+    statusOf,
+    downloadOf,
     onFind: (lookup: Lookup, track: Track) => {
       if (library.askedRecently.get(lookup.enricher)?.has(track.id) ?? false) {
         setAskingAgain({ lookup, track });
@@ -620,10 +654,11 @@ export function Library({
     onEditSongs: (track: Track) => {
       const file = track.segment_of === null ? track : byId.get(track.segment_of);
       if (file !== undefined) {
-        setEditing({ track, songs: true });
+        setEditing({ track, panel: "songs" });
       }
     },
-  };
+  } satisfies LibraryTrackActions;
+  const actions = useLibraryTrackActions(currentActions);
   /** The way to the songs of `track`'s file from its details, and the editor to show. */
   const songsOf = (track: Track) => {
     // Read from the Library, so a file split while its details are open says so.
@@ -802,7 +837,7 @@ export function Library({
         setQueueOpen((open) => !open);
       } else {
         document
-          .querySelector<HTMLButtonElement>('#queue [role="tab"][aria-selected="true"]')
+          .querySelector<HTMLElement>('#queue :is(.queue-view, [role="tab"][aria-selected="true"])')
           ?.focus();
       }
     },
@@ -821,6 +856,32 @@ export function Library({
       if (!(failure instanceof ApiError && failure.deviceRefusal)) onSignedOut();
     });
   };
+  const navigationActions = useLibraryNavigationActions({
+    onLookUp: (link) => {
+      openVideo(library.lookUpLink(link));
+    },
+    onModeChecked: (mode) => {
+      library.modeChecked(mode);
+      setStillSince(mode.online ? null : mode.since);
+    },
+    onOpenDevices: () => {
+      setListening(true);
+    },
+    onOpenShortcuts: () => {
+      setListingShortcuts(true);
+    },
+    onSignOut: signOut,
+    onToggleRail: () => {
+      setRailCollapsed(!railCollapsed);
+    },
+    onMinimizeRail: () => {
+      setRailMinimized(!railMinimized);
+    },
+  });
+  const navigationAccount = useMemo(
+    () => ({ name: account.display_name, onSignOut: navigationActions.onSignOut }),
+    [account.display_name, navigationActions.onSignOut],
+  );
 
   const page = (
     <div
@@ -834,104 +895,45 @@ export function Library({
         .filter(Boolean)
         .join(" ")}
     >
-      <header ref={top} className="top">
-        <h1>
-          <a className="wordmark" href={hrefOf({ view: "library" })} aria-label="medleyplay">
-            <WaveformIcon weight="bold" aria-hidden />
-            <span className="wordmark-name">medleyplay</span>
-          </a>
-        </h1>
-        <SearchBox
-          route={route}
-          admin={admin}
-          providers={library.providers}
-          onLookUp={(link) => {
-            openVideo(library.lookUpLink(link));
-          }}
-          tracks={tracks}
-          links={links}
-        />
-        <div className="header-notices">
-          {library.mode !== null && !library.mode.online && (
-            <span className="mode-note">
-              <a
-                className="mode-note-link"
-                href={hrefOf({ view: "settings" })}
-                title={t("See the network in Settings")}
-              >
-                <CloudSlashIcon weight="bold" aria-hidden />
-                <span>
-                  {t(stillSince === library.mode.since ? "Still offline" : "Offline")}
-                  <span className="why">
-                    {t(": {{reason}}", { reason: t(offlineBecause(library.mode) ?? "") })}
-                  </span>
-                </span>
-              </a>
-              {checkable(library.mode) && (
-                <CheckNetwork
-                  onChecked={(mode) => {
-                    library.modeChecked(mode);
-                    setStillSince(mode.online ? null : mode.since);
-                  }}
-                />
-              )}
-            </span>
-          )}
-          {account.role === "admin" && <WaitingDevices waiting={library.waitingDevices} />}
-        </div>
-        <ThemeSwitch />
-        <button
-          type="button"
-          className="icon listen-button"
-          aria-label={t("Devices")}
-          title={t("Devices")}
-          onClick={() => {
-            setListening(true);
-          }}
-        >
-          <DeviceMobileSpeakerIcon weight="regular" aria-hidden />
-        </button>
-        <Hint name={t("Keyboard shortcuts")} keys={keys.help}>
-          <button
-            type="button"
-            className="icon keys-button"
-            aria-label={t("Keyboard shortcuts")}
-            onClick={() => {
-              setListingShortcuts(true);
-            }}
-          >
-            <KeyboardIcon weight="regular" aria-hidden />
-          </button>
-        </Hint>
-        <span className="header-account">
-          <AccountMenu account={{ name: account.display_name, onSignOut: signOut }} />
-        </span>
-        <a
-          className="icon"
-          href="https://github.com/pengzhengyi/medleyplay"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t("View medleyplay on GitHub (opens in a new tab)")}
-          title={t("View medleyplay on GitHub (opens in a new tab)")}
-        >
-          <GithubLogoIcon aria-hidden />
-        </a>
-      </header>
+      <a
+        className="skip-to-main"
+        href="#library-content"
+        onClick={(event) => {
+          event.preventDefault();
+          content.current?.focus();
+        }}
+      >
+        {t("Skip to main content")}
+      </a>
+      <LibraryHeader
+        headerRef={top}
+        devicesButtonRef={devicesButton}
+        route={route}
+        admin={admin}
+        providers={library.providers}
+        tracks={tracks}
+        links={links}
+        mode={library.mode}
+        stillSince={stillSince}
+        waitingDevices={library.waitingDevices}
+        helpKeys={keys.help}
+        account={navigationAccount}
+        onLookUp={navigationActions.onLookUp}
+        onModeChecked={navigationActions.onModeChecked}
+        onOpenDevices={navigationActions.onOpenDevices}
+        onOpenShortcuts={navigationActions.onOpenShortcuts}
+      />
       <Nav
         route={route}
         toDo={toDo}
         downloading={library.downloading.length}
         collapsed={railCollapsed}
         minimized={railMinimized}
-        onToggle={() => {
-          setRailCollapsed(!railCollapsed);
-        }}
-        onMinimize={() => {
-          setRailMinimized(!railMinimized);
-        }}
-        account={{ name: account.display_name, onSignOut: signOut }}
+        onToggle={navigationActions.onToggleRail}
+        onMinimize={navigationActions.onMinimizeRail}
+        account={navigationAccount}
       />
-      <main>
+      <main id="library-content" ref={content} tabIndex={-1}>
         {library.error !== "" && <p role="alert">{library.error}</p>}
         {library.loaded ? (
           <CurrentView
@@ -988,7 +990,18 @@ export function Library({
           <LibrarySkeleton />
         )}
       </main>
-      <QueuePanel player={player} sleep={sleep} tracks={byId} showFoldAll />
+      <QueuePanel
+        player={player}
+        sleep={sleep}
+        tracks={byId}
+        headerRef={queueHeader}
+        showFoldAll
+        windowed
+        minimized={queueMinimized}
+        onResize={() => {
+          setQueueMinimized(!queueMinimized);
+        }}
+      />
       <PlayerBar
         ref={deck}
         player={player}
@@ -1142,6 +1155,7 @@ export function Library({
         <EditDetails
           key={editing.track.id}
           track={byId.get(editing.track.id) ?? editing.track}
+          albumsWithMultipleDiscs={albumsWithMultipleDiscs}
           review={editing.review}
           load={api.details}
           onSave={async (values, artists) => {
@@ -1193,9 +1207,11 @@ export function Library({
           }}
           songs={songsOf(editing.track)}
           lyrics={lyricsOf(editing.track)}
-          startOnSongs={editing.songs}
+          startOnSongs={editing.panel === "songs"}
+          startOnLyrics={editing.panel === "lyrics"}
           onClose={() => {
             setEditing(undefined);
+            editing.opener?.focus({ preventScroll: true });
           }}
         />
       )}
@@ -1203,13 +1219,7 @@ export function Library({
         <LazyPart
           doing="Loading…"
           frame={(shown) => (
-            <DialogOpening
-              className="listen"
-              title={t("Devices")}
-              onClose={() => {
-                setListening(false);
-              }}
-            >
+            <DialogOpening className="listen" title={t("Devices")} onClose={closeDevices}>
               {shown}
             </DialogOpening>
           )}
@@ -1221,9 +1231,7 @@ export function Library({
             username={account.username}
             load={api.addresses}
             playback={playback.picker}
-            onClose={() => {
-              setListening(false);
-            }}
+            onClose={closeDevices}
           />
         </LazyPart>
       )}

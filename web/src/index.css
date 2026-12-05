@@ -15,7 +15,7 @@
   --ink: #17201d;
   --muted: #5d6b67;
   --line: #dbe2df;
-  --accent: var(--chosen-accent-light, #0b8a70);
+  --accent: var(--chosen-accent-light, #00705a);
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --caution: #8a4b00;
   --caution-soft: rgb(196 120 20 / 14%);
@@ -164,7 +164,7 @@ h2 {
 }
 
 [role="alert"] {
-  color: #d1495b;
+  color: var(--no);
 }
 
 /* Icon controls: quiet until pointed at. */
@@ -335,6 +335,9 @@ button[aria-disabled="true"] {
 
 .library {
   --player-bottom: 1.25rem;
+  --queue-top: calc(var(--top-height, 4.25rem) + 0.5rem);
+  --queue-bottom: calc(var(--player-bottom) + var(--player-height, 8rem) + 0.5rem);
+  --queue-room: max(0px, calc(100dvh - var(--queue-top) - var(--queue-bottom)));
 
   /* The rail's width: its names, or only its icons once collapsed. */
   --rail-expanded: 13.25rem;
@@ -1018,6 +1021,21 @@ button[aria-disabled="true"] {
 
   /* Clipped rather than scrolled: the window scrolls, so what sticks, sticks to it. */
   overflow-x: clip;
+}
+
+.skip-to-main {
+  position: fixed;
+  z-index: 20;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.skip-to-main:not(:focus) {
+  clip-path: inset(50%);
 }
 
 .section {
@@ -2683,6 +2701,42 @@ button[aria-disabled="true"] {
   margin: 0;
 }
 
+/*
+ * A field for a secret: its label, then the field with an eye inside its end that
+ * shows what's typed. The spacing is what Pico gives a label holding its field, so
+ * the eye centers on the field; boxes that set their own spacing (a grid with a gap)
+ * set none here.
+ */
+:where(.secret-field) {
+  margin-bottom: calc(var(--pico-spacing) * 0.375);
+}
+
+.secret-label {
+  margin: 0;
+}
+
+.secret-input {
+  position: relative;
+  display: block;
+  margin: calc(var(--pico-spacing) * 0.25) 0 var(--pico-spacing);
+}
+
+.secret-input > input {
+  margin: 0;
+  padding-inline-end: 3rem;
+}
+
+.secret-toggle {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 0.25rem;
+  translate: 0 -50%;
+}
+
+:is(.mark-name, .ai-provider-body) .secret-input {
+  margin: 0;
+}
+
 .mark-metered input,
 .proxy-form input {
   margin: 0;
@@ -2724,6 +2778,30 @@ button[aria-disabled="true"] {
   padding: 0.25rem 0.9rem;
   border-radius: 999px;
   font-size: 0.85rem;
+}
+
+.lan-sharing {
+  margin-top: 1.5rem;
+}
+
+.lan-sharing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.lan-sharing-profile {
+  margin-block: 0.75rem;
+}
+
+.lan-sharing-profile legend {
+  font-weight: 600;
+}
+
+.lan-sharing-profile .mark-metered,
+.lan-sharing-profile .mark-name select {
+  margin: 0;
 }
 
 /* Other devices: one row each, the label and where it is on the left, its answers on the right. */
@@ -3246,6 +3324,10 @@ button[aria-disabled="true"] {
   color: var(--accent);
   font-size: 0.85rem;
   font-weight: 700;
+}
+
+.views-avatar::before {
+  content: attr(data-initial);
 }
 
 .views-account-name {
@@ -4307,7 +4389,8 @@ details.dropdown[open] > summary.filter-summary {
 }
 
 .tracks button.star {
-  width: 1.45rem;
+  width: 1.5rem;
+  min-width: 24px;
   height: 1.75rem;
   font-size: 0.95rem;
 }
@@ -4457,20 +4540,92 @@ button.icon.heart.on:hover,
   box-shadow: var(--lift);
 }
 
+.library > .queue {
+  --queue-inline-padding: 0.75rem;
+
+  top: var(--queue-top);
+  max-height: var(--queue-room);
+  padding: 0 0 1rem;
+  scroll-padding-block-start: var(--queue-header-height, 4.25rem);
+}
+
 .queue header {
+  --queue-action-size: 2.25rem;
+
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.25rem;
   padding-bottom: 0.5rem;
 }
 
+.queue-switcher {
+  position: relative;
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.queue-switcher:has(.queue-view) {
+  flex-basis: max-content;
+}
+
+.library > .queue header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  padding-block-start: 1rem;
+  background: var(--surface);
+}
+
+.library > .queue > :is(header, .queue-body) {
+  padding-inline: var(--queue-inline-padding);
+}
+
+.queue header .queue-view {
+  width: auto;
+  max-inline-size: 100%;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0.25rem 1.8rem 0.25rem 0.55rem;
+  border-radius: 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
 .queue-actions {
+  --queue-action-target: var(--queue-action-size);
+
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  max-inline-size: 100%;
   margin-inline-start: auto;
+}
+
+.queue-actions .icon {
+  width: var(--queue-action-size);
+}
+
+@media (any-pointer: coarse) {
+  .queue-actions {
+    --queue-action-target: 2.75rem;
+  }
+}
+
+.library > .queue:not(.queue-compact) > header {
+  --queue-action-size: 1.75rem;
+}
+
+@media (width > 64rem) and (pointer: fine) {
+  .library > .queue:not(.queue-compact) {
+    --queue-inline-padding: 0.625rem;
+  }
+
+  .library > .queue:not(.queue-compact) > header {
+    --queue-action-size: 1.5rem;
+  }
 }
 
 .queue header .sleep-timer {
@@ -4478,7 +4633,7 @@ button.icon.heart.on:hover,
   margin-inline-start: auto;
 }
 
-.queue header .sleep-timer.on {
+.queue .sleep-timer.on {
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -4520,6 +4675,12 @@ button.icon.heart.on:hover,
   padding: 0.4rem 0.25rem;
   border-radius: 0.75rem;
   list-style: none;
+}
+
+.queue .queue-compact-entry {
+  grid-template:
+    "thumb mark title remove" auto
+    "thumb artist artist remove" auto / auto auto minmax(0, 1fr) auto;
 }
 
 .queue li:hover {
@@ -4575,7 +4736,7 @@ button.icon.heart.on:hover,
 }
 
 /* A row plays when clicked, like a row of the song table. */
-.queue li:not(.queue-album) {
+.queue li:not(.queue-album, .queue-compact-entry) {
   cursor: pointer;
 }
 
@@ -4642,8 +4803,14 @@ button.icon.heart.on:hover,
 /* Up next and History head the panel as two tabs; the one shown is raised. */
 .queue-tabs {
   display: flex;
-  flex: none;
+  inline-size: max-content;
   gap: 0.15rem;
+}
+
+.queue-tabs[aria-hidden="true"] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
 }
 
 .queue-tabs [role="tab"] {
@@ -4706,6 +4873,7 @@ button.icon.heart.on:hover,
   opacity: 0;
 }
 
+.queue-compact .history-list .add,
 .queue .history-list li:hover .add,
 .queue .history-list li:focus-within .add {
   opacity: 1;
@@ -4732,7 +4900,7 @@ button.icon.heart.on:hover,
 }
 
 .queue .error {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .history-confirm {
@@ -4753,7 +4921,7 @@ button.icon.heart.on:hover,
 }
 
 .history-confirm button.danger {
-  color: #d1495b;
+  color: var(--no);
 }
 
 /* The player: a deck floating over the page, its position along the top edge. */
@@ -5001,7 +5169,7 @@ button.icon.heart.on:hover,
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  color: #d1495b;
+  color: var(--no);
 }
 
 .spin {
@@ -5292,19 +5460,19 @@ button.icon.heart.on:hover,
   }
 
   /* The queue opens from the player, over the page. */
-  .queue {
+  .library > .queue {
     display: none;
   }
 
-  .library.queue-open .queue {
+  .library.queue-open > .queue {
     position: fixed;
     top: auto;
     right: 1.5rem;
-    bottom: 6.75rem;
+    bottom: var(--queue-bottom);
     z-index: 4;
     display: block;
     width: min(24rem, calc(100% - 3rem));
-    max-height: 60dvh;
+    max-height: min(60dvh, var(--queue-room));
     margin: 0;
     box-shadow: var(--float);
   }
@@ -5376,9 +5544,8 @@ button.icon.heart.on:hover,
     font-size: 1.4rem;
   }
 
-  .library.queue-open .queue {
+  .library.queue-open > .queue {
     right: 0.5rem;
-    bottom: calc(12.5rem + env(safe-area-inset-bottom));
     width: calc(100% - 1rem);
   }
 
@@ -5474,6 +5641,12 @@ button.icon.heart.on:hover,
     color: var(--muted);
     font-size: 0.8rem;
     text-overflow: ellipsis;
+  }
+
+  .tracks .subtitle .artist-link {
+    display: inline-block;
+    min-height: 24px;
+    align-content: center;
   }
 
   .tracks .subtitle .artist-link:focus-visible {
@@ -5750,7 +5923,7 @@ dialog.modal::backdrop {
 
 .add-to-playlist .error {
   margin: 0.75rem 0 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
 }
 
@@ -5995,7 +6168,7 @@ dialog.modal::backdrop {
 .add-link .error,
 .add-file .error {
   margin: 0.5rem 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
@@ -6083,7 +6256,8 @@ dialog.modal::backdrop {
  * fields beside them; a title across, the other text two to a row, numbers three.
  */
 
-.edit-details .card {
+.edit-details .card,
+.modal .songs-card {
   width: min(56rem, calc(100vw - 2rem));
   max-height: min(48rem, 92dvh);
 }
@@ -6115,7 +6289,8 @@ dialog.modal::backdrop {
   font-weight: 400;
 }
 
-.edit-details h2 {
+.edit-details h2,
+.songs-heading h2 {
   margin-bottom: 0.15rem;
 }
 
@@ -6529,7 +6704,7 @@ dialog.modal::backdrop {
 }
 
 .lookup-status.failed {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .cover img {
@@ -6690,7 +6865,7 @@ dialog.modal::backdrop {
 
 .edit-details .error {
   margin: 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
 }
 
@@ -6741,12 +6916,13 @@ dialog.modal::backdrop {
  * the rows above, then a row each, its start narrow, its title widest.
  */
 
-.edit-details .songs-card {
+.modal .songs-card {
   /* On the heading instead, so the player stays at the card's very top as the rows scroll. */
   padding-top: 0;
 }
 
-.songs-heading {
+.songs-heading,
+.album-lyrics-review {
   padding-top: 1.25rem;
 }
 
@@ -6961,7 +7137,7 @@ button.songs-back:hover {
 }
 
 .ai-note-count.over {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .ai-note .ai-note-ask {
@@ -7068,9 +7244,27 @@ button.songs-back:hover {
   font-weight: 600;
 }
 
-.list-dash,
 .list-artist {
   color: var(--muted);
+}
+
+.list-field-hint {
+  margin-inline: 0.3em 0.4em;
+  padding-inline: 0.35em;
+  border: 1px solid var(--line);
+  border-radius: 0.35em;
+  color: var(--muted);
+  font-size: 0.72em;
+  white-space: nowrap;
+}
+
+.list-field-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .list-editor-status {
@@ -7080,14 +7274,14 @@ button.songs-back:hover {
 }
 
 .list-editor-status .error {
-  color: #d1495b;
+  color: var(--no);
 }
 
 .list-problems {
   margin: 0.25rem 0 0;
   padding: 0;
   list-style: none;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.82rem;
 }
 
@@ -7108,6 +7302,13 @@ button.link-button {
   text-align: start;
   text-decoration: underline;
   text-underline-offset: 0.15em;
+}
+
+button.link-button.detail-disc-action {
+  grid-column: span 2;
+  place-self: center start;
+  min-height: 2rem;
+  font-size: 0.85rem;
 }
 
 .song-rows {
@@ -7325,7 +7526,7 @@ button.song-handle {
 
 .songs-panel .error {
   margin: 0;
-  color: #d1495b;
+  color: var(--no);
   font-size: 0.9rem;
 }
 
@@ -7377,6 +7578,58 @@ button.song-handle {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
+}
+
+.lyrics-editor-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.lyrics-editor-tools .icon {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+
+.lyrics-editor-tools .lyrics-instrumental {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: auto;
+  padding-inline: 0.5rem;
+  line-height: 1;
+}
+
+.lyrics-instrumental-label {
+  font-size: 0.85rem;
+}
+
+.lyrics-editor-tools button.icon[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (any-pointer: coarse) {
+  .lyrics-editor-tools .icon {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+.lyrics-conversion-mark {
+  width: 1em;
+  height: 1em;
+  background: currentcolor;
+  mask: url("/icons/chinese-conversion-han.svg") center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .lyrics-conversion-mark {
+    background: buttontext;
+    forced-color-adjust: none;
+  }
 }
 
 .lyrics-editor-label {
@@ -7529,13 +7782,6 @@ button.song-handle {
     grid-column: 1 / -1;
     height: 2.25rem;
   }
-}
-
-.lyrics-editor-instrumental {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.9rem;
 }
 
 .lyrics-sync:focus {
@@ -8139,7 +8385,7 @@ kbd {
 }
 
 .settings-section .hint.refused {
-  color: #d1495b;
+  color: var(--no);
 }
 
 @media (width <= 30rem) {
@@ -9843,7 +10089,8 @@ button.playing-kind[data-pinned] {
   .song-row-buttons .icon,
   .ai-provider-moves .icon,
   .queue-tabs [role="tab"],
-  .queue .history-length select {
+  .queue .history-length select,
+  .queue header .queue-view {
     min-height: 2.75rem;
   }
 
@@ -9851,6 +10098,7 @@ button.playing-kind[data-pinned] {
   .device-name button.device-rename,
   .modal-close,
   .queue :is(.handle, .fold, .remove, .add, .queue-more, .queue-actions button),
+  .queue-compact .history-play,
   .player :is(.open-now-playing, .queue-toggle),
   .player .now button:is(.heart, .more),
   .now-playing :is(.np-top, .np-extras) > button.icon,
@@ -9953,11 +10201,6 @@ button.playing-kind[data-pinned] {
 }
 
 @media (any-pointer: coarse) and (width <= 64rem) {
-  .library.queue-open .queue {
-    bottom: calc(var(--player-bottom) + var(--player-height, 8rem) + 0.5rem);
-    max-height: min(60dvh, calc(100dvh - var(--player-bottom) - var(--player-height, 8rem) - 1rem));
-  }
-
   .player {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -10001,6 +10244,18 @@ button.playing-kind[data-pinned] {
 }
 
 @media (any-pointer: coarse) and (width <= 64rem) and (height <= 30rem) {
+  .library {
+    --queue-top: max(0.5rem, env(safe-area-inset-top));
+  }
+
+  .library > .queue {
+    scroll-padding-block-start: 0;
+  }
+
+  .library > .queue header {
+    position: static;
+  }
+
   .top {
     position: relative;
   }
@@ -11465,10 +11720,6 @@ button.rail-order-handle {
   padding: 0.35rem 0.75rem;
 }
 
-.album-lyrics-songs {
-  padding: 0;
-}
-
 .album-lyrics-song {
   display: flex;
   align-items: center;
@@ -11484,7 +11735,7 @@ button.rail-order-handle {
   text-align: end;
 }
 
-.album-lyrics-songs .song-lyrics {
+.album-lyrics-song .song-lyrics {
   flex-shrink: 0;
 }
 

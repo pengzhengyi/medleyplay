@@ -12,11 +12,14 @@ dependencies = [
     "fsspec>=2026.9.0",
     "github-copilot-sdk>=1.0.34",
     "keyring>=25",
+    "prompt-toolkit==3.0.53",
     "pwdlib[argon2]>=0.3.1",
     "pydantic>=2.14.1",
     "requests>=2.32.2",
+    "rich==15.0.0",
     "sqlalchemy>=2.1.6",
     "tinytag>=2.3.2",
+    "typer==0.29.3",
     "urllib3>=2.0.2",
     "uvicorn>=0.54.0",
     "yt-dlp>=2026.10.21",
@@ -79,6 +82,23 @@ ignore = [
 "src/medleyplay/persistence/migrations/**" = ["INP001"]
 # The end-to-end server is a script Playwright runs by path, not a package.
 "web/e2e/**" = ["INP001"]
+# host_os is where the system-specific calls the rest of the core may not use live.
+"src/medleyplay/host_os/**" = ["TID251"]
+
+# System-specific calls go through medleyplay.host_os, which works on every system.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"fcntl".msg = "Use medleyplay.host_os.locks or host_os.locations."
+"resource".msg = "Use medleyplay.host_os.memory or host_os.limits."
+"pwd".msg = "Use medleyplay.host_os.locations.user_home."
+"os.pread".msg = "Use medleyplay.host_os.files.read_at."
+"os.O_NOFOLLOW".msg = "Use medleyplay.host_os.files.OPEN_NOFOLLOW."
+"os.O_NONBLOCK".msg = "Use medleyplay.host_os.files.OPEN_NONBLOCK."
+"os.O_DIRECTORY".msg = "Use medleyplay.host_os.files.open_folder or sync_folder."
+"os.link".msg = "Use medleyplay.host_os.files.Folder.link."
+"os.replace".msg = "Use medleyplay.host_os.files.replace, which Windows retries."
+"os.killpg".msg = "Use medleyplay.host_os.processes.ChildTree or end_own_tree."
+"os.getpgrp".msg = "Use medleyplay.host_os.processes.end_own_tree."
+"os.getuid".msg = "Use medleyplay.host_os.privacy.owned_privately; Windows has no getuid."
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -220,6 +240,10 @@ exclude_dirs = ["tests"]
 testpaths = ["tests"]
 # Parallel by default: every test is independent and builds its own fixtures.
 addopts = ["-ra", "--strict-markers", "--strict-config", "-n", "auto"]
+markers = [
+    "posix_only: tests a feature of macOS and Linux; skipped on Windows",
+    "windows_only: tests the Windows implementation of medleyplay.host_os; skipped elsewhere",
+]
 xfail_strict = true
 filterwarnings = ["error"]
 
@@ -232,6 +256,8 @@ source = ["medleyplay"]
 # Plugin hosts run in their own processes; measure them too, including those that
 # end with `os._exit`.
 patch = ["subprocess", "_exit"]
+# Windows' implementations run only on Windows, whose job checks them by its tests.
+omit = ["*/medleyplay/host_os/_windows/*"]
 
 [tool.coverage.report]
 show_missing = true
@@ -239,5 +265,7 @@ exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
     "@overload",
+    # host_os picks Windows' implementation here; coverage is measured on Linux.
+    'if sys.platform == "win32":',
     "\\.\\.\\.$",
 ]

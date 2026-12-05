@@ -1,6 +1,7 @@
 """Fixtures every suite shares: a migrated database, the services, and an API client."""
 
 import socket
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -651,3 +652,11 @@ def client(services: Services, tmp_path: Path) -> Iterator[TestClient]:
     app = create_app(services, allowed_hosts=[TEST_HOST], client_dir=tmp_path / "client")
     with TestClient(app, base_url=f"http://{TEST_HOST}") as test_client:
         yield test_client
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Skip a test of one system's feature on the others."""
+    if sys.platform == "win32" and item.get_closest_marker("posix_only"):
+        pytest.skip("Tests a feature of macOS and Linux.")
+    if sys.platform != "win32" and item.get_closest_marker("windows_only"):
+        pytest.skip("Tests the Windows implementation.")

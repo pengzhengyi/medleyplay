@@ -11,7 +11,9 @@
  */
 
 import {
+  ArrowCounterClockwiseIcon,
   CaretLeftIcon,
+  GuitarIcon,
   MinusIcon,
   PauseIcon,
   PlayIcon,
@@ -20,19 +22,22 @@ import {
 } from "@phosphor-icons/react";
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
-import { ApiError, type Lyrics, type LyricsOption, type LyricsOrigin } from "../api";
+import { ApiError, type Lyrics, type LyricsOption, type LyricsOrigin, api } from "../api";
 import { formatTime } from "../format";
 import { composing } from "../ime";
 import { type Words, useWords } from "../locale";
 import { LYRICS_SITE_NAMES } from "../lyrics";
+import { simplifyLyrics } from "../lyricsSimplification";
 import { type SyncLine, linesOf, lrcOf, lrcTime, nudged, shifted, stamped } from "../lrc";
+import { Hint, Hints } from "./Hint";
 import { LyricsFinder, type LyricsSearchSong } from "./LyricsFinder";
 import { SongsControlsContext } from "./songsControls";
 
 /** How far a line, or every line, moves at a press, in milliseconds. */
 const NUDGE_MS = 100;
+const CONVERSION_DELAY_MS = 150;
 const FIND_HELP =
-  "Opening Find may automatically search lyric sites and send song and candidate details to AI. Your provider may charge. Saved lyrics do not change until you save.";
+  "Finding lyrics may search lyric sites and send song and candidate details to AI. Your provider may charge. Saved lyrics do not change until you save.";
 
 function lyricWriteError(cause: unknown, t: Words): string {
   const detail = cause instanceof Error ? cause.message : String(cause);
@@ -70,6 +75,15 @@ export interface SyncPlayer {
 /** What the editor shows: the text, the lines to sync, or the songs found to take some from. */
 type Mode = "text" | "sync" | "find";
 
+type Conversion =
+  | { readonly draft: string; readonly simplified: string }
+  | { readonly draft: string; readonly failed: true };
+
+interface ConversionUndo {
+  readonly draft: string;
+  readonly wasDirty: boolean;
+}
+
 /**
  * Edit the song's lyrics, read with `load`: `save` makes text, or an instrumental, the
  * household's, and `forget` drops the household's; `player` plays the song to sync them.
@@ -98,7 +112,10 @@ export function LyricsEditor({
   const [shown, setShown] = useState<Lyrics | null>();
   const [draft, setDraft] = useState("");
   const [instrumental, setInstrumental] = useState(false);
-  const [mode, setMode] = useState<Mode>("text");
+  const [mode, setMode] = useState<Mode>(controls.matchOnOpen === true ? "find" : "text");
+  const [search, setSearch] = useState<"checking" | "confirm" | "ready">(
+    controls.matchOnOpen === true ? "checking" : "ready",
+  );
   const syncing = mode === "sync";
   // The song found whose lyrics fill the text, until saved or written over.
   const [taken, setTaken] = useState<LyricsOption>();
@@ -108,10 +125,63 @@ export function LyricsEditor({
   const [busy, setBusy] = useState(false);
   const [writeFailure, setWriteFailure] = useState<{ readonly cause: unknown }>();
   const [readFailure, setReadFailure] = useState("");
-  const [dirty, setDirty] = useState(false);
+  const [editStatus, setEditStatus] = useState<"clean" | "edited" | "restored">("clean");
+  const [conversion, setConversion] = useState<Conversion>();
+  const [conversionUndo, setConversionUndo] = useState<ConversionUndo>();
+  const [composingText, setComposingText] = useState(false);
   const syncList = useRef<HTMLDivElement>(null);
   // An edit can happen while a read is still pending, before its answer reaches the editor.
   const edited = useRef(false);
+  const dirty =
+    editStatus === "edited" ||
+    (editStatus === "restored" &&
+      shown !== undefined &&
+      (draft !== (shown?.text ?? "") || instrumental !== (shown?.instrumental ?? false)));
+  const conversionDisabled = busy || instrumental || composingText;
+  const detectConversion =
+    mode === "text" && !conversionDisabled && conversionUndo === undefined && draft !== "";
+  const currentConversion =
+    detectConversion && conversion?.draft === draft ? conversion : undefined;
+  const simplified =
+    currentConversion !== undefined && "simplified" in currentConversion
+      ? currentConversion.simplified
+      : undefined;
+  const conversionLabel =
+    conversionUndo === undefined ? "Convert to Simplified Chinese" : "Undo conversion";
+
+  useEffect(() => {
+    if (!detectConversion) return undefined;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void simplifyLyrics(draft).then(
+        (text) => {
+          if (active) setConversion(text === undefined ? undefined : { draft, simplified: text });
+        },
+        () => {
+          if (active) setConversion({ draft, failed: true });
+        },
+      );
+    }, CONVERSION_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [detectConversion, draft]);
+
+  useEffect(() => {
+    if (search !== "checking") return undefined;
+    let open = true;
+    void api
+      .preferences()
+      .catch(() => undefined)
+      .then((preferences) => {
+        if (open)
+          setSearch(preferences?.lyrics_match_confirmation === "direct" ? "ready" : "confirm");
+      });
+    return () => {
+      open = false;
+    };
+  }, [search]);
 
   const setSyncLines = (text: string) => {
     const next = linesOf(text);
@@ -158,10 +228,26 @@ export function LyricsEditor({
     }
   }, [syncing]);
 
+  const editDraft = (undo?: ConversionUndo) => {
+    edited.current = true;
+    setEditStatus("edited");
+    setConversionUndo(undo);
+  };
+  const convertOrUndo = () => {
+    if (conversionDisabled) return;
+    if (conversionUndo !== undefined) {
+      setDraft(conversionUndo.draft);
+      setEditStatus(conversionUndo.wasDirty ? "edited" : "restored");
+      setConversion({ draft: conversionUndo.draft, simplified: draft });
+      setConversionUndo(undefined);
+    } else if (simplified !== undefined) {
+      editDraft({ draft, wasDirty: dirty });
+      setDraft(simplified);
+    }
+  };
   /** Show `next` as the lines, and write them back to the text. */
   const change = (next: readonly SyncLine[]) => {
-    edited.current = true;
-    setDirty(true);
+    editDraft();
     setLines(next);
     setDraft(lrcOf(next));
   };
@@ -258,13 +344,34 @@ export function LyricsEditor({
           {t(FIND_HELP)}
         </p>
       )}
-      {mode === "find" && song !== undefined ? (
+      {mode === "find" && song !== undefined && search !== "ready" ? (
+        <section className="lyrics-finder" aria-label={t("Find lyrics")}>
+          {search === "checking" ? (
+            <p className="hint" role="status" aria-busy="true">
+              {t("Checking lyric search preference…")}
+            </p>
+          ) : (
+            <>
+              <p>{t("Find lyrics for “{{title}}”?", { title: song.title })}</p>
+              <button
+                type="button"
+                className="dialog-button"
+                aria-describedby={findHelpId}
+                onClick={() => {
+                  setSearch("ready");
+                }}
+              >
+                {t("Match lyrics")}
+              </button>
+            </>
+          )}
+        </section>
+      ) : mode === "find" && song !== undefined ? (
         <LyricsFinder
           song={song}
           busy={busy}
           onUse={(option) => {
-            edited.current = true;
-            setDirty(true);
+            editDraft();
             setDraft(option.text);
             setInstrumental(option.instrumental);
             setTaken(option);
@@ -289,32 +396,76 @@ export function LyricsEditor({
               })}
             </p>
           )}
+          <p className={conversionUndo === undefined ? "visually-hidden" : "hint"} role="status">
+            {conversionUndo === undefined
+              ? ""
+              : t("Converted to Simplified Chinese. Save to keep the change.")}
+          </p>
+          {currentConversion !== undefined && "failed" in currentConversion && (
+            <p className="hint" role="alert">
+              {t("Could not load Chinese conversion. The draft is unchanged.")}
+            </p>
+          )}
           <textarea
             id={textId}
             rows={14}
             value={draft}
             disabled={instrumental || busy}
             placeholder={t("[00:12.34]A line, at the time it is sung\nOr every line, as written")}
+            onCompositionStart={() => {
+              setComposingText(true);
+            }}
+            onCompositionEnd={() => {
+              setComposingText(false);
+            }}
+            onBlur={() => {
+              setComposingText(false);
+            }}
             onChange={(event) => {
-              edited.current = true;
-              setDirty(true);
+              editDraft();
               setTaken(undefined);
               setDraft(event.currentTarget.value);
             }}
           />
-          <label className="lyrics-editor-instrumental">
-            <input
-              type="checkbox"
-              checked={instrumental}
-              disabled={busy}
-              onChange={(event) => {
-                edited.current = true;
-                setDirty(true);
-                setInstrumental(event.currentTarget.checked);
-              }}
-            />
-            {t("Instrumental: the song has no lyrics")}
-          </label>
+          <div className="lyrics-editor-tools">
+            <Hints>
+              <Hint
+                name={t(instrumental ? "Unmark as instrumental" : "Mark this song as instrumental")}
+                keys={[]}
+              >
+                <button
+                  type="button"
+                  className="icon lyrics-instrumental"
+                  aria-pressed={instrumental}
+                  disabled={busy}
+                  onClick={() => {
+                    editDraft();
+                    setInstrumental(!instrumental);
+                  }}
+                >
+                  <GuitarIcon weight={instrumental ? "fill" : "regular"} aria-hidden />
+                  <span className="lyrics-instrumental-label">{t("Instrumental")}</span>
+                </button>
+              </Hint>
+              {(simplified !== undefined || conversionUndo !== undefined) && (
+                <Hint name={t(conversionLabel)} keys={[]}>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={t(conversionLabel)}
+                    disabled={conversionDisabled}
+                    onClick={convertOrUndo}
+                  >
+                    {conversionUndo === undefined ? (
+                      <span className="lyrics-conversion-mark" aria-hidden="true" />
+                    ) : (
+                      <ArrowCounterClockwiseIcon aria-hidden />
+                    )}
+                  </button>
+                </Hint>
+              )}
+            </Hints>
+          </div>
         </div>
       ) : (
         <div

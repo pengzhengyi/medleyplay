@@ -67,7 +67,10 @@ class Site:
             if view.job.state in states and (until is None or until(view)):
                 return view
             time.sleep(0.05)
-        message = f"Job {job_id} is {self.jobs.get_job(job_id).job.state}, not in {states}."
+        job = self.jobs.get_job(job_id).job
+        message = f"Job {job_id} is {job.state}, not in {states}."
+        if job.failure_kind is not None:
+            message += f" It failed as {job.failure_kind}: {job.failure_message}"
         raise AssertionError(message)
 
 

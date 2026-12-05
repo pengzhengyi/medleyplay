@@ -10,15 +10,19 @@ from ipaddress import IPv4Network
 import pytest
 
 from medleyplay.application.network import (
+    LanConnection,
     NetworkService,
     ServiceInfo,
     parse_arp,
     parse_service_info,
     parse_service_order,
+    read_manual_share_connection,
     read_network,
+    read_share_connection,
     run_command,
 )
-from medleyplay.domain.mode import UNREAD, Network, NetworkKind
+from medleyplay.domain.errors import ConflictError
+from medleyplay.domain.mode import UNREAD, Network, NetworkKey, NetworkKind
 
 
 def service_order_behind_vpns() -> str:
@@ -256,6 +260,76 @@ class TestReadingTheNetwork:
         run = FakeCommands({ORDER: service_order_behind_vpns(), WIFI: wifi_at_home()})
 
         assert read_network(run) is UNREAD
+
+
+class TestReadingTheShareConnection:
+    interfaces = ("ifconfig", "-a", "inet")
+
+    @staticmethod
+    def overlapping_networks() -> dict[tuple[str, ...], str | None]:
+        """A cable and Wi-Fi with different addresses but the same subnet and gateway."""
+        return {
+            ORDER: service_order_behind_vpns(),
+            CABLE: wifi_at_home().replace("192.168.31.240", "192.168.31.241"),
+            WIFI: wifi_at_home(),
+            TestReadingTheShareConnection.interfaces: (
+                "en7: flags=1<UP>\n\tinet 192.168.31.241 netmask 0xffffff00\n"
+                "en0: flags=1<UP>\n\tinet 192.168.31.240 netmask 0xffffff00\n"
+                "bridge0: flags=1<UP>\n\tinet 10.37.129.2 netmask 0xffffff00\n"
+            ),
+            ("arp", "-n", "-i", "en7", "192.168.31.1"): home_router_arp().replace(
+                "a2:b3:c4:d5:e6:f7 on en0", "b2:b3:c4:d5:e6:f7 on en7"
+            ),
+            ("arp", "-n", "-i", "en0", "192.168.31.1"): home_router_arp(),
+        }
+
+    def test_an_explicit_address_uses_its_own_interfaces_router(self) -> None:
+        run = FakeCommands(self.overlapping_networks())
+
+        primary = read_share_connection(run)
+        wifi = read_share_connection(run, "192.168.31.240")
+
+        assert primary == LanConnection(
+            NetworkKey("b2:b3:c4:d5:e6:f7", IPv4Network("192.168.31.0/24")),
+            "en7",
+            "192.168.31.241",
+        )
+        assert wifi == LanConnection(
+            NetworkKey("a2:b3:c4:d5:e6:f7", IPv4Network("192.168.31.0/24")),
+            "en0",
+            "192.168.31.240",
+        )
+
+    def test_refuses_a_duplicate_address_or_a_gateway_on_the_wrong_interface(self) -> None:
+        answers = self.overlapping_networks()
+        duplicate = FakeCommands({**answers, CABLE: wifi_at_home()})
+        wrong_scope = FakeCommands(
+            {**answers, ("arp", "-n", "-i", "en7", "192.168.31.1"): home_router_arp()}
+        )
+
+        assert read_share_connection(duplicate) is None
+        assert read_share_connection(wrong_scope) is None
+        assert ("ping", "-b", "en7", "-c", "1", "-t", "1", "192.168.31.1") in wrong_scope.ran
+
+    def test_refuses_a_share_address_also_owned_by_a_virtual_interface(self) -> None:
+        answers = self.overlapping_networks()
+        interfaces = str(answers[self.interfaces]).replace("10.37.129.2", "192.168.31.241")
+
+        assert read_share_connection(FakeCommands({**answers, self.interfaces: interfaces})) is None
+
+    def test_manual_detection_does_not_pick_between_two_private_physical_addresses(self) -> None:
+        run = FakeCommands(self.overlapping_networks())
+
+        with pytest.raises(ConflictError, match="Multiple private LAN addresses"):
+            read_manual_share_connection(run)
+
+    def test_manual_detection_uses_one_physical_address_and_ignores_virtual_ones(self) -> None:
+        run = FakeCommands({**self.overlapping_networks(), CABLE: cable_unplugged()})
+
+        selected = read_manual_share_connection(run)
+
+        assert selected is not None
+        assert selected.address == "192.168.31.240"
 
 
 class TestRunningACommand:

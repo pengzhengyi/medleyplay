@@ -15,7 +15,6 @@ ECHO = JobProgram(EchoJob, Echoed, run)
 
 import importlib
 import os
-import signal
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -31,6 +30,9 @@ from medleyplay.download_receipts import (
     DownloadStage,
     reason_message,
 )
+from medleyplay.host_os.locks import lock
+from medleyplay.host_os.memory import peak_memory
+from medleyplay.host_os.processes import HANDS_DOWN_DESCRIPTORS, end_own_tree
 from medleyplay.plugin_api import (
     DOWNLOAD_PART,
     AiEndpoint,
@@ -40,8 +42,8 @@ from medleyplay.plugin_api import (
     ProviderStopError,
 )
 from medleyplay.plugin_api.progress import ProgressSink, reporting_to
-from medleyplay.plugin_host.host import peak_memory
 from medleyplay.plugin_host.job_wire import (
+    LOCK_FILE,
     RESULT_FILE,
     DownloadProgress,
     FromJob,
@@ -259,6 +261,8 @@ def main() -> int:
         protocol_out.flush()
 
     start = JobStart.model_validate_json(protocol_in.readline())
+    if not HANDS_DOWN_DESCRIPTORS:
+        _hold_own_lock(Path(start.work_dir) / LOCK_FILE)
     threading.Thread(target=_end_with_the_server, args=(protocol_in,), daemon=True).start()
     send(run_job(start, send))
     return 0
@@ -396,4 +400,10 @@ def _end_with_the_server(protocol_in: IO[str]) -> None:
     # Killing the whole group also ends any program the Job started, such as a
     # downloader.
     protocol_in.read()
-    os.killpg(os.getpgrp(), signal.SIGKILL)
+    end_own_tree()
+
+
+def _hold_own_lock(path: Path) -> None:
+    # Where a held lock can't be handed down, the Job takes it before it runs anything,
+    # and keeps it open until it exits.
+    lock(os.open(path, os.O_CREAT | os.O_RDWR, 0o600), wait=True)

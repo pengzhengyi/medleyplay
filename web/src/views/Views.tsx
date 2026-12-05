@@ -32,7 +32,7 @@ import type {
 import { type ArtistLinks, NO_LINKS } from "../library/artistLinks";
 import { type ArtistProfiles, artistProfiles } from "../library/artistProfileLinks";
 import { coverUrl } from "../api";
-import { playingPages } from "../library/playingPages";
+import { type PreparedPages, playingPageReader } from "../library/playingPages";
 import { formatLength, formatLibraryLength, initialOf, lengthFormatter } from "../format";
 import {
   type FavoriteGroups,
@@ -53,6 +53,7 @@ import {
   fold,
   search,
   albumArtistOf,
+  tracksOfAlbum,
   tracksOfArtist,
 } from "../library/views";
 import { albumUnit, bySong, everyAlbum, inLibraryOrder, songsByFile } from "../library/playOrder";
@@ -173,9 +174,15 @@ export function CurrentView(given: ViewProps) {
     () => artistProfiles(tracks, links, artistNames),
     [tracks, links, artistNames],
   );
-  const pages = useMemo(
-    () => playingPages(tracks, links, playingId, nextId),
-    [tracks, links, playingId, nextId],
+  const reader = useMemo(() => playingPageReader(tracks, links), [tracks, links]);
+  const pages = useMemo(() => reader.prepare(playingId, nextId), [reader, playingId, nextId]);
+  const songs = reader.songs;
+  const actions = useMemo(
+    () => ({
+      ...given.actions,
+      hasAlbum: (artist: string, name: string) => tracksOfAlbum(songs, artist, name).length > 0,
+    }),
+    [given.actions, songs],
   );
   return (
     <>
@@ -183,7 +190,9 @@ export function CurrentView(given: ViewProps) {
         <link key={cover} rel="prefetch" as="image" href={coverUrl(cover, "medium")} />
       ))}
       <LocalArtistProfiles value={profiles}>
-        <Fragment key={key}>{viewOf(given, pages, profiles, t, albumPositions)}</Fragment>
+        <Fragment key={key}>
+          {viewOf({ ...given, actions }, pages, profiles, t, albumPositions)}
+        </Fragment>
       </LocalArtistProfiles>
     </>
   );
@@ -203,7 +212,7 @@ function mostWritten(songs: readonly Track[]): string | undefined {
 
 function viewOf(
   given: ViewProps,
-  pages: ReturnType<typeof playingPages>,
+  pages: PreparedPages,
   profiles: ArtistProfiles,
   t: Words,
   albumPositions: AlbumPositions,
@@ -212,10 +221,6 @@ function viewOf(
   const props = {
     ...given,
     tracks: pages.songs,
-    actions: {
-      ...given.actions,
-      hasAlbum: (artist: string, name: string) => pages.album(artist, name).songs.length > 0,
-    },
   };
   const { route } = props;
   switch (route.view) {
@@ -567,25 +572,29 @@ function viewOf(
   }
 }
 
+const EMPTY_LIBRARY = <NoMusic />;
+
 /** Every song and album, a split file's songs folded under it. */
 function LibraryItems({ tracks, playingId, actions, route, links }: ViewProps) {
   const t = useWords();
   const items = useMemo(() => tracks.filter((track) => track.segment_of === null), [tracks]);
   const songsIn = useMemo(() => songsByFile(tracks), [tracks]);
-  const played = inLibraryOrder(items, songsIn);
-  const albums = items.filter((track) => track.kind === "album").length;
+  const length = useMemo(() => {
+    const played = inLibraryOrder(items, songsIn);
+    const albums = items.filter((track) => track.kind === "album").length;
+    return formatLibraryLength(albums, bySong(played).length, durationOf(played), t);
+  }, [items, songsIn, t]);
   return (
     <>
       <ViewHeading title={t("Library")} railNamed>
-        {items.length > 0 &&
-          formatLibraryLength(albums, bySong(played).length, durationOf(played), t)}
+        {items.length > 0 && length}
       </ViewHeading>
       <TrackTable
         tracks={items}
         songsIn={songsIn}
         playingId={playingId}
         actions={actions}
-        empty={<NoMusic />}
+        empty={EMPTY_LIBRARY}
         focus={route.view === "library" ? route.focus : undefined}
         onFocused={showFocused}
         asked={

@@ -39,6 +39,7 @@ from medleyplay.domain.libraries import (
 )
 from medleyplay.domain.lyrics import LyricsOrigin, parse_lyrics
 from medleyplay.domain.video_text import Chapter, VideoText
+from medleyplay.host_os.locations import names_a_stream
 from medleyplay.persistence.schema import LibraryRow, SourceRow, TrackRow
 from medleyplay.plugin_api import CHECK_ROOT, LIBRARY_BACKEND, TAG_READER, CheckRoot, LibraryRoot
 from medleyplay.programs.info_json import InfoText
@@ -197,6 +198,9 @@ class LibraryService:
             db.execute(delete(LibraryRow).where(LibraryRow.id == library_id))
 
     def _canonical(self, path: str) -> str:
+        if names_a_stream(Path(path).expanduser().absolute()):
+            message = "A Library's path can't hold a colon after its drive on Windows."
+            raise InvalidInputError(message)
         root = Path(path).expanduser().resolve()
         if root == self._data_dir or root.is_relative_to(self._data_dir):
             message = "A Library can't be inside medleyplay's own data folder."

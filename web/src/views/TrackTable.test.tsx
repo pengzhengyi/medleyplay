@@ -57,6 +57,67 @@ beforeEach(() => {
 });
 
 describe("the song table", () => {
+  it("moves the playing marker without scanning folded songs again", async () => {
+    const far = trackOf(2, "Hidden song", { artist: "Other artist" });
+    const tracks = [trackOf(1, "Visible song"), far];
+    const availability = vi.fn(() => "ok");
+    Object.defineProperty(far, "availability", { get: availability });
+    const view = renderTable(tracks);
+    await userEvent.selectOptions(screen.getByLabelText("Group by"), "Artist");
+    await userEvent.click(screen.getByRole("button", { name: /^Other artist · 1 song/u }));
+    expect(screen.queryByRole("button", { name: "Hidden song" })).toBeNull();
+    expect(availability).toHaveBeenCalled();
+    availability.mockClear();
+
+    view.rerender(
+      <TrackTable tracks={tracks} playingId={1} actions={view.actions} empty={<p>No songs.</p>} />,
+    );
+
+    expect(availability).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Visible song" }).closest("tr")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("refreshes Play all when a Track becomes available", async () => {
+    const view = renderTable();
+    const updated = TRACKS.map((track) => ({ ...track, availability: "ok" as const }));
+
+    view.rerender(
+      <TrackTable tracks={updated} playingId={1} actions={view.actions} empty={<p>No songs.</p>} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Play all" }));
+
+    expect(view.actions.onPlayAll).toHaveBeenCalledExactlyOnceWith(updated, false);
+  });
+
+  it("refreshes Play all when the nested song map changes", async () => {
+    const file = trackOf(1, "Album", { split: true, kind: "album" });
+    const first = trackOf(2, "First", { segment_of: 1 });
+    const second = trackOf(3, "Second", { segment_of: 1 });
+    const files = [file];
+    const view = renderTable(files, undefined, new Map(), new Map([[1, [first, second]]]));
+    const songs = new Map([[1, [first, { ...second, availability: "missing" as const }]]]);
+
+    view.rerender(
+      <TrackTable
+        tracks={files}
+        songsIn={songs}
+        playingId={undefined}
+        actions={view.actions}
+        empty={<p>No songs.</p>}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Play all" }));
+
+    expect(view.actions.onPlayAll).toHaveBeenCalledExactlyOnceWith(
+      [first],
+      false,
+      expect.any(Function),
+    );
+  });
+
   it("sets and resets a column width without dragging the heading", async () => {
     const view = renderTable();
     const user = userEvent.setup();
@@ -580,6 +641,26 @@ describe("a Track whose download failed", () => {
     expect(screen.getByRole("menu")).toHaveTextContent("Bilibili refused the login.");
   });
 
+  it("stays open when a song is added above it", async () => {
+    serve({ "GET /api/tracks/4/download": { body: downloadOf(4, "failed", "Refused.") } });
+    const { actions, rerender } = renderTable([FAILED]);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Download failed: why, and what to do, for Night Drive" }),
+    );
+    await screen.findByText("Refused.");
+
+    rerender(
+      <TrackTable
+        tracks={[trackOf(9, "Added elsewhere"), FAILED]}
+        playingId={undefined}
+        actions={actions}
+        empty={<p>No music yet.</p>}
+      />,
+    );
+
+    expect(screen.getByRole("menu")).toHaveTextContent("Refused.");
+  });
+
   it("offers to add the file", async () => {
     const { actions } = await openWhy();
 
@@ -914,6 +995,40 @@ describe("filtering", () => {
 
     expect(actions.onPlayAll).toHaveBeenCalledWith([LIBRARY[2]], false);
   });
+
+  it.each(["Play all", "Shuffle all"])("shows what %s will put in Up next", async (name) => {
+    renderTable(LIBRARY);
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name });
+
+    await user.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next with all playable items here.",
+    );
+    await user.unhover(button);
+    const filters = await openFilters();
+    await user.click(within(filters).getByLabelText("Favorites only"));
+    await user.hover(button);
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next with playable favorites in this list.",
+    );
+    expect(button).toHaveAccessibleDescription(
+      "Replace Up next with playable favorites in this list.",
+    );
+  });
+
+  it("explains the filtered list when the queue comes from an artist filter", async () => {
+    renderTable(LIBRARY);
+    const filters = await openFilters();
+    await userEvent.selectOptions(within(filters).getByLabelText("Artist"), "Radiohead");
+
+    await userEvent.hover(screen.getByRole("button", { name: "Shuffle all" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next using the filtered list.",
+    );
+  });
 });
 
 describe("grouping", () => {
@@ -1154,6 +1269,23 @@ describe("the Library", () => {
     expect(shownTitles()).toEqual(["生如夏花", "浮游"]);
     expect(screen.getByText("1 of 3 songs and albums")).toBeInTheDocument();
     expect(idsOf(vi.mocked(actions.onPlayAll).mock.calls[0]?.[0])).toEqual([12]);
+  });
+
+  it("describes a favorite split album as filtered when its songs aren't favorites", async () => {
+    const album = trackOf(1, "Late Set", { split: true, kind: "album", favorite: true });
+    const song = trackOf(2, "Overture", { segment_of: 1 });
+    const { actions } = renderTable([album], undefined, new Map(), new Map([[1, [song]]]));
+    const filters = await openFilters();
+    await userEvent.click(within(filters).getByLabelText("Favorites only"));
+    const button = screen.getByRole("button", { name: "Play all" });
+
+    await userEvent.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Replace Up next using the filtered list.",
+    );
+    await userEvent.click(button);
+
+    expect(vi.mocked(actions.onPlayAll).mock.calls[0]?.[0]).toEqual([song]);
   });
 
   it("lists every song in place of its split file when grouped", async () => {

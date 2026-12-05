@@ -4,11 +4,11 @@ Each kept image gets a *small* (128-pixel) and a *medium* (512-pixel) thumbnail,
 the domain's `ThumbnailSize` says, in `thumbnails/<recipe>/` beside `covers/`:
 
 ```text
-thumbnails/1/3f9a…-small     a JPEG, or a PNG for an image with transparency
-thumbnails/1/3f9a…-medium
-thumbnails/1/3f9a….made      the image is done, even with no thumbnail of a size
-thumbnails/1/7c01….unreadable    the thumbnailer couldn't read it
-thumbnails/1/no-tool         the thumbnailer had no program to run, and when
+thumbnails/2/3f9a…-small     a JPEG, or a PNG for an image with transparency
+thumbnails/2/3f9a…-medium
+thumbnails/2/3f9a….made      the image is done, even with no thumbnail of a size
+thumbnails/2/7c01….unreadable    the thumbnailer couldn't read it
+thumbnails/2/no-tool         the thumbnailer had no program to run, and when
 ```
 
 Reconcile, called `sweep` as the enrichment sweeper calls it, asks one Job of the
@@ -32,6 +32,7 @@ from medleyplay.application.plugins import PluginService
 from medleyplay.domain.covers import THUMBNAIL_RECIPE, CoverType, ThumbnailSize, cover_type
 from medleyplay.domain.covers import is_cover_id as _is_cover_id
 from medleyplay.domain.jobs import Job
+from medleyplay.host_os.files import remove, replace
 from medleyplay.plugin_api import THUMBNAILER, ThumbnailStatus
 from medleyplay.plugin_api import ThumbnailSize as SizeAsked
 from medleyplay.programs.make_thumbnails import (
@@ -64,7 +65,7 @@ type MakeThumbnailsKind = JobKind[MakeThumbnailsJob, MadeThumbnailsResult]
 
 
 def recipe_folder(thumbnails_folder: Path) -> Path:
-    """Return where this recipe's thumbnails are kept: `thumbnails/1`."""
+    """Return where this recipe's thumbnails are kept: `thumbnails/<recipe>`."""
     return thumbnails_folder / str(THUMBNAIL_RECIPE)
 
 
@@ -181,7 +182,7 @@ class ThumbnailService:
             return False
         if self._clock() - since < NO_TOOL_PAUSE:
             return True
-        mark.unlink(missing_ok=True)
+        remove(mark, missing_ok=True)
         return False
 
 
@@ -190,7 +191,8 @@ def _complete(
 ) -> None:
     """Move each thumbnail made into place, and mark each image the thumbnailer answered for.
 
-    No database work: the Job's row is all the transaction changes.
+    No database work: the Job's row is all the transaction changes. Run again after its
+    transaction failed, it keeps the thumbnails the first run already moved.
     """
     del db
     work = jobs_folder / str(job.id)
@@ -199,9 +201,10 @@ def _complete(
         match image.status:
             case ThumbnailStatus.OK:
                 made = [work / f"{image.name}-{label}" for label in image.made]
-                if all(_is_thumbnail(path) for path in made):
+                if all(_is_thumbnail(path) or _moved(path, folder) for path in made):
                     for path in made:
-                        path.replace(folder / path.name)
+                        if path.exists():
+                            replace(path, folder / path.name)
                     _mark(folder / f"{image.name}{_MADE}")
                 else:
                     _mark(folder / f"{image.name}{_UNREADABLE}")
@@ -228,6 +231,11 @@ def _is_thumbnail(path: Path) -> bool:
         return False
 
 
+def _moved(made: Path, folder: Path) -> bool:
+    """Whether the thumbnail `made` is gone from the Job's folder because it is in `folder`."""
+    return not made.exists() and _is_thumbnail(folder / made.name)
+
+
 def _mark(path: Path) -> None:
     path.touch()
 
@@ -249,4 +257,4 @@ def _remove(path: Path) -> None:
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
         else:
-            path.unlink()
+            remove(path)

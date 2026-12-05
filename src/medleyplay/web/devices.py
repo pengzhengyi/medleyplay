@@ -23,6 +23,7 @@ from medleyplay.application.devices import (
     Waiting,
 )
 from medleyplay.domain.devices import Admission, Device, DeviceId, Verdict, is_host
+from medleyplay.web.console_ingress import console_peer
 from medleyplay.web.deps import (
     DEVICE_COOKIE,
     DevicesDep,
@@ -154,6 +155,8 @@ class AdmissionIn(BaseModel):
 
 def visit_of(request: Request, token: str | None) -> Visit:
     """Return the request as the device check sees it."""
+    if console_peer(request):
+        return Visit(token=token, address="127.0.0.1", host=True)
     shared = sharing_peer(request)
     if shared is not None:
         return Visit(token=token, address=shared, host=False)

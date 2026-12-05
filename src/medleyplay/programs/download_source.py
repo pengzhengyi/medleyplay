@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from medleyplay.download_limits import MAX_JOIN_INPUT_BYTES, disk_floor
 from medleyplay.download_receipts import DownloadReason, DownloadStage, reason_message
+from medleyplay.host_os.files import open_read, sync_file
 from medleyplay.plugin_api import DOWNLOAD_PART, DownloadPart, PartNumber, QualityId, VideoId
 from medleyplay.plugin_api.progress import ProgressSink
 from medleyplay.plugin_host.job import (
@@ -26,7 +27,6 @@ from medleyplay.plugin_host.job import (
 from medleyplay.programs.joined_audio import file_limit, join_audio, join_tools
 
 DOWNLOAD_FOLDER: Final = "download"
-_OPEN_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
 
 class _Model(BaseModel):
@@ -96,6 +96,7 @@ def _download_part(
     part: int,
     *,
     part_progress: ProgressSink | None = None,
+    max_bytes: int | None = None,
 ) -> DownloadedSource:
     key = context.download_key
     if key is None:
@@ -115,6 +116,7 @@ def _download_part(
                 login=str(context.login) if context.login else None,
                 proxy=context.proxy,
                 bounded_http=request.lane == "join",
+                max_bytes=max_bytes,
             ),
             progress=report,
         )
@@ -152,7 +154,9 @@ def _join(
         part_dir = folder / str(index)
         part_dir.mkdir()
         with file_limit(left):
-            fetched = _download_part(request, context, part_dir, part, part_progress=report)
+            fetched = _download_part(
+                request, context, part_dir, part, part_progress=report, max_bytes=left
+            )
         if fetched.file is None:
             message = "A joined selection is missing a part."
             raise AnswerFailedError(message, kind="invalid", part=part)
@@ -221,7 +225,7 @@ def _check(folder: Path, name: str, request: DownloadSource, part: int) -> int:
     if suffix not in request.extensions:
         _refuse(request, part, f"made {name!r}, which isn't an accepted type of audio")
     try:
-        descriptor = os.open(folder / name, _OPEN_FLAGS)
+        descriptor = open_read(folder / name)
     except OSError as error:
         _refuse(request, part, f"named {name!r}, which can't be opened: {error.strerror}")
     try:
@@ -230,7 +234,7 @@ def _check(folder: Path, name: str, request: DownloadSource, part: int) -> int:
             _refuse(request, part, f"named {name!r}, which isn't a regular file")
         if not 0 < info.st_size <= request.max_bytes:
             _refuse(request, part, f"made {name!r}, {info.st_size} bytes long")
-        os.fsync(descriptor)
+        sync_file(descriptor)
         return info.st_size
     finally:
         os.close(descriptor)

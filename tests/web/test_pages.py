@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import starlette.responses
 from fastapi.testclient import TestClient
 
 from medleyplay.web.app import create_app
@@ -14,12 +15,20 @@ SCRIPT = "export const songs = [];\n" * 200
 """A script of about 5 KB, large enough to be worth compressing."""
 
 
+MANIFEST = '{"name": "medleyplay", "start_url": "/"}'
+
+
 def _built(folder: Path) -> Path:
-    """A built client: `index.html`, a tiny `assets/index-1a2b.js`, and `assets/songs-3c4d.js`."""
+    """A built client: `index.html`, `manifest.webmanifest`, and two scripts under `assets/`.
+
+    The scripts are a tiny `assets/index-1a2b.js` and `assets/songs-3c4d.js`.
+    """
     (folder / "assets").mkdir(parents=True)
-    (folder / "index.html").write_text(PAGE)
-    (folder / "assets" / "index-1a2b.js").write_text("console.log('hi')")
-    (folder / "assets" / "songs-3c4d.js").write_text(SCRIPT)
+    # Written as the build writes them, with `\n` line endings on every system.
+    (folder / "index.html").write_text(PAGE, newline="")
+    (folder / "manifest.webmanifest").write_text(MANIFEST, newline="")
+    (folder / "assets" / "index-1a2b.js").write_text("console.log('hi')", newline="")
+    (folder / "assets" / "songs-3c4d.js").write_text(SCRIPT, newline="")
     return folder
 
 
@@ -38,6 +47,44 @@ def test_every_path_outside_the_api_answers_the_page_revalidated(
 
     assert (response.status_code, response.text) == (200, PAGE)
     assert response.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize(
+    "path", ["/favicon.ico", "/apple-touch-icon-precomposed.png", "/robots.txt", "/queue/a.jpg"]
+)
+def test_a_missing_file_is_not_found_rather_than_answered_with_the_page(
+    pages: TestClient, path: str
+) -> None:
+    response = pages.get(path)
+
+    assert response.status_code == 404
+
+
+def test_the_app_manifest_is_served_as_one_and_revalidated(pages: TestClient) -> None:
+    response = pages.get("/manifest.webmanifest")
+
+    assert (response.status_code, response.text) == (200, MANIFEST)
+    assert response.headers["content-type"] == "application/manifest+json"
+    assert response.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("/assets/index-1a2b.js", "text/javascript; charset=utf-8"),
+        ("/manifest.webmanifest", "application/manifest+json"),
+        ("/", "text/html; charset=utf-8"),
+    ],
+)
+def test_the_client_files_types_do_not_depend_on_the_systems_type_table(
+    pages: TestClient, monkeypatch: pytest.MonkeyPatch, path: str, kind: str
+) -> None:
+    # As on a Windows computer whose registry calls every file plain text.
+    monkeypatch.setattr(starlette.responses, "guess_type", lambda *_, **__: ("text/plain", None))
+
+    response = pages.get(path)
+
+    assert response.headers["content-type"] == kind
 
 
 def test_an_asset_is_kept_for_good(pages: TestClient) -> None:

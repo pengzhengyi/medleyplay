@@ -12,6 +12,8 @@ export const DARK_SURFACE = "#151e1c";
 /** Contrast an accent keeps against each surface: text on light, livelier on dark. */
 const LIGHT_CONTRAST = 4.5;
 const DARK_CONTRAST = 6.5;
+const LIGHT_PAGE = "#eef2f0";
+const LIGHT_TINT = 0.12;
 
 const WHITE = "#ffffff";
 const BLACK = "#000000";
@@ -26,20 +28,16 @@ export interface Shades {
 
 /** The WCAG contrast ratio of two colors written `#` and six hex digits, from 1 to 21. */
 export function contrast(one: string, other: string): number {
-  const [lighter, darker] = [luminance(one), luminance(other)].sort((a, b) => b - a) as [
-    number,
-    number,
-  ];
-  return (lighter + 0.05) / (darker + 0.05);
+  return ratioOf(luminance(channels(one)), luminance(channels(other)));
 }
 
 /**
- * The shades of `accent` for light and dark pages: darkened until it reads on white,
- * lightened until it stands out on the dark surface, and otherwise left as chosen.
+ * The shades of `accent` for light and dark pages. The light shade must also
+ * read on the page tinted with that shade, as on the Shuffle button.
  */
 export function shadesOf(accent: string): Shades {
-  const light = readableOn(accent, LIGHT_SURFACE, LIGHT_CONTRAST, -1);
-  const dark = readableOn(accent, DARK_SURFACE, DARK_CONTRAST, 1);
+  const light = readableShade(accent, -1, readsOnLight);
+  const dark = readableShade(accent, 1, (shade) => contrast(shade, DARK_SURFACE) >= DARK_CONTRAST);
   return { light, lightInk: inkOn(light), dark, darkInk: inkOn(dark) };
 }
 
@@ -53,16 +51,30 @@ export function randomAccent(random: () => number = Math.random): string {
   return fromLch({ lightness: 0.62, chroma: 0.15, hue: random() * 360 });
 }
 
-/** `color`, or the nearest shade of it in `direction` that keeps `ratio` on `surface`. */
-function readableOn(color: string, surface: string, ratio: number, direction: 1 | -1): string {
-  if (contrast(color, surface) >= ratio) {
+function readsOnLight(shade: string): boolean {
+  const [r, g, b] = channels(shade);
+  const [backR, backG, backB] = channels(LIGHT_PAGE);
+  // Use the darker 8-bit result so rounding the painted background cannot reduce contrast.
+  const mixed = (color: number, background: number) =>
+    Math.floor(255 * (color * LIGHT_TINT + background * (1 - LIGHT_TINT))) / 255;
+  const tintedPage = luminance([mixed(r, backR), mixed(g, backG), mixed(b, backB)]);
+  const foreground = luminance([r, g, b]);
+  return foreground < tintedPage && ratioOf(foreground, tintedPage) >= LIGHT_CONTRAST;
+}
+
+function readableShade(
+  color: string,
+  direction: 1 | -1,
+  readable: (shade: string) => boolean,
+): string {
+  if (readable(color)) {
     return color;
   }
   const start = toLch(color);
   for (let step = 1; step <= 100; step += 1) {
     const lightness = Math.min(1, Math.max(0, start.lightness + direction * step * 0.01));
     const shade = fromLch({ ...start, lightness });
-    if (contrast(shade, surface) >= ratio) {
+    if (readable(shade)) {
       return shade;
     }
   }
@@ -72,6 +84,9 @@ function readableOn(color: string, surface: string, ratio: number, direction: 1 
 /** White, or the accent's own hue nearly black, whichever reads better on `color`. */
 function inkOn(color: string): string {
   const deep = fromLch({ ...toLch(color), lightness: 0.2, chroma: 0.04 });
+  if (contrast(deep, color) < LIGHT_CONTRAST && contrast(WHITE, color) < LIGHT_CONTRAST) {
+    return inkFor(color);
+  }
   return contrast(WHITE, color) >= contrast(deep, color) ? WHITE : deep;
 }
 
@@ -95,9 +110,12 @@ function fromLinear(channel: number): number {
   return channel <= 0.0031308 ? channel * 12.92 : 1.055 * channel ** (1 / 2.4) - 0.055;
 }
 
-function luminance(hex: string): number {
-  const [r, g, b] = channels(hex).map(toLinear) as unknown as Rgb;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+function luminance([r, g, b]: Rgb): number {
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+function ratioOf(one: number, other: number): number {
+  return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
 }
 
 function toLch(hex: string): Lch {

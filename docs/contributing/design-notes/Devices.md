@@ -119,31 +119,59 @@ Authorize the new **Medleyplay Share.app**, not the earlier probe or Python,
 in **System Settings → Network → Firewall → Options**. Then start the server:
 
 ```bash
-uv run medleyplay serve --share-app "$share_app"
+uv run medleyplay server run --shareable
 ```
 
-Open `http://127.0.0.1:8000/` on the Mac and finish account setup. Sharing starts
-off. In another terminal, pass the Mac's private IPv4 address on the trusted
-LAN to `start`. If it is not already in the server's allowed hosts, add it
-to `MEDLEYPLAY_ALLOWED_HOSTS` when starting the server.
+`--shareable` uses the recommended build location shown above. If you built
+the helper elsewhere, use `--share-helper PATH` instead.
+
+Open `http://127.0.0.1:8000/` on the Mac and finish account setup. In
+**Settings → Network → LAN sharing**, give the current network a nickname
+and remember it. An admin can rename a remembered network or save a different
+sharing mode from the same panel.
+
+| Sharing mode | Behavior |
+| --- | --- |
+| **Sharing Off** | Stops sharing on this network and prevents new starts. |
+| **Manual** | Starts only when an admin asks. Changing to Manual leaves a share already running. |
+| **Auto** | Starts when enabled on the current network and when the server starts on that network. **Stop sharing** stops this session without clearing Auto. |
+
+An unremembered network never starts automatically. The server matches a
+remembered network by its subnet and the router address read on the same
+physical interface, not by the Mac's current IP. It stops a running share
+when it detects a connection change and does not start on the new network.
+A validation or bind failure leaves the localhost player available. The
+saved choice and the actual listener's URL are shown separately.
+
+Only a signed-in admin on the direct localhost listener can use the
+`/api/lan-sharing` endpoints. Edits carry the profile revision and the
+connection shown when the panel read them. A stale connection or revision
+requires reading the settings again. Network identity selects a sharing
+policy; it does not grant device access or change [Internet Mode](Mode.md).
 
 On macOS, the server discovers its LAN addresses from physical network
 services, not the VPN's default route. If a VPN blocks local connections,
 allow LAN access on the devices using it. Device approval still applies.
 
+The owner can still start a one-time share from Terminal on an unremembered
+network or a remembered network that permits it. `share start` detects one
+private IPv4 address on a physical LAN, or asks for an explicit address if
+more than one is eligible. The address must be allowed when the server started.
+If the address is new, restart the server; for an address the Mac does not
+discover at startup, see `MEDLEYPLAY_ALLOWED_HOSTS`.
+
 ```bash
-uv run medleyplay share start 192.168.1.20  # replace with the Mac's address
+uv run medleyplay share start
 uv run medleyplay share status
 uv run medleyplay share stop
 ```
 
-For another data folder, pass it to both commands, for example
-`medleyplay share --data-dir "$data_dir" start 192.168.1.20`. Add `--port` to
-`share start` for a different LAN port. The host's **Devices** window shows the
+For another data folder, pass `--data-dir` after `share`. The running server's
+port is the default. See [the management console](../../management-console.md#share-on-the-lan-from-the-shell)
+for explicit address and port overrides. The host's **Devices** window shows the
 running helper's URL instead of the Mac browser's address. The URL confirms
 the helper is listening; open it from a phone to verify access. `share stop`
-closes shared streams and keeps local playback and device approvals. Omit
-`--share-app` to use standalone behavior.
+closes shared streams and keeps local playback and device approvals.
 
 This pilot sends HTTP without encryption. Use it on a trusted LAN only; do
 not forward its port through a router. A rebuilt app may need to be allowed

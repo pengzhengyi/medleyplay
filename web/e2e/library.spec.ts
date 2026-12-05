@@ -148,27 +148,38 @@ test("a large Library keeps only the rows on screen in the page", async ({ page 
   expect(await page.locator("table.tracks tbody tr:not(.spacer)").count()).toBeLessThan(100);
 });
 
-test("scrolling Up next past its end leaves the page where it is", async ({ page }) => {
-  await page.route("**/api/tracks", (route) => route.fulfill({ json: manySongs(200) }));
-  await page.goto("/");
-  await page.getByRole("button", { name: "Song 1", exact: true }).click();
-  const queue = page.getByRole("region", { name: "Up next" });
-  await expect(queue.getByRole("listitem")).toHaveCount(199);
-  const atEnd = () =>
-    queue.evaluate((panel) => panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1);
+for (const all of [false, true]) {
+  test(`scrolling ${all ? "full" : "windowed"} Up next past its end leaves the page where it is`, async ({
+    page,
+  }) => {
+    await page.route("**/api/tracks", (route) => route.fulfill({ json: manySongs(200) }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Song 1", exact: true }).click();
+    const queue = page.getByRole("region", { name: "Up next" });
+    if (all) {
+      await queue.getByRole("button", { name: "Show all", exact: true }).click();
+      await expect(queue.getByRole("listitem")).toHaveCount(199);
+    } else {
+      await expect(queue.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "199");
+      await expect.poll(() => queue.getByRole("listitem").count()).toBeLessThan(40);
+      await expect(queue.getByText(/^199 songs/)).toBeVisible();
+    }
+    const atEnd = () =>
+      queue.evaluate((panel) => panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1);
 
-  await queue.hover();
-  await page.mouse.wheel(0, 100_000);
-  await expect.poll(atEnd).toBe(true);
-  await page.mouse.wheel(0, 2_000);
-  // A scroll over the songs moves the page by its own amount, and only once the one
-  // over Up next is done with.
-  await page.getByRole("button", { name: "Song 5", exact: true }).hover();
-  await page.mouse.wheel(0, 300);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await queue.hover();
+    await page.mouse.wheel(0, 100_000);
+    await expect.poll(atEnd).toBe(true);
+    await page.mouse.wheel(0, 2_000);
+    // A scroll over the songs moves the page by its own amount, and only once the one
+    // over Up next is done with.
+    await page.getByRole("button", { name: "Song 5", exact: true }).hover();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
-  expect(await page.evaluate(() => window.scrollY)).toBeLessThan(400);
-});
+    expect(await page.evaluate(() => window.scrollY)).toBeLessThan(400);
+  });
+}
 
 test("a song's menu adds it to a new Playlist, and then another song to the same one", async ({
   page,
@@ -205,7 +216,7 @@ test("a song's menu adds it to a new Playlist, and then another song to the same
   ).toHaveCount(2);
 });
 
-test("the song playing has a menu too, which goes to its album", async ({ page }) => {
+test("the song playing has a menu too, which goes to its album and artist", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Alpha", exact: true }).click();
   const player = page.getByRole("region", { name: "Player" });
@@ -216,6 +227,15 @@ test("the song playing has a menu too, which goes to its album", async ({ page }
   await page.getByRole("menuitem", { name: "Go to album" }).click();
   await expect(page.getByRole("heading", { name: "Unknown album" })).toBeVisible();
   expect(page.url()).toContain("#/album?");
+
+  await player.getByRole("button", { name: "More actions for Alpha" }).click();
+  await page.getByRole("menuitem", { name: "Go to artist" }).click();
+  await expect(page.getByRole("heading", { name: "Unknown artist" })).toBeVisible();
+  await player.getByRole("button", { name: "Next", exact: true }).click();
+
+  await expect(player.getByText("Bravo", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Unknown artist" })).toBeVisible();
+  await expect(row(page, "Bravo")).toHaveAttribute("aria-current", "true");
 });
 
 test("a laptop's view keeps room for each song's title beside its cover", async ({ page }) => {

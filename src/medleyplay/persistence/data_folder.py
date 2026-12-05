@@ -11,11 +11,13 @@ No server may use either folder while it moves; the caller holds the server's lo
 
 import contextlib
 import json
+import os
 import shutil
 import sqlite3
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from medleyplay.persistence.database import database_path
 
@@ -40,22 +42,23 @@ def move_data_folder(
     *,
     leave: Collection[str] = (),
     copy_file: CopyFile = shutil.copy2,
+    retain_source: bool = False,
 ) -> Moved:
-    """Move the data folder `source` to `target`, a new or empty folder, and delete `source`.
+    """Move `source` to a new or empty `target`, optionally keeping the source for rollback.
 
     The files named in `leave`, at the top of `source`, aren't carried, such as the
-    server's lock. Every file is copied to a folder beside `target` and checked, its
-    size and the database's integrity, before it becomes `target`; a copy that doesn't
-    match is removed and `source` is left as it was. The Jobs that name `source` in
-    their requests name `target` from then on.
+    server's lock, and stay in `source` for the caller to remove once it lets them go.
+    Every file is copied to a folder beside `target` and checked, its size and the
+    database's integrity, before it becomes `target`; a copy that doesn't match is
+    removed and `source` is left as it was. The Jobs that name `source` in their
+    requests name `target` from then on.
     """
     source, target = source.resolve(), target.resolve()
     _check_move(source, target)
     _settle_database(source)
-    staging = target.with_name(f".{target.name}.moving")
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.parent.mkdir(parents=True, exist_ok=True)
-    try:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".medleyplay-moving-", dir=target.parent) as work:
+        staging = Path(work) / "data"
         shutil.copytree(
             source,
             staging,
@@ -63,15 +66,29 @@ def move_data_folder(
             copy_function=copy_file,
         )
         moved = _check_copy(source, staging, leave)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    if target.exists():
-        target.rmdir()
-    staging.rename(target)
-    _rename_in_jobs(target, source, target)
-    shutil.rmtree(source)
+        _rename_in_jobs(staging, source, target)
+        if target.exists():
+            target.rmdir()
+        staging.rename(target)
+    if not retain_source:
+        _remove_all_but(source, leave)
     return moved
+
+
+def _remove_all_but(folder: Path, leave: Collection[str]) -> None:
+    """Remove `folder`, or everything in it but `leave`, which the caller may still hold.
+
+    On Windows a file held open, such as the server's lock, can't be removed.
+    """
+    for entry in folder.iterdir():
+        if entry.name in leave:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    if not any(folder.iterdir()):
+        folder.rmdir()
 
 
 def _check_move(source: Path, target: Path) -> None:
@@ -124,10 +141,12 @@ def _files_under(folder: Path) -> Iterator[Path]:
 def _rename_in_jobs(folder: Path, old: Path, new: Path) -> None:
     """Make the Jobs in `folder`'s database that name `old` name `new` instead."""
     # As a path is written in a request's JSON: from its opening quote to its closing one,
-    # or to the slash before a name inside it, so `/data` never matches `/database`.
+    # or to the separator before a name inside it, so `/data` never matches `/database`.
+    # The match is exact, case included: each request spells the folder as `str(path)` did.
     before, after = json.dumps(str(old))[:-1], json.dumps(str(new))[:-1]
+    separators = dict.fromkeys(("/", json.dumps(os.sep)[1:-1]))
     with _connection(database_path(folder)) as db:
-        for end in ('"', "/"):
+        for end in ('"', *separators):
             db.execute(
                 "UPDATE job SET request = replace(request, ?, ?) WHERE instr(request, ?) > 0",
                 (before + end, after + end, before + end),

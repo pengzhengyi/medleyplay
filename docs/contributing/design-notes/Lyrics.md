@@ -113,7 +113,7 @@ timed line is LRC; any other is plain lyrics, shown as written.
 ```
 
 - **Lines are in time order,** an empty one being a pause in the singing.
-- **At most** 64 KiB of text and 2,000 timed lines.
+- **At most** 65,536 characters and 2,000 timed lines in an editor draft.
 
 ## Lyrics from the files
 
@@ -227,6 +227,12 @@ the household looks for the lyrics itself, by a title and artist of its own.
   the household uses one and saves.
 - **The song in the Library** shows its album and length, when known, above the
   results for comparison. Changing the search words does not change this reference.
+- **Match lyrics…** in a song's More actions menu opens the lyrics editor on
+  Find. If a split album is playing as one file, the player menu matches the
+  song playing now. **Search directly** uses the opening click to start a search
+  if none is already recorded; **Ask before searching** waits for confirmation.
+  The editor uses existing results and asks for an AI pick only when the server
+  says it can. Using a result fills the draft; **Save lyrics** records it.
 - **An AI model's pick.** With an AI set up and the `ai-details` plugin on, the
   editor asks once the songs are found: a Job in the AI's lane shows a model the
   song's title, artist, album, and length, and each song found as a letter with its
@@ -235,7 +241,8 @@ the household looks for the lyrics itself, by a title and artist of its own.
   while those are the songs found; finding again drops it.
 - **Auto-Match lyrics in Songs** submits the saved songs whose rows have not
   changed. In Settings → Lyrics, each Account can choose **Ask before searching**
-  (the default) or **Search directly**. Opening Songs never starts a search.
+  (the default) or **Search directly**, for both album Auto-Match and the song
+  menu. Opening Songs never starts a search.
   With **Search directly**, one click finds candidates, asks AI to choose, and
   keeps the progress and picks. Once submitted, Auto-Match runs even when Songs
   or the browser is closed; it does not save unsaved song-list edits.
@@ -293,7 +300,8 @@ the household looks for the lyrics itself, by a title and artist of its own.
 > [!NOTE]
 > **Implemented.** The album page matches and saves lyrics without editing a song list.
 
-Select **Auto-Match lyrics** beside **Edit details** to open **Match lyrics**.
+Select **Auto-Match lyrics** beside **Edit details** to open **Match lyrics**
+in the Songs window. This view does not edit the album's song list.
 **Search directly** uses that opening click to start once;
 **Ask before searching** requires **Start matching**. A status refresh or pick
 review never submits work. Leaving before submission cancels the start. Jobs
@@ -366,8 +374,16 @@ does not retry them.
 songs of a file open; a whole album in one file has none. It starts from the lyrics
 the song shows, as their source gave them, and says where they came from.
 
-- **As text:** LRC or plain, typed or pasted, or *Instrumental* for a song with no
-  lyrics.
+- **As text:** LRC or plain, typed or pasted. The *Instrumental* guitar button
+  at the left below the Text field marks a song as having no lyrics. Turning
+  it off before saving restores editing of the draft.
+- **Simplifying Chinese:** *Convert to Simplified Chinese* appears at the
+  right below the Text field when a draft would change. The browser loads
+  OpenCC only when needed. It changes the script without replacing regional
+  words and keeps LRC metadata, timing, and line breaks. It skips lines with kana
+  or Hangul and leaves a phrase alone if its word timestamps hide the context
+  needed to convert it. *Undo conversion* restores the draft exactly before
+  saving, as long as no other edit has changed the draft.
 - **Synced to the song:** each line a row, its time beside it. The song plays from
   its start, and Space, or *Stamp*, stamps the next line at the time played, then
   moves on; a line pressed is stamped next. A line's time pressed plays from there,
@@ -381,8 +397,9 @@ the song shows, as their source gave them, and says where they came from.
   saying where they are from until saved. An AI model's pick is tagged *AI pick*.
 - **Saving** makes them the household's, which show over every other source's and
   stop the song being looked up; *Remove yours* drops them, showing the next source's
-  again. Either goes back to the details, and the lyrics shown are read again. A
-  refusal, such as too many lines, shows in the editor, which stays open.
+  again, not an earlier saved household version. Either action returns to the
+  details and rereads the lyrics shown. A refusal, such as too many lines, shows
+  in the editor, which stays open.
 
 ## Testing
 
@@ -402,6 +419,9 @@ the song shows, as their source gave them, and says where they came from.
   real Jobs that keep and replace what was found, and the editor's *Find*: looking on
   opening only once, looking again by other words, nothing found, a failure, and a
   song used then saved.
+- **Simplifying:** tests cover script conversion without changing names, regional
+  words, and LRC syntax; undo after a saved source refreshes; and draft changes
+  while the converter loads.
 - **The AI's pick:** the chooser over a fake model (a letter, none, an unknown
   letter, a refusal), real Jobs that keep the pick and drop it on finding again, and
   the editor asking once, marking the pick, and saying why asking failed.

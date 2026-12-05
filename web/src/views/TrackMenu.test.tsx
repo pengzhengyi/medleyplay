@@ -1,10 +1,17 @@
 // cspell:ignore supercell
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { artistIdOf, trackOf } from "../testing/server";
+import { LYRICS_ENRICHER } from "../api";
+import { artistIdOf, serve, trackOf } from "../testing/server";
 import { TrackMenu, type TrackMenuActions } from "./TrackMenu";
+import { DownloadDetails as DownloadDetailsPart } from "./parts";
+
+/** The Download details dialog's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await DownloadDetailsPart.preload();
+});
 
 /** Melt by ryo, on the album Supercell, which is listed under its album artist, supercell. */
 const MELT = trackOf(1, "Melt", { artist: "ryo", album: "Supercell", album_artist: "supercell" });
@@ -16,15 +23,16 @@ function renderMenu(queueing = true, track = MELT, findable: readonly string[] =
     onAdd: vi.fn(),
     onAddToPlaylist: vi.fn(),
     onEditDetails: vi.fn(),
-    canFind: (lookup) => findable.includes(lookup.enricher),
+    onMatchLyrics: vi.fn(),
+    canFind: vi.fn<TrackMenuActions["canFind"]>((lookup) => findable.includes(lookup.enricher)),
     onFind: vi.fn(),
     onEditSongs: vi.fn(),
     onAddFile: vi.fn(),
     onSetKind: vi.fn(),
     onRate: vi.fn(),
   };
-  render(<TrackMenu track={track} actions={actions} queueing={queueing} />);
-  return actions;
+  const { rerender } = render(<TrackMenu track={track} actions={actions} queueing={queueing} />);
+  return { ...actions, rerender };
 }
 
 const open = async () => {
@@ -37,6 +45,51 @@ afterEach(() => {
 });
 
 describe("a song's menu", () => {
+  it("checks lookup eligibility only when opened, using the latest song and actions", async () => {
+    const original = renderMenu();
+    expect(original.canFind).not.toHaveBeenCalled();
+    await open();
+    expect(original.canFind).toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    const updated = { ...MELT, title: "Updated title" };
+    const latest: TrackMenuActions = {
+      ...original,
+      canFind: vi.fn<TrackMenuActions["canFind"]>(
+        (lookup) => lookup.enricher === "bilibili-details",
+      ),
+      onFind: vi.fn(),
+    };
+
+    original.rerender(<TrackMenu track={updated} actions={latest} queueing />);
+
+    expect(latest.canFind).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Updated title" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Find details online" }));
+    expect(latest.onFind).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ enricher: "bilibili-details" }),
+      updated,
+    );
+    expect(original.onFind).not.toHaveBeenCalled();
+  });
+
+  it("keeps Download details open after its menu item closes the menu", async () => {
+    serve({ "GET /api/tracks/1/download": { status: 404 } });
+    renderMenu(true, { ...MELT, site: "bilibili" });
+    await open();
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Download details" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Download details" });
+    expect(
+      await within(dialog).findByText("Only the requester or an admin can see this trace."),
+    ).toBeVisible();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(dialog).toBeVisible();
+  });
+
   it("marks a song as an album, for one whose Kind was guessed wrong", async () => {
     const actions = renderMenu();
     await open();
@@ -54,6 +107,27 @@ describe("a song's menu", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Mark as song" }));
 
     expect(actions.onSetKind).toHaveBeenCalledWith(album, "song");
+  });
+
+  it("offers the matching window instead of a separate background lyrics lookup", async () => {
+    const actions = renderMenu(true, MELT, [LYRICS_ENRICHER]);
+    const opener = screen.getByRole("button", { name: "More actions for Melt" });
+    await open();
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Match lyrics…" }));
+
+    expect(actions.onMatchLyrics).toHaveBeenCalledExactlyOnceWith(MELT, opener);
+    expect(actions.onFind).not.toHaveBeenCalled();
+    await open();
+    expect(screen.queryByRole("menuitem", { name: "Find lyrics" })).toBeNull();
+  });
+
+  it("does not offer to match an album file without a current song", async () => {
+    renderMenu(true, { ...MELT, kind: "album", kind_reason: "named" });
+
+    await open();
+
+    expect(screen.queryByRole("menuitem", { name: "Match lyrics…" })).toBeNull();
   });
 
   it("does not offer manual replacement for a joined Bilibili album", async () => {
@@ -92,6 +166,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Mark as album",
       "Split into songs…",
@@ -112,6 +187,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Find details online",
       "Mark as album",
@@ -153,6 +229,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Find on MusicBrainz",
       "Mark as album",
@@ -200,6 +277,7 @@ describe("a song's menu", () => {
       "Open on RYM",
       "Rate",
       "Add to playlist…",
+      "Match lyrics…",
       "Edit details…",
       "Suggest details with AI",
       "Mark as album",

@@ -9,6 +9,7 @@ import { AlbumLyricsPick } from "./AlbumLyricsPick";
 import { SongLyricsButton } from "./AlbumLyricsMatch";
 import { Modal } from "./Modal";
 import { useAiSetUp } from "./aiSetUp";
+import { SongsCard, SongsHeading } from "./SongsCard";
 import { SongsControlsContext } from "./songsControls";
 import { feedback } from "./useAlbumLyricsMatch";
 import { useAlbumLyricsOpening } from "./useAlbumLyricsOpening";
@@ -39,6 +40,7 @@ export function AlbumLyricsAction({
   const t = useWords();
   const ai = useAiSetUp();
   const dialog = useRef<HTMLDialogElement>(null);
+  const entry = useRef<HTMLButtonElement>(null);
   const title = useId();
   const backTo = useRef<HTMLButtonElement>(null);
   const reads = useRef(0);
@@ -139,6 +141,7 @@ export function AlbumLyricsAction({
     setSaveError("");
     setSaved(false);
     setPanel(undefined);
+    entry.current?.focus({ preventScroll: true });
   };
   const back = () => {
     setPanel(undefined);
@@ -147,6 +150,7 @@ export function AlbumLyricsAction({
   return (
     <>
       <button
+        ref={entry}
         type="button"
         className="secondary outline album-lyrics-action"
         onClick={opening.show}
@@ -162,117 +166,127 @@ export function AlbumLyricsAction({
           locked={saving || editorLocked}
           onClose={close}
         >
-          <section hidden={panel !== undefined}>
-            <h2 id={panel === undefined ? title : undefined}>{t("Match lyrics")}</h2>
-            <p className="hint">{album}</p>
-            {why && <p role="status">{why}</p>}
-            {opening.phase === "checking" && !why && (
-              <p role="status" aria-busy="true">
-                {t("Reading lyrics preferences…")}
-              </p>
-            )}
-            {opening.phase === "starting" && (
-              <p role="status" aria-busy="true">
-                {t("Starting Auto-Match…")}
-              </p>
-            )}
-            {opening.phase === "confirm" && !why && (
-              <div className="songs-note">
-                <p>
-                  {opening.count === 1
-                    ? t("Search for lyrics for one saved song?")
-                    : t("Search for lyrics for {{count}} saved songs?", {
-                        count: opening.count,
-                      })}{" "}
-                  {t("This may make paid AI calls. Existing lyrics are kept.")}
-                </p>
-                <button
-                  type="button"
-                  className="fill-button"
-                  onClick={opening.confirm}
-                  disabled={opening.changed || saving}
-                >
-                  {t("Start matching")}
-                </button>
-              </div>
-            )}
-            {opening.changed && (
-              <p role="status">
-                {t("The album's songs changed. Reopen Match lyrics to see the current songs.")}
-              </p>
-            )}
-            {opening.error && !opening.changed && <p role="alert">{opening.error}</p>}
-            {readError && (
-              <div role="status">
-                {t("Could not read lyric search results: {{detail}}", { detail: readError })}{" "}
-                <button type="button" className="link-button" onClick={refresh}>
-                  {t("Retry reading results")}
-                </button>
-              </div>
-            )}
-            <ul className="album-lyrics-songs">
-              {songs.map((track) => {
-                const match = matches.get(track.id);
-                const status = match === undefined ? undefined : feedback(match, t);
-                return (
-                  <li key={track.id} className="album-lyrics-song">
-                    <SongLyricsButton
-                      song={track.title}
-                      saved
-                      match={status}
-                      onOpen={(button) => {
-                        backTo.current = button;
-                        const pick = status?.choiceJobId;
-                        setPanel(pick == null ? { track } : { track, pick });
-                      }}
-                    />
-                    <span>{track.title}</span>
-                    <small className="album-lyrics-song-status" aria-hidden="true">
-                      {status?.note}
-                    </small>
-                  </li>
-                );
-              })}
-            </ul>
-            {picks.length > 0 && (
-              <button
-                type="button"
-                className="fill-button"
-                aria-busy={saving}
-                disabled={saving}
-                onClick={() => void save()}
-              >
-                {t("Save ready lyrics")}
-              </button>
-            )}
-            {saved && <p role="status">{t("Saved lyrics.")}</p>}
-            {saveError && <p role="alert">{t(saveError)}</p>}
-          </section>
-          {panel !== undefined &&
-            (panel.pick === undefined ? (
-              <SongsControlsContext
-                value={{
-                  headingId: title,
-                  backLabel: "Match lyrics",
-                  onBack: back,
-                  onDone: back,
-                  onLock: setEditorLocked,
-                }}
-              >
-                {lyricsOf(panel.track)}
-              </SongsControlsContext>
-            ) : (
-              <AlbumLyricsPick
+          <SongsCard>
+            <section className="songs-panel" hidden={panel !== undefined}>
+              <SongsHeading
+                id={panel === undefined ? title : undefined}
+                title={t("Match lyrics")}
                 album={album}
-                artist={artist}
-                pick={panel.pick}
-                heading={title}
-                onBack={back}
-                onEdit={() => {
-                  setPanel({ track: panel.track });
-                }}
               />
-            ))}
+              {why && <p role="status">{why}</p>}
+              {opening.phase === "checking" && !why && (
+                <p role="status" aria-busy="true">
+                  {t("Reading lyrics preferences…")}
+                </p>
+              )}
+              {opening.phase === "starting" && (
+                <p role="status" aria-busy="true">
+                  {t("Starting Auto-Match…")}
+                </p>
+              )}
+              {opening.phase === "confirm" && !why && (
+                <div className="songs-note">
+                  <p>
+                    {opening.count === 1
+                      ? t("Search for lyrics for one saved song?")
+                      : t("Search for lyrics for {{count}} saved songs?", {
+                          count: opening.count,
+                        })}{" "}
+                    {t("This may make paid AI calls. Existing lyrics are kept.")}
+                  </p>
+                  <button
+                    type="button"
+                    className="fill-button"
+                    onClick={opening.confirm}
+                    disabled={opening.changed || saving}
+                  >
+                    {t("Start matching")}
+                  </button>
+                </div>
+              )}
+              {opening.changed && (
+                <p role="status">
+                  {t("The album's songs changed. Reopen Match lyrics to see the current songs.")}
+                </p>
+              )}
+              {opening.error && !opening.changed && <p role="alert">{opening.error}</p>}
+              {readError && (
+                <div role="status">
+                  {t("Could not read lyric search results: {{detail}}", { detail: readError })}{" "}
+                  <button type="button" className="link-button" onClick={refresh}>
+                    {t("Retry reading results")}
+                  </button>
+                </div>
+              )}
+              <ol className="song-rows" role="list">
+                {songs.map((track) => {
+                  const match = matches.get(track.id);
+                  const status = match === undefined ? undefined : feedback(match, t);
+                  return (
+                    <li key={track.id} className="album-lyrics-song">
+                      <SongLyricsButton
+                        song={track.title}
+                        saved
+                        match={status}
+                        onOpen={(button) => {
+                          backTo.current = button;
+                          const pick = status?.choiceJobId;
+                          setPanel(pick == null ? { track } : { track, pick });
+                        }}
+                      />
+                      <span>{track.title}</span>
+                      <small className="album-lyrics-song-status" aria-hidden="true">
+                        {status?.note}
+                      </small>
+                    </li>
+                  );
+                })}
+              </ol>
+              {picks.length > 0 && (
+                <footer className="dialog-buttons">
+                  <button
+                    type="button"
+                    className="dialog-button"
+                    aria-busy={saving}
+                    disabled={saving}
+                    onClick={() => void save()}
+                  >
+                    {t("Save ready lyrics")}
+                  </button>
+                </footer>
+              )}
+              {saved && <p role="status">{t("Saved lyrics.")}</p>}
+              {saveError && <p role="alert">{t(saveError)}</p>}
+            </section>
+            {panel !== undefined && (
+              <div className="album-lyrics-review">
+                {panel.pick === undefined ? (
+                  <SongsControlsContext
+                    value={{
+                      headingId: title,
+                      backLabel: "Match lyrics",
+                      onBack: back,
+                      onDone: back,
+                      onLock: setEditorLocked,
+                    }}
+                  >
+                    {lyricsOf(panel.track)}
+                  </SongsControlsContext>
+                ) : (
+                  <AlbumLyricsPick
+                    album={album}
+                    artist={artist}
+                    pick={panel.pick}
+                    heading={title}
+                    onBack={back}
+                    onEdit={() => {
+                      setPanel({ track: panel.track });
+                    }}
+                  />
+                )}
+              </div>
+            )}
+          </SongsCard>
         </Modal>
       )}
     </>

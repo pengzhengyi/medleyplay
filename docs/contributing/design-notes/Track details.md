@@ -137,6 +137,11 @@ values.
   track number at once. The client keeps its own copy of the shown-value rule
   for this; the server and the client are checked against one table of cases
   (`tests/support/shown_details.json`), so the two can't drift.
+- **Track number** is optional. **Disc number** is shown when the song or
+  another track in its album is numbered above disc 1. Otherwise, **Add disc
+  number** or **Edit disc number** opens and focuses the field without changing
+  its value. This only changes which fields are visible; saving and playback
+  order are unchanged.
 - **How the dialog lays it out:** the cover large at the side, with the ways to
   fill the details in under it, and the fields beside them. Over the cover, on
   hover or focus, and always on a touch screen, are *Save image*, *Replace*,

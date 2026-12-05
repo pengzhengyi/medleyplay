@@ -6,8 +6,8 @@
 > The Artists list stays complete. Both reuse unchanged cards during playback.
 > The first Library startup sequence is unchanged.
 > Gallery renders also reuse repeated count-and-duration labels.
-> [Windowed Albums](#windowed-albums) still needs actual screen-reader
-> review and current-revision CI before merging the new default.
+> [Windowed Albums](#windowed-albums) has maintainer approval to ship with
+> manual screen-reader review outstanding. Current-revision CI still gates merge.
 
 ## Contents
 
@@ -682,7 +682,8 @@ complete hosted matrix. No startup or INP improvement is claimed.
 > buffer instead of constructing every card before the first useful frame.
 > In-app Search remains authoritative for the whole catalog. Browser Find
 > searches only mounted cards. Independent correctness and retention reviews
-> are approved; the actual screen-reader merge gate remains open.
+> are approved. The maintainer accepts the remaining manual screen-reader review
+> risk; no actual screen-reader interaction review is claimed.
 
 ### Goal and boundary
 
@@ -920,9 +921,9 @@ content, link, favorite, or playback assertions.
       resize, rail width, enlarged text, and interrupted restoration.
 - [x] Preserve desktop/phone, light/dark, reduced-motion, focus-outline,
       hover-shadow, and cover geometry without overlapping or clipped rows.
-- [ ] Check accessible list positions and full-list mode in automation.
-      Obtain an actual screen-reader interaction review before default rollout;
-      an accessibility-tree snapshot alone does not satisfy that gate.
+- [ ] Complete an actual screen-reader interaction review.
+      Automated list-position and full-list checks are not a substitute.
+      The maintainer accepts shipping while this manual review remains outstanding.
 - [x] Demonstrate bounded DOM and no steadily growing listeners or retained
       detached cards after repeated end-to-end scrolling.
 
@@ -968,9 +969,9 @@ Retain only after independent design, implementation, evidence, and
 merge-readiness reviews. Failed behavior gates block retention even when opening
 is faster. If the gain is too small or scrolling regresses, keep the current
 renderer rather than expanding scope. This component has no hidden rollout
-flag: merging the new default to `main` requires the actual screen-reader
-gate. If that review is unavailable, keep the implementation unmerged.
-Merging a dormant option instead would require a separate decision.
+flag. The maintainer approves the default with the remaining manual
+screen-reader review risk explicitly accepted. This approval does not establish
+assistive-technology usability or replace current-revision CI.
 This component does not authorize deployment or replacement of the household preview.
 
 ### Windowed measurements
@@ -1034,8 +1035,8 @@ The complete matrix's observed load is 0.82–1.93, with zero CPU steal and
 baseline reference ratios within 4%. The follow-up also meets the load,
 steal, parity, and reference gates. Shared-Mac diagnostics and the incomplete
 hosted attempt are not substituted for this complete matrix. Performance
-retention is approved; actual screen-reader review and current-revision CI
-still gate the new default.
+retention is approved. Manual screen-reader review remains outstanding under
+the maintainer's accepted risk; current-revision CI still gates the new default.
 
 ## Further investigations
 

@@ -72,12 +72,22 @@ def _files_in(folder: Path) -> dict[str, bytes]:
 
 def test_a_move_copies_every_file_then_deletes_the_old_folder(tmp_path: Path) -> None:
     source = _data_folder(tmp_path / "Application Support" / "medleyplay")
+    target = tmp_path / "Music" / "medleyplay"
+
+    move_data_folder(source, target)
+
+    assert not source.exists()
+    assert database_path(target).is_file()
+
+
+def test_a_move_leaves_only_the_files_it_does_not_carry_for_the_caller(tmp_path: Path) -> None:
+    source = _data_folder(tmp_path / "Application Support" / "medleyplay")
     before = _files_in(source)
     target = tmp_path / "Music" / "medleyplay"
 
     moved = move_data_folder(source, target, leave={"server.lock"})
 
-    assert not source.exists()
+    assert [path.name for path in source.iterdir()] == ["server.lock"]
     assert _files_in(target) == {k: v for k, v in before.items() if k != "server.lock"}
     with sqlite3.connect(database_path(target)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)

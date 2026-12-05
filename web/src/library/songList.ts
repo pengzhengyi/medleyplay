@@ -15,11 +15,30 @@ const CHECK_MS = 5000;
 export function listTextOf(
   rows: readonly { readonly start: string; readonly title: string; readonly artist: string }[],
 ): string {
-  return rows
-    .map(({ start, title, artist }) =>
-      artist.trim() === "" ? `${start} ${title}` : `${start} ${title} - ${artist}`,
-    )
-    .join("\n");
+  return rows.map(({ start, title, artist }) => songLine(start, title, artist)).join("\n");
+}
+
+function songLine(start: string, title: string, artist: string): string {
+  const named = artist.trim() !== "";
+  if ([title, artist].every(isPlainName)) {
+    return named ? `${start} ${title} - ${artist}` : `${start} ${title}`;
+  }
+  const fields = [`time: ${start}`, `title: ${quoteSongField(title)}`];
+  if (named) fields.push(`artist: ${quoteSongField(artist)}`);
+  return fields.join(" | ");
+}
+
+/** Keep quotes and separators literal in a delimited song field. */
+export function quoteSongField(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`;
+}
+
+function isPlainName(value: string): boolean {
+  return (
+    value === value.trim() &&
+    !/["|]|[^\S ]|\s{2}|\s[-–—]\s|－/u.test(value) &&
+    !/^[/／｜·\-–—\])）】]|[/／｜·\-–—]$/u.test(value)
+  );
 }
 
 /**

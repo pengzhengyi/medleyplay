@@ -123,6 +123,16 @@ def test_the_data_folder_cant_be_a_library(
         libraries.service.register(alice, "Me", LibraryKind.FOLDER, str(tmp_path / "data" / "jobs"))
 
 
+@pytest.mark.windows_only
+def test_a_root_naming_a_stream_on_windows_is_refused(
+    libraries: Libraries, household: tuple[Account, Account], tmp_path: Path
+) -> None:
+    alice, _ = household
+
+    with pytest.raises(InvalidInputError, match="colon"):
+        libraries.service.register(alice, "Live", LibraryKind.FOLDER, f"{tmp_path}\\Live:1999")
+
+
 def test_only_an_admin_manages_libraries(
     libraries: Libraries, household: tuple[Account, Account], tmp_path: Path
 ) -> None:

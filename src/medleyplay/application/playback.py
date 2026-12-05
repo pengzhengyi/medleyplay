@@ -55,6 +55,7 @@ from medleyplay.domain.playback import (
     source_version,
 )
 from medleyplay.domain.segments import SEGMENT_SOURCE, parse_segment_locator
+from medleyplay.host_os.files import open_read, remove
 from medleyplay.persistence.schema import DownloadRow, LibraryRow, SegmentRow, SourceRow, TrackRow
 from medleyplay.plugin_api import (
     LIBRARY_BACKEND,
@@ -66,7 +67,6 @@ from medleyplay.plugin_api import (
 from medleyplay.programs.cache_source import CachedSource, CacheSource
 
 CACHE_KIND: Final = "cache_source"
-_OPEN_FLAGS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
 type CacheKind = JobKind[CacheSource, CachedSource]
 
@@ -155,7 +155,7 @@ def cache_source_kind(data_dir: Path) -> CacheKind:
         _kind, source_id, version = job.target.split(":")
         for older in folder.glob(f"{source_id}-*"):
             if not older.name.startswith(f"{source_id}-{version}."):
-                older.unlink(missing_ok=True)
+                remove(older, missing_ok=True)
 
     return JobKind(
         name=CACHE_KIND,
@@ -333,7 +333,7 @@ class PlaybackService:
             }
         for copy in self._cache.iterdir():
             if copy.name not in current:
-                copy.unlink(missing_ok=True)
+                remove(copy, missing_ok=True)
 
     def _consider(
         self, row: SourceRow, libraries: dict[int, LibraryRow]
@@ -407,7 +407,7 @@ class PlaybackService:
 
     def _open_named_download(self, source_id: SourceId, name: str) -> AudioFile | None:
         try:
-            descriptor = os.open(self._downloads.folder / name, _OPEN_FLAGS)
+            descriptor = open_read(self._downloads.folder / name)
         except OSError:
             return None
         info = os.fstat(descriptor)
@@ -465,7 +465,7 @@ class PlaybackService:
         if remembered is None:
             return None
         try:
-            descriptor = os.open(remembered.path, _OPEN_FLAGS)
+            descriptor = open_read(Path(remembered.path))
         except OSError:
             return None
         if _identity(descriptor) != remembered.identity:
@@ -477,7 +477,7 @@ class PlaybackService:
     def _cached(self, source: _Source, location: FileLocation) -> AudioFile | _NeedsCopy:
         copy = self._cache / cache_name(source.id, source.version, source.path)
         try:
-            descriptor = os.open(copy, _OPEN_FLAGS)
+            descriptor = open_read(copy)
         except OSError:
             return _NeedsCopy(source, location)
         info = os.fstat(descriptor)
@@ -551,7 +551,7 @@ def _open_checked(
     if not inside or (real == root and library.kind == LibraryKind.FOLDER):
         raise _refused(local_path, "is outside its Library")
     try:
-        descriptor = os.open(real, _OPEN_FLAGS)
+        descriptor = open_read(real)
     except OSError as error:
         raise _refused(local_path, f"can't be opened: {error.strerror}") from None
     with _closing_on_error(descriptor):

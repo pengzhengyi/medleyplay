@@ -3,36 +3,40 @@
 Play music on your local network, from your own files and from Bilibili.
 
 > [!NOTE]
-> **Status: rewrite in progress.** The 2019 prototype has been retired, and the
-> new player is being designed. Nothing here is usable yet; see
-> [`CHANGELOG.md`](CHANGELOG.md) for what has changed.
+> **Status: early releases.** medleyplay plays a household's music day to day,
+> and still changes between releases; see [`CHANGELOG.md`](CHANGELOG.md).
+
+## The Mac app
+
+On a Mac, with Apple silicon or an Intel processor, the medleyplay app runs the server for you and
+lives in the menu bar. Download it from the project's
+[releases](https://github.com/pengzhengyi/medleyplay/releases); see
+[medleyplay for Mac](docs/desktop-app.md) for installing it, sharing on your
+network, and what to do when a device can't connect.
 
 ## Running the server
 
-Run the server on macOS or Linux. Windows can connect to either host using
-current Chrome or Edge. See the [compatibility matrix](docs/contributing/design-notes/Compatibility.md)
+Run the server on macOS, Linux, or Windows. Other devices play in current
+Chrome, Edge, or Safari. See the [compatibility matrix](docs/contributing/design-notes/Compatibility.md)
 for what is checked in Chrome, Edge, and WebKit, and how to verify Safari.
 
 The server keeps its data (its database, covers, downloads, and its config file,
-`medleyplay.toml`) in one folder: by default `~/Music/medleyplay` on macOS, and
-`$XDG_DATA_HOME/medleyplay` on Linux. Every command takes `--data-dir <folder>`
-to use another, as does `MEDLEYPLAY_DATA_DIR`.
+`medleyplay.toml`) in one folder: by default `~/Music/medleyplay` on macOS,
+`$XDG_DATA_HOME/medleyplay` on Linux, and `%LOCALAPPDATA%\medleyplay\data` on
+Windows. Select another with `--data-dir <folder>` or `MEDLEYPLAY_DATA_DIR`. An
+existing Library in the former macOS location is used without moving it.
 
 ```bash
-uv run medleyplay serve                    # every interface, port 8000
-uv run medleyplay serve --safe-mode        # with every plugin off, for this run
-uv run medleyplay reset-password <name>    # a lost password; signs the Account out
-uv run medleyplay devices                  # with the server stopped: the allowed devices
-uv run medleyplay devices choose allow-all # … or what happens to new ones
-uv run medleyplay move-data [<folder>]     # with the server stopped: move the data folder
+uv run medleyplay                         # interactive command shell
+uv run medleyplay server run --console    # foreground server with local console access
+uv run medleyplay status --json           # readable by scripts
+uv run medleyplay migrate plan            # find the Library without moving it
+uv run medleyplay service restart --dry-run
 ```
 
-`move-data` copies the data folder to `<folder>`, by default the default one,
-checks the copy (every file's size and the database's integrity), and only
-then deletes the old folder. On a Mac whose data is still in
-`~/Library/Application Support/medleyplay`, where it was kept before, `serve`
-asks whether to move it; a server started where it can't ask, such as by a
-service manager, keeps using it there and says how to move it.
+See the [management console guide](docs/management-console.md) for installing
+`medleyplay` on PATH, managing services and servers, inspecting settings,
+managing downloads, and copying the Library safely.
 
 The server serves the web player, which you build once, and again after
 changing it; it needs Node 24+:
@@ -47,6 +51,11 @@ device plays in its own browser, with its own queue, and the lock screen's
 controls work through the Media Session API. Add a host name the server should
 answer to, such as a router's DNS name, with
 `MEDLEYPLAY_ALLOWED_HOSTS=music.home`.
+
+> [!IMPORTANT]
+> Devices talk to the server over plain HTTP, so anyone else on the network
+> could read what they send it, sign-ins included. Share the server only on a
+> network you trust, such as your home Wi-Fi.
 
 On macOS, the opt-in [LAN sharing pilot](docs/contributing/design-notes/Devices.md#macos-lan-sharing)
 keeps the server private to the Mac and lets you authorize **Medleyplay Share**

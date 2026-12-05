@@ -3,7 +3,8 @@
 > [!NOTE]
 > **Status: implemented.** This note describes the client's views: the song
 > table, Artists, Albums, Downloaded, Playlists, search, Now Playing, the
-> keyboard shortcuts, and Settings, and how they get their data. What the client must do is in [MVP](MVP.md#client-notes);
+> keyboard shortcuts, Settings, and installing the player as an app, and how they
+> get their data. What the client must do is in [MVP](MVP.md#client-notes);
 > the player, the queue, and play modes are in
 > [Playback](Playback.md#the-web-client); adding from Bilibili and adding a
 > Track's file by hand are in [Manual downloads](Manual%20downloads.md#the-web-client).
@@ -11,6 +12,7 @@
 ## Contents
 
 - [Data](#data)
+- [Page lookahead](#page-lookahead)
 - [Interface language](#interface-language)
 - [Views](#views)
 - [The song table](#the-song-table)
@@ -21,6 +23,7 @@
 - [Favorites and ratings](#favorites-and-ratings)
 - [Settings](#settings)
 - [Listening on another device](#listening-on-another-device)
+- [Installing the player](#installing-the-player)
 - [Layout](#layout)
 - [Testing](#testing)
 - [Left for later](#left-for-later)
@@ -78,6 +81,173 @@ reloading the player and does not change the household's settings. See
   for it and the next queue entry. It asks the browser to prefetch their local
   heading pictures. Preparing the pages does not open them, ask an outside
   site, or start a Job to search for artwork.
+
+## Page lookahead
+
+> [!NOTE]
+> **Implemented.** Reuse catalog-derived page data across queue selections, with
+> measured limits on first-use cost, refresh cost, and retained memory.
+
+### Goal and scope
+
+Prepare the current and next songs' artist pages without searching the entire
+catalog on every selection. Keep the existing album and artist page contents,
+their order, and the same local heading-picture hints. This does not open a
+page, fetch an outside site, start an artwork Job, change playback commands,
+or add a dependency.
+
+| Interface | Responsibility |
+| --- | --- |
+| `playingPageReader(tracks, links)` | Own one immutable catalog and artist-link snapshot, its stable song list, and lazily built lookup maps. |
+| `prepare(current, next)` | Prepare only the current and next entries' pages and pictures, with a new bounded result for each queue selection. |
+| `albumPageOf(tracks, artist, name)` | Read an album directly from a fresh catalog for cover-write validation, without building artist indexes. |
+
+`CurrentView` keeps the reader while `tracks` and `links` are unchanged, then
+prepares pages when the queue IDs change. The same song list supplies its album
+availability checks. Replacing either snapshot creates a new reader; no cache
+lives outside that reader.
+
+### Artist lookup
+
+The first artist query builds two maps in one pass through the songs:
+artist group to songs, and exact artist ID to songs. Both retain input order.
+One song belongs at most once to each bucket, even when several of its credits
+resolve to the same group or ID. Deduplicate within each input song, not across
+the catalog by Track ID.
+
+Index construction avoids temporary arrays and uses sets only for multiple
+credits or IDs. Track-ID maps are filled directly, without temporary pairs.
+
+Use the existing `artistNamesOf`, `wholeArtistCredit`, and `artistProfileGroup`
+rules. Resolve an ID's preferred written name with `artistWrittenOf` over its
+small indexed subset, then resolve the group. This preserves first-seen spelling
+ties, namesakes, linked aliases, whole written credits, and the distinction
+between absent links and `NO_LINKS`.
+
+When an artist name already equals the whole credit verbatim,
+`wholeArtistCredit` can return immediately. Other credits keep the existing
+normalization and comparison rules.
+
+The Track-ID map includes split-file parents even though the song list excludes
+them. Album reads retain the existing filtering, parent-file, and cover helpers;
+there is no album reverse index in this component. Whole page preparation
+therefore still includes catalog work for each distinct album.
+
+### Boundaries and lifetime
+
+- With no current ID, preparing a next ID alone warms nothing and builds no
+  catalog lookup index.
+- Empty artist or album names are not warmed, but direct page queries still
+  return their matching songs.
+- Each prepared result holds only the current and next pages. Other page
+  queries do not accumulate a history of cached results.
+- Indexed song arrays are read-only. Picture hints retain their existing
+  content and order; only the selected pages ask for photos or cover mosaics.
+- A fresh catalog or changed artist links replaces the reader, including its
+  indexes. The superseded reader can be collected once nothing uses it.
+- `Library.checkCoverTarget` keeps its fresh `api.tracks()` read and calls
+  `albumPageOf` on that answer, never on a retained view reader.
+  The one-off read calls the shared album helper directly, without constructing
+  a playback reader; an empty album needs no Track-ID map.
+
+### Acceptance
+
+- [x] Artist and album results preserve the canonical helpers' membership,
+  order, names, split-file resolution, and picture hints.
+- [x] Queue changes reuse the reader's song list and artist indexes; catalog
+  and artist-link changes immediately replace stale data.
+- [x] Idle preparation and one-off cover validation build no artist index.
+- [x] Repeated selections and unknown queries retain no page-query history.
+- [x] Measured work falls within the first-use, refresh, browser-feedback,
+  playback, and memory limits below.
+
+Tests compare indexed results with the existing selectors for linked and
+multiple credits, namesakes, written-name ties, empty names, and split files.
+Integration tests cover reader invalidation, page navigation, image hints, and
+fresh cover-write validation.
+
+Use separate timing, memory, and CPU-profile runs. Reuse the
+[playback protocol's](Playback.md#explicit-selection-lookups) quiet-host,
+non-interception, and browser-readiness rules, but not its larger latency targets.
+The smaller-component gates are:
+
+| Measure | Gate |
+| --- | --- |
+| Reused-reader preparation, sequential and arbitrary selections | At least 70% median paired reduction at 7,000 and 20,000 Tracks, including mixed credits and aliases. |
+| First use and preparation after a snapshot change | Each mode's mixed-suite paired median is no slower than baseline; each scenario regresses by at most 5% or 0.5 ms, whichever is larger. |
+| Idle preparation and one-off album validation | Median no slower than the corresponding baseline operation. |
+| Additional retained heap at 7,000 Tracks | At most 2 MiB for a live reader. |
+| Growth after 1,000 selections and page misses | At most 0.25 MiB after collection, retaining only the latest prepared result. |
+| Heap after dropping the reader and collecting | At most 0.25 MiB above the pre-reader baseline. |
+| Browser frame opportunity and media readiness | Median regression at most 5% or 5 ms, whichever is larger; five pairs per same-source and different-source scenario, with first-use and post-refresh controls. |
+| Separate real-app CPU attribution | At least 60% less attributed page-preparation work, at most 3 ms, with artist lookup or index construction accounting for at most 0.5 ms on reused-reader selections. |
+
+Run browser comparisons on a quiet four-CPU host with no measured CPU steal.
+Report artist-only lookup separately from whole preparation, which still filters
+albums. Keep picture hints and API activity unchanged.
+
+A frame boundary can hide a smaller main-thread saving, so there is no minimum
+wall-clock frame improvement. The real-app attribution check must still show that
+the view reuses the reader; isolated timing alone is insufficient. Report actual
+browser deltas without equating sampled CPU time with elapsed playback time or
+physical speaker audibility.
+
+### Measured result
+
+The [paired comparison](https://github.com/pengzhengyi/medleyplay/actions/runs/47050256772)
+meets every gate above on a quiet four-CPU Linux host with no measured CPU steal.
+Separate timing, forced-collection memory, and CPU-profile cohorts keep their
+instrumentation costs apart.
+Absolute times are specific to this host, not compared across hosted runs.
+
+| Catalog | Warm preparation median, baseline | Candidate | Median paired reduction |
+| --- | --- | --- | --- |
+| 7,000 Tracks | 11.21 ms | 1.70 ms | 88.2% |
+| 20,000 Tracks | 36.72 ms | 4.89 ms | 89.6% |
+
+First-use mixed-suite preparation falls by paired medians of 35.4% and 28.8%;
+catalog and artist-link refresh modes also improve overall. Not every cold
+scenario gets faster: the popular-artist case at 20,000 Tracks regresses by
+3.3% (27.39 to 28.35 ms medians), within its 5% budget. One-off album reads
+improve by 3.5% and 11.2%.
+Artist-only work still depends on the matched buckets, and album filtering
+still visits the catalog.
+
+Five alternating pairs per browser scenario give these native media-readiness
+results in headless Chromium:
+
+| Selection | Baseline median | Candidate median | Median paired saving | Faster pairs |
+| --- | --- | --- | --- | --- |
+| Different source | 141.8 ms | 126.7 ms | 11.9 ms | 3/5 |
+| Same split-file source | 77.9 ms | 72.2 ms | 1.6 ms | 4/5 |
+| First song, empty queue | 156.0 ms | 141.4 ms | 12.7 ms | 5/5 |
+| After a catalog refresh | 75.9 ms | 72.4 ms | 3.2 ms | 4/5 |
+
+Favorite-click frame opportunity changes from 125.0 to 112.8 ms, with a paired
+median saving of 9.0 ms. Three of five pairs improve; one candidate is 29.4 ms
+slower than its paired baseline. These medians are not a promise for every click. The difference
+between standalone medians need not equal the median paired saving.
+
+Separate profiles attribute 9.292 to 1.668 ms of page preparation to a
+different-source selection and 8.267 to 1.347 ms to a same-source selection.
+Median warm-artist attribution is zero at the 100-microsecond sampling interval;
+one profile attributes 0.168 ms. Zero samples are not proof of zero work.
+
+At 7,000 Tracks, the reader adds 0.850 MiB of live heap. Growth after 1,000
+selections and misses is 0.006 MiB; after release, the delta is 0.021 MiB.
+Release collection runs after the exercise frames return, with catalog and link
+inputs still held. An intentionally retained reader fails the same release limit.
+
+Queue identity, API request counts, and picture hints match; no artwork Jobs or
+external requests are added. The large browser fixture has no artwork, so its
+hint comparison is empty. Mixed-catalog and view-integration tests separately
+exercise positive picture hints and their order.
+
+**Crosscheck:** snapshot ownership, canonical page contents, fresh cover
+validation, and bounded cache lifetime are implemented. Cold construction avoids
+temporary indexing arrays; one-off album reads use the shared album helper
+directly. Album indexing, background preparation, and playback scheduling changes
+are outside this component.
 
 ## Interface language
 
@@ -213,6 +383,162 @@ Track's kind is decided.
 - **Play and Shuffle play the Library's order:** each item in its place, a split
   file as its songs in their order. A caret beside each offers the other two
   orders, *by album* and *by song*; see [Playback](Playback.md#the-web-client).
+
+### Playback-independent navigation
+
+> [!NOTE]
+> **Implemented.** Reuse the Library's top header and navigation rail when only
+> playback changes, while keeping their data and commands current.
+
+The player reports position, status, and duration separately. Those updates still
+render the Library, but they do not change its search box, account controls, or
+navigation links. The top header and rail use their own data dependencies rather
+than the whole player or Library state.
+
+| Interface | Responsibility |
+| --- | --- |
+| `LibraryHeader` | Render the existing top header from its route, catalog, account, network, device, and shortcut data. |
+| `Nav` | Render the rail from its route, counts, account, and collapsed or minimized state. |
+| `useLibraryNavigationActions` | Keep header and rail commands stable while invoking the latest committed callbacks. |
+
+Both components use React's default shallow memo comparison. The caller keeps
+their data records stable when the underlying data is unchanged. It does not
+compare away callbacks or hide changing data behind refs. Commands use the same
+commit-synchronized callback pattern as the song table's Library actions: a
+layout effect publishes the latest callbacks, and stable functions call them.
+The header and rail share one memoized account record containing the displayed
+name and the stable Sign out command.
+
+For example, a position update must not rebuild the rail. A changed download
+count must update its badge immediately, and clicking Sign out must use the
+current Account's callback. Changing the interface language or rail order still
+updates the component through its existing subscriptions.
+
+#### Boundaries
+
+- Keep the same DOM structure, element order, labels, styles, and menus.
+- Keep the header and Devices button refs connected to the same DOM elements,
+  including the existing layout measurements and dialog focus restoration.
+- Keep search, link lookup, offline notices, network checks, waiting-device
+  notices, theme, shortcuts, account controls, and rail controls reactive.
+- Publish callback changes only after commit; a render that is abandoned must
+  not replace commands used by the visible page.
+- Leave the player state machine, media events, song table, page preparation,
+  queue layout, scroll restoration, and playback scheduling unchanged.
+- Add no dependency, global cache, or delayed UI update.
+
+#### Acceptance
+
+- [x] Playback-only updates skip top-header and rail rendering when their data
+  is unchanged.
+- [x] A real data or local subscription change updates the affected controls.
+- [x] Existing controls invoke the latest committed callbacks after a parent
+  update, even when the controls did not render again.
+- [x] Search, account actions, network checks, keyboard shortcuts, device-dialog
+  focus, and rail interactions retain their behavior.
+- [x] Separate diagnostic profiles demonstrate less header and rail rendering;
+  clean browser measurements meet the reviewed playback and frame limits.
+
+Focused component tests cover unchanged inputs, changed inputs, and current
+callbacks. Library integration tests cover the wiring, with existing browser
+tests retaining keyboard, focus, and navigation coverage.
+
+Use production builds for the final comparison, following the quiet-host,
+non-interception, and native-readiness rules of the
+[explicit-selection measurement protocol](Playback.md#explicit-selection-lookups).
+React profiling builds and observation hooks are diagnostic only. Nested
+Profiler durations overlap; count the header and rail once each, and distinguish
+a Profiler callback from an actual component render. A component can receive a
+Profiler callback with zero render work after a memoized child was reused.
+
+The diagnostic result identifies avoidable rendering, not a promised reduction
+in time to sound. Apply these gates before shipping:
+
+| Measure | Gate |
+| --- | --- |
+| Header and rail component renders during selection | Zero when navigation data and subscriptions are unchanged, including playback-only updates after selection. |
+| Existing isolated work | The song table and queue contents each render once for the selection; cover lookahead sends once. |
+| Separate rendering profile | Zero header and rail renders and zero inner Profiler callbacks, with initial-mount health checks and positive baseline controls. Root render cost per post-selection Library commit must decrease or remain equal by the paired median. |
+| Clean browser frame opportunity and native media readiness | Compare five alternating pairs per same-source and different-source action on a quiet host; median paired regression stays within 5% or 5 ms, whichever is larger. |
+| Side effects | Preserve queue entries, order, selected key, non-report API request counts, Jobs, and picture hints. State reports follow the causal checks below. |
+
+Keep the clean timing builds free of React profiling and observation hooks.
+The zero-render gate is the deterministic mechanism proof; elapsed playback
+timings may be neutral within their noise budget. Do not equate either measure
+with physical speaker audibility.
+
+Place inner Profiler boundaries inside the memoized components. Keep the outer
+boundaries too: they include comparison work even when the component is reused.
+The candidate's post-selection outer header-and-rail cost must stay within
+0.5 ms and 10% of its paired baseline; it does not replace the strict zero-render
+and zero-inner-callback checks.
+
+State reports can include a separate duration update when metadata arrives after
+the previous report was sent. Check each sample's fixed 500 ms observation window:
+
+- Same-source selection sends at most two reports; different-source selection
+  sends at most three.
+- Reports remain at least 140 ms apart, allowing clock resolution around the
+  player's 150 ms minimum interval.
+- A third report is allowed only when the audio element's metadata event is
+  delivered at or after the second report, and the third report follows that event.
+- In the diagnostic cohort, captured report payloads must name the selected
+  entry. Consecutive reports must not have identical status, duration, queue
+  position, and elapsed time. A third report must change an unknown duration to a known
+  positive duration while playing.
+
+Clean timing runs retain their existing browser observations. Payload and server
+timing capture are confined to the separate diagnostic cohort.
+
+#### Measured result
+
+The [final comparison](https://github.com/pengzhengyi/medleyplay/actions/runs/47511465906)
+meets the gates above on a quiet four-CPU host with no measured CPU steal. Clean
+timing and instrumented rendering use separate cohorts.
+
+| Selection | Measure | Baseline median | Candidate median | Median paired saving | Faster pairs |
+| --- | --- | --- | --- | --- | --- |
+| Different source | Frame opportunity | 77.1 ms | 76.7 ms | 0.4 ms | 3/5 |
+| Different source | Native media readiness | 126.4 ms | 122.4 ms | 4.1 ms | 4/5 |
+| Same source | Frame opportunity | 47.4 ms | 48.1 ms | -1.0 ms | 2/5 |
+| Same source | Native media readiness | 78.5 ms | 64.6 ms | 7.8 ms | 4/5 |
+
+The remaining different-source readiness pair is effectively tied; one
+same-source pair is 5.1 ms slower. Frame timing is roughly neutral, not faster
+in every sample. Standalone medians and median paired savings are different
+estimators.
+
+The candidate records no header or rail function renders, inner Profiler
+callbacks, or outer boundary cost during the measured selections. Mean React
+render cost per post-selection Library commit has cohort medians of
+6.86 to 5.55 ms for different-source selection and 5.10 to 3.50 ms for same-source
+selection. One different-source profile pair is 0.62 ms slower; the paired
+medians meet the reduction gate.
+
+State-report counts also match between variants in every pair. Queue identity,
+other API requests, Jobs, and picture hints stay unchanged. Artwork hints are
+empty in this synthetic catalog.
+
+These figures describe the source and dependency versions frozen in the linked
+comparison. The integrated change includes newer virtualizer, translation, and
+build-tool patches, with React unchanged. The timing comparison was not repeated
+on those updated dependencies; its figures are not measurements of that newer
+bundle.
+
+The [initial comparison](https://github.com/pengzhengyi/medleyplay/actions/runs/47505021185)
+is not accepted: its aggregate state-report allowance was exceeded, and one outer
+Profiler boundary recorded 0.1 ms despite zero header and rail function renders.
+The [diagnostic study](https://github.com/pengzhengyi/medleyplay/actions/runs/47507902549)
+confirms zero inner work and a distinct duration update in the third report. It
+does not establish why the original playback outliers occurred.
+
+The final comparison is the single acceptance trial authorized after those
+diagnostics, not a successful rerun of the original checks. All failed and
+diagnostic samples remain part of the evidence.
+
+**Crosscheck:** header and rail reuse, live committed commands, reactive data and
+subscriptions, and the existing DOM and refs are implemented. Player state,
+queue layout, and playback scheduling are unchanged.
 
 ## The song table
 
@@ -809,6 +1135,187 @@ and its last button folds or opens them all. A link that names a section, such a
   Client plays here; Remote controls the computer. See
   [Remote play](<Remote play.md#the-web-client>) for the two modes and handoff.
 
+## Installing the player
+
+The page can be installed as an app: it opens in a window of its own, with
+medleyplay's icon in the Dock, taskbar, or home screen, and without the
+browser's address bar. This is the player as a web app; the server and its
+data are unchanged.
+
+### Where it installs
+
+A browser installs a page only where its rules allow, and the server is reached
+over plain HTTP on the LAN:
+
+| Browser | Installs from | How |
+| --- | --- | --- |
+| Chrome, Edge (desktop) | The host machine, at `localhost` or `127.0.0.1`, or any HTTPS address | The install icon in the address bar, or the browser menu |
+| Safari (macOS 14+) | Any address | File › Add to Dock |
+| Safari (iPhone, iPad) | Any address | Share › Add to Home Screen |
+| Chrome (Android) | Any address; over HTTP it adds a shortcut that opens a browser tab | Menu › Add to home screen |
+| Firefox (desktop) | Not offered as an app | — |
+
+Chrome's and Edge's menus can also open a page that doesn't meet the install
+rules in a window of its own; whether they offer that for a LAN HTTP address is
+checked by hand before this ships, and the table says what was found. A secure
+LAN address, which would let every Chromium install the app, is out of scope.
+
+### What an app keeps
+
+An installed app belongs to the exact address it was installed from: scheme,
+host name, and port. `localhost`, `127.0.0.1`, the host's `.local` name, and its
+LAN IP address are four different apps to a browser.
+
+- **An iPhone or iPad app keeps its own cookies and storage,** apart from
+  Safari's. Its first launch is a new device: it asks to be approved and to sign
+  in, like a new browser would, and keeps its own theme and queue.
+- **A Mac Dock app starts with Safari's cookies** but not its storage, so it
+  keeps the sign-in and starts with the system theme.
+- **An app installed from an IP address stops working** when the router gives
+  the host another one. The host's `.local` name, which **Connection info**
+  lists after its addresses, stays the same; Apple devices reach it, so install
+  from that address there. A hint for this in the share guide is left for later.
+
+### What ships
+
+The files are static, in `web/public`, which Vite copies to the root of the
+built client. The server serves them as it serves the page, `no-cache` with an
+ETag.
+
+| File | What it is |
+| --- | --- |
+| `manifest.webmanifest` | The app's name, start page, colors, and icons |
+| `icon.svg` | The icon as a rounded tile; the page's favicon and the source of the `any` icons |
+| `icon-maskable.svg` | The icon full-bleed; the source of the maskable, Apple, and 1024 px icons |
+| `favicon.ico` | One 32 px PNG in an ICO wrapper, for browsers and tools that ask for it without reading the page |
+| `icon-192.png`, `icon-512.png` | The icon for installed apps (`purpose: any`) |
+| `icon-maskable-192.png`, `icon-maskable-512.png` | The icon full-bleed, for systems that crop it to their own shape (`purpose: maskable`) |
+| `apple-touch-icon.png` | 180 px, full-bleed and opaque, at the root where iOS looks for it |
+| `icon-1024.png` | The full-bleed icon at full size, for the desktop host app's own icon formats |
+| `icons.json` | The SHA-256 of each SVG and of each icon drawn from them |
+
+`index.html` links the manifest, the SVG favicon, and the Apple icon, and holds
+the two `theme-color` metas.
+
+**A missing file is a 404, not the page.** The server answers the page for any
+path outside `/api` and `/assets/`, which is how a view's address works. Every
+view lives in the address's `#` fragment, so a path whose last part has a file
+extension is never a view: when no such file exists, the server now answers
+404, as it does for a missing asset. Without this, a probe for
+`/apple-touch-icon-precomposed.png` or `/robots.txt` would get the page as a
+200 `text/html`. The server also names each client file's type from its
+own table, such as `text/javascript` for `.js` and `application/manifest+json`
+for `.webmanifest`, rather than trusting the system's, which Windows reads from
+the registry and which may call a script plain text.
+
+### The manifest
+
+```json
+{
+  "id": "/",
+  "name": "medleyplay",
+  "short_name": "medleyplay",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef2f0",
+  "theme_color": "#eef2f0",
+  "launch_handler": { "client_mode": "focus-existing" },
+  "icons": ["… the icons above, with sizes, type, and purpose …"]
+}
+```
+
+- **`id`, `start_url`, and `scope` are `/`.** The installed app opens the
+  Library and keeps every view inside its window. A link outside the scope,
+  such as the GitHub icon or a Bilibili video, opens in the browser.
+- **The manifest's colors are the light page color, `--page`.** A manifest holds
+  one color, so a dark system shows a light launch screen for a moment; per
+  scheme colors in the manifest aren't shipped by any browser yet.
+- **The window's frame follows the page's theme.** `index.html` has one
+  `theme-color` meta per system scheme, each with that scheme's `--page` color.
+  A theme chosen in this browser gives both its own color, first in the
+  pre-paint script and then in `applyTheme`; choosing the system's theme again
+  gives each meta back its scheme's color.
+- **`focus-existing`:** opening the installed app again brings its window
+  forward rather than opening a second app window, which would be a second
+  player. Chromium on the desktop honours it; it doesn't stop a player in a
+  browser tab beside the app.
+- **No `shortcuts`, `share_target`, or `protocol_handlers`.** Nothing needs
+  them yet.
+
+### No service worker
+
+Chrome 112 and later install a page from its manifest and icons alone, so the
+app has no service worker. A service worker would add a second cache in front
+of a page that is served `no-cache` so a new build shows at once, and it would
+only run in a secure context, which most devices here are not. Without the
+server there is nothing to play, so an offline page would not help either.
+
+### The icon
+
+The icon is the header's mark: Phosphor's *Waveform* in its bold weight
+(MIT, from `@phosphor-icons/react`, which the client already uses), in white on
+a jade tile, `#00705a`, the light accent. The same mark in the same color in the
+header and in the Dock says it is the same thing.
+
+- **Both SVGs draw the glyph's own path,** scaled about its center, which is
+  the center of Phosphor's 256-unit box.
+- **`icon.svg` is a rounded square** with the waveform's inked shape about 59%
+  of the tile high, so it reads at 16 px as a favicon and at 512 px in an app
+  grid.
+- **`icon-maskable.svg` is a full-bleed, opaque** jade square with the
+  waveform's inked shape about 51% of the tile high. Its corners then sit
+  within 34% of the center, inside the 40% safe circle, so a circle, a
+  squircle, or a rounded square crops only jade. iOS fills transparent pixels
+  with black, so the icons drawn from it have none.
+- **The PNGs are generated and committed.** `node web/scripts/app-icons.js`
+  draws each from its SVG with Playwright's Chromium, which the project already
+  installs for its end-to-end tests, writes the ICO wrapper, and records the
+  hashes of the SVGs and of every file drawn in `icons.json`. It runs by hand when an icon changes, not in
+  every build, so a build needs no browser.
+- **Settle the icon before release.** An installed app's icon updates late:
+  Chrome asks before it changes one, and iOS never does.
+- **The license travels with it:** `web/public/licenses/phosphor-waveform.txt`
+  names the glyph, its source, and the MIT notice, as the Chinese-conversion
+  icon's file does.
+
+On the host machine, the desktop host app, planned next, is the better way to
+keep medleyplay at hand; it builds its own icon formats from `icon-1024.png`.
+
+### An installed window
+
+An installed window has no address bar and no Back button. Every view is
+reachable from the rail or the tab bar, dialogs close with their ✕, and Back
+and Forward still follow the browser's shortcuts, so nothing in the client
+changes for it. The client offers no **Install** button of its own: the
+browser's own install control is where people look, and the event a page needs
+to offer one (`beforeinstallprompt`) exists only in Chromium, which installs
+only from the host.
+
+### Testing
+
+- **A Vitest test reads the manifest and `index.html`** and checks that every
+  icon they name exists in `web/public`; that each PNG's size, read from its
+  header, matches its `sizes`; that `any` and `maskable` icons exist at 192 and
+  512; that the maskable, Apple, and 1024 px icons have no transparent pixel,
+  read from the PNG's color type; that `start_url` and `scope` are `/`; that
+  `favicon.ico` holds one 32 px PNG; and that `icons.json` holds the hashes of
+  today's SVGs and icons, so an SVG changed without redrawing its icons, or an
+  icon changed by hand, fails.
+- **Vitest tests of `applyTheme` and of the pre-paint script** check that the
+  `theme-color` metas take the chosen theme's color, and each its scheme's
+  color when the system's theme is chosen.
+- **Python tests** check that the built client's `manifest.webmanifest` is
+  served as `application/manifest+json`, `no-cache`; that a missing
+  `/apple-touch-icon-precomposed.png` is a 404; that a path without an
+  extension still answers the page; and that a script, the manifest, and the
+  page keep their types when the system's table calls every file plain text.
+- **Playwright** opens the page in Chromium at `127.0.0.1` and reads the
+  manifest through the DevTools protocol's `Page.getAppManifest`, which must
+  report no errors. Whether Chrome would offer to install it needs its full
+  browser: the headless shell CI installs answers `Page.getInstallabilityErrors`
+  with no errors even for a manifest without icons, so that is checked by hand.
+
 ## Layout
 
 | Width | Navigation | Queue |
@@ -816,6 +1323,18 @@ and its last button folds or opens them all. A link that names a section, such a
 | Wider than 64rem | A rail on the left | A panel on the right |
 | 48rem to 64rem | Tabs under the header | A panel opened from the player |
 | Up to 48rem | A tab bar along the bottom, below the player | A sheet opened from the player |
+
+**Up next** in the Library fits between the header and the floating player,
+using their measured heights. The list scrolls without hiding the queue
+controls. In short touch layouts, the page header can scroll away, so the queue
+uses the space above the player and its controls scroll with the list.
+**Minimize queue** replaces the tabs with an **Up next / History**
+selector and shows just the first upcoming song or the most recent play.
+The timer and **Clear Up next** stay in the header. Song actions remain next
+to the song; album folding and clearing History stay in the full list.
+**Expand queue** restores the selected list. The browser remembers the size
+separately from whether the small-screen overlay is open. This does not
+change the queue in Now Playing.
 
 Wider than 64rem, the rail sits on a surface of its own with a soft shadow,
 quieter than Up next's, and the wordmark above it takes its width, so the search

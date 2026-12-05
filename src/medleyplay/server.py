@@ -1,17 +1,17 @@
 """The composition root: settings from the environment and the config file, and the app."""
 
 import contextlib
-import fcntl
 import functools
 import os
 import socket
 import sys
-from collections.abc import AsyncIterator, Iterator, Mapping
+import threading
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import IO, TYPE_CHECKING, Final
 
 from fastapi import FastAPI
 from pwdlib import PasswordHash
@@ -42,6 +42,8 @@ from medleyplay.application.image_links import ImageLinkService, image_link_kind
 from medleyplay.application.image_search import IMAGE_SEARCH, ImageSearchService, TavilyKeys
 from medleyplay.application.job_runner import JobProcesses, JobRunner
 from medleyplay.application.jobs import AnyJobKind, JobService
+from medleyplay.application.lan_profiles import LanProfiles
+from medleyplay.application.lan_sharing import LanSharing
 from medleyplay.application.libraries import LibraryService, scan_library_kind
 from medleyplay.application.linked_accounts import LinkedAccountService
 from medleyplay.application.links import LinkService
@@ -77,17 +79,22 @@ from medleyplay.application.thumbnails import (
 )
 from medleyplay.application.video_lookups import LOOKUP_KIND, VideoLookups
 from medleyplay.config import CONFIG_FILE, Config, load_config
+from medleyplay.host_os.locks import LockBusyError, lock
+from medleyplay.host_os.privacy import make_private_folder
+from medleyplay.local_runtime import data_access
 from medleyplay.persistence.database import database_url, make_engine, make_sessionmaker, migrate
 from medleyplay.persistence.revision import DatabaseRevision
 from medleyplay.plugin_host.client import HostCommand, PluginHost
 from medleyplay.plugin_host.loader import BUILT_IN_PLUGINS, plugin_names
-from medleyplay.web.app import create_app
+from medleyplay.web.app import create_app, set_lan_sharing
 from medleyplay.web.cached import CachedAnswers
 from medleyplay.web.deps import Services
+from medleyplay.web.pages import CLIENT_DIR
 
 if TYPE_CHECKING:
     from medleyplay.lan_sharing import ShareControl
 
+_INPUT_CHUNK: Final = 4096
 DEFAULT_PORT: Final = 8000
 JOBS_FOLDER: Final = "jobs"
 INSTANCE_LOCK: Final = "server.lock"
@@ -108,6 +115,13 @@ class Settings:
     data_dir_chosen: bool = True
     """Whether someone chose the data folder, rather than it being the platform's default."""
     share_app: Path | None = None
+    console: bool = False
+    capture_log: bool = False
+    stop_on_stdin_close: bool = False
+    """Whether the server stops gracefully once its standard input closes, as a parent app wants."""
+    announce_ready: bool = False
+    """Whether the server prints one JSON line once it listens, for the app that started it."""
+    live_name: str | None = None
 
     @classmethod
     def from_environment(
@@ -136,14 +150,22 @@ class PluginSource:
     command: HostCommand = field(default_factory=HostCommand)
 
 
+_BUILT_IN_SOURCE: Final = PluginSource()
+
+
 def default_data_dir(environ: Mapping[str, str], platform: str = sys.platform) -> Path:
     """Return where medleyplay keeps its data unless told otherwise.
 
-    On a Mac, a folder of its own in the Music folder, beside the music it plays;
-    elsewhere, the platform's folder for an application's data.
+    On a Mac, a folder of its own in the Music folder, beside the music it plays; on
+    Windows, a folder in the account's local application data, which is never synced and
+    so suits the database, beside the runtime folder rather than holding it; elsewhere,
+    the platform's folder for an application's data.
     """
     if platform == "darwin":
         return Path.home() / "Music" / "medleyplay"
+    if platform == "win32":
+        local = environ.get("LOCALAPPDATA")
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / "medleyplay" / "data"
     xdg = environ.get("XDG_DATA_HOME")
     return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "medleyplay"
 
@@ -179,6 +201,29 @@ def _primary_address() -> set[str]:
         return {str(probe.getsockname()[0])}
 
 
+NO_STANDARD_INPUT: Final = (
+    "The server has no standard input to watch. Start it with a pipe as its input."
+)
+
+
+def stop_when_input_closes(stream: IO[bytes], stop: Callable[[], None]) -> threading.Thread:
+    """Call `stop` from a daemon thread once `stream` reaches its end or fails.
+
+    A parent process that starts the server stops it by closing the pipe, and a parent
+    that quits or crashes closes it too.
+    """
+
+    def watch() -> None:
+        with contextlib.suppress(OSError, ValueError):
+            while stream.read(_INPUT_CHUNK):
+                pass
+        stop()
+
+    watcher = threading.Thread(target=watch, name="stop-on-stdin-close", daemon=True)
+    watcher.start()
+    return watcher
+
+
 def utc_now() -> datetime:
     """Return the current instant in UTC."""
     return datetime.now(UTC)
@@ -186,7 +231,7 @@ def utc_now() -> datetime:
 
 def open_database(data_dir: Path) -> Engine:
     """Open the database in `data_dir`, creating the folder and migrating the schema."""
-    data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_private_folder(data_dir)
     engine = make_engine(database_url(data_dir))
     migrate(engine)
     return engine
@@ -200,7 +245,7 @@ def build_services(  # noqa: PLR0913, PLR0915
     *,
     config: Config = Config(),  # noqa: B008 -- a frozen value
     safe_mode: bool = False,
-    source: PluginSource = PluginSource(),
+    source: PluginSource = _BUILT_IN_SOURCE,
     kinds: Mapping[str, AnyJobKind] | None = None,
     secrets: Secrets | None = None,
 ) -> Services:
@@ -428,9 +473,11 @@ def _remote(clock: Clock, events: Events) -> RemoteService:
 
 def build_app(
     settings: Settings,
-    source: PluginSource = PluginSource(),
+    source: PluginSource = _BUILT_IN_SOURCE,
     *,
     sharing: "ShareControl | None" = None,
+    secrets: Secrets | None = None,
+    client_dir: Path = CLIENT_DIR,
 ) -> FastAPI:
     """Return the server's app for `settings`.
 
@@ -441,50 +488,82 @@ def build_app(
     using the same data folder raises `AlreadyRunningError` as the app starts.
     """
     config = load_config(settings.data_dir / CONFIG_FILE)
-    engine = open_database(settings.data_dir)
-    services = build_services(
-        engine, settings.data_dir, config=config, safe_mode=settings.safe_mode, source=source
-    )
 
     @asynccontextmanager
-    async def run_in_background(_: FastAPI) -> AsyncIterator[None]:
-        try:
+    async def run_in_background(app: FastAPI) -> AsyncIterator[None]:
+        with data_access(settings.data_dir):
+            make_private_folder(settings.data_dir)
             with hold_instance_lock(settings.data_dir):
-                services.mode.start()
+                engine = open_database(settings.data_dir)
                 try:
-                    services.plugins.start()
-                    services.playback.sweep_cache()
-                    services.playback.sweep_downloads()
-                    services.covers.sweep()
-                    services.thumbnails.tidy()
-                    services.jobs.start()
-                    services.policy.start()
-                    services.sweeper.start()
-                    services.thumbnail_sweeper.start()
-                    services.cover_sweeper.start()
-                    try:
-                        async with (
-                            sharing.serve(services.accounts.is_set_up)
-                            if sharing is not None
-                            else contextlib.nullcontext()
-                        ):
-                            yield
-                    finally:
-                        services.cover_sweeper.stop()
-                        services.thumbnail_sweeper.stop()
-                        services.sweeper.stop()
-                        services.policy.stop()
-                        services.jobs.stop()
-                        services.plugins.close()
+                    services = build_services(
+                        engine,
+                        settings.data_dir,
+                        config=config,
+                        safe_mode=settings.safe_mode,
+                        source=source,
+                        secrets=secrets,
+                    )
+                    app.state.services = services
+                    lan = (
+                        LanSharing(
+                            LanProfiles(make_sessionmaker(engine)),
+                            sharing,
+                            lambda address: network.read_share_connection(
+                                network.run_command, address
+                            ),
+                            services.accounts.is_set_up,
+                            manual_probe=lambda: network.read_manual_share_connection(
+                                network.run_command
+                            ),
+                        )
+                        if sharing is not None
+                        else None
+                    )
+                    if lan is not None:
+                        set_lan_sharing(app, lan)
+                    async with _running_services(services, sharing, lan):
+                        yield
                 finally:
-                    services.mode.stop()
-        finally:
-            engine.dispose()
+                    engine.dispose()
 
-    app = create_app(services, settings.allowed_hosts, lifespan=run_in_background)
-    if sharing is not None:
-        app.state.share_address = sharing.address
-    return app
+    return create_app(
+        None, settings.allowed_hosts, lifespan=run_in_background, client_dir=client_dir
+    )
+
+
+@asynccontextmanager
+async def _running_services(
+    services: Services, sharing: "ShareControl | None", lan: LanSharing | None
+) -> AsyncIterator[None]:
+    services.mode.start()
+    try:
+        services.plugins.start()
+        services.playback.sweep_cache()
+        services.playback.sweep_downloads()
+        services.covers.sweep()
+        services.thumbnails.tidy()
+        services.jobs.start()
+        services.policy.start()
+        services.sweeper.start()
+        services.thumbnail_sweeper.start()
+        services.cover_sweeper.start()
+        try:
+            async with (
+                sharing.serve(lan)
+                if sharing is not None and lan is not None
+                else contextlib.nullcontext()
+            ):
+                yield
+        finally:
+            services.cover_sweeper.stop()
+            services.thumbnail_sweeper.stop()
+            services.sweeper.stop()
+            services.policy.stop()
+            services.jobs.stop()
+            services.plugins.close()
+    finally:
+        services.mode.stop()
 
 
 class AlreadyRunningError(Exception):
@@ -494,10 +573,10 @@ class AlreadyRunningError(Exception):
 @contextmanager
 def hold_instance_lock(data_dir: Path) -> Iterator[None]:
     """Hold the data folder's server lock, so a second server can't run Jobs on it too."""
-    with (data_dir / INSTANCE_LOCK).open("a") as lock:
+    with (data_dir / INSTANCE_LOCK).open("a") as held:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            lock(held.fileno())
+        except LockBusyError:
             message = f"Another medleyplay server is using {data_dir}."
             raise AlreadyRunningError(message) from None
         yield

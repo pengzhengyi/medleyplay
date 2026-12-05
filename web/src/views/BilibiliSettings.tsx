@@ -12,6 +12,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { ApiError, type ProxySetting, api } from "../api";
 import { classOf, useNote } from "../useNote";
 import { type Words, useWords } from "../locale";
+import { SecretInput } from "./SecretInput";
 
 const SITE = "bilibili";
 const PROXY_SHAPE =
@@ -126,20 +127,18 @@ export function BilibiliSettings() {
               save();
             }}
           >
-            <label className="mark-name">
-              {t(proxy === null ? "Proxy URL" : "New proxy URL")}
-              <input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={url}
-                maxLength={512}
-                placeholder="socks5h://user:password@127.0.0.1:7890"
-                onChange={(event) => {
-                  setUrl(event.target.value);
-                }}
-              />
-            </label>
+            <SecretInput
+              labelClassName="mark-name"
+              label={t(proxy === null ? "Proxy URL" : "New proxy URL")}
+              secret="proxy URL"
+              autoComplete="off"
+              value={url}
+              maxLength={512}
+              placeholder="socks5h://user:password@127.0.0.1:7890"
+              onChange={(event) => {
+                setUrl(event.target.value);
+              }}
+            />
             <button type="submit" disabled={url.trim() === ""}>
               {t("Save proxy")}
             </button>

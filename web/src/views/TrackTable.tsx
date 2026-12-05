@@ -54,7 +54,17 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  memo,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 import type { CommunityRating, DownloadUnderWay, Playlist, Track } from "../api";
@@ -71,6 +81,7 @@ import { type LibraryGroup, hrefOf } from "../routes";
 import { Cover } from "./Cover";
 import type { CoverAlbum } from "./PictureEditor";
 import { TrackArtistCredit } from "./ArtistCreditLinks";
+import { Hint } from "./Hint";
 import { type ChoiceField, genresOf } from "./filterChoices";
 import { WHY } from "./unplayable";
 import { type FilterField, type Filters, FiltersOn, SongFilters } from "./SongFilters";
@@ -343,7 +354,7 @@ function DownloadNote({ download }: { readonly download: DownloadUnderWay }) {
  * Tracks in a table; with no Tracks, `empty` shows instead. Given `songsIn`, the songs
  * of each split file, it is the Library: `tracks` are its items.
  */
-export function TrackTable({
+export const TrackTable = memo(function TrackTable({
   tracks,
   playingId,
   empty,
@@ -428,6 +439,18 @@ export function TrackTable({
     [tracks, songsIn, nested],
   );
 
+  // A Playlist may hold a Track twice, so a row is a Track and how often it came before.
+  // Unlike its place, that stays when a song is added or removed elsewhere, so the other
+  // rows, and any menu open in them, stay.
+  const repeats = useMemo(() => {
+    const seen = new Map<number, number>();
+    return data.map((track) => {
+      const before = seen.get(track.id) ?? 0;
+      seen.set(track.id, before + 1);
+      return before;
+    });
+  }, [data]);
+
   const table = useTable({
     features,
     columns: COLUMNS,
@@ -439,8 +462,9 @@ export function TrackTable({
     getSubRows: (track) => (track.split ? songsIn?.get(track.id) : undefined),
     // A split file stays while a filter keeps any of its songs, showing only those.
     filterFromLeafRows: nested,
-    // A Playlist may hold a Track twice, so a row is a Track at its place.
-    getRowId: (track, index) => `${String(track.id)}:${String(index)}`,
+    // A song under a split file keeps its place in the file.
+    getRowId: (track, index, parent) =>
+      `${String(track.id)}:${String(parent === undefined ? (repeats[index] ?? index) : index)}`,
     enableMultiSort: false,
     columnResizeMode: "onChange",
     // A grouped column stays where it is, rather than moving first.
@@ -548,8 +572,12 @@ export function TrackTable({
   const after = virtual.getTotalSize() - ((items.at(-1)?.end ?? top) - top);
   // A spacer row has a cell per column, so a column the layout hides goes from it too.
   const columns = table.getVisibleLeafColumns().map((column) => column.id);
-  const queue = queueOf(table);
-  const playable = queue.filter((track) => track.availability === "ok");
+  const playRows = table.getPreExpandedRowModel().rows;
+  const nestedSongs = nested ? songsIn : undefined;
+  const playable = useMemo(
+    () => queueOf(playRows, nestedSongs).filter((track) => track.availability === "ok"),
+    [playRows, nestedSongs],
+  );
   const unitOf = songsIn === undefined ? undefined : fileUnit;
   const playAll = (list: readonly Track[], shuffled: boolean, unit?: UnitOf) => {
     if (unit === undefined) {
@@ -577,6 +605,21 @@ export function TrackTable({
     ];
   };
   const filters = filtersOf(columnFilters);
+  const favoritesOnly =
+    columnFilters.length === 1 && filters.favorite && playable.every((track) => track.favorite);
+  const queueHint = favoritesOnly
+    ? words("Replace Up next with playable favorites in this list.")
+    : columnFilters.length > 0
+      ? words("Replace Up next using the filtered list.")
+      : words("Replace Up next with all playable items here.");
+  const withQueueHint = (button: ReactElement) =>
+    playable.length === 0 ? (
+      button
+    ) : (
+      <Hint name={queueHint} keys={[]}>
+        {button}
+      </Hint>
+    );
   const choiceRows = (field: ChoiceField) => {
     const model = table.getColumn(FILTER_COLUMNS[field])?.getFacetedRowModel();
     return field === "kind" ? model?.flatRows : model?.rows;
@@ -589,17 +632,19 @@ export function TrackTable({
   const playButtons = (
     <div className="play-all">
       <span className={songsIn === undefined ? undefined : "split-button"}>
-        <button
-          type="button"
-          aria-label={words("Play all")}
-          disabled={playable.length === 0}
-          onClick={() => {
-            playAll(playable, false, unitOf);
-          }}
-        >
-          <PlayIcon weight="fill" aria-hidden />
-          {words("Play")}
-        </button>
+        {withQueueHint(
+          <button
+            type="button"
+            aria-label={words("Play all")}
+            disabled={playable.length === 0}
+            onClick={() => {
+              playAll(playable, false, unitOf);
+            }}
+          >
+            <PlayIcon weight="fill" aria-hidden />
+            {words("Play")}
+          </button>,
+        )}
         {songsIn !== undefined && (
           <MoreWays
             label={words("More ways to play")}
@@ -609,18 +654,20 @@ export function TrackTable({
         )}
       </span>
       <span className={songsIn === undefined ? undefined : "split-button secondary"}>
-        <button
-          type="button"
-          className="secondary"
-          aria-label={words("Shuffle all")}
-          disabled={playable.length === 0}
-          onClick={() => {
-            playAll(playable, true, unitOf);
-          }}
-        >
-          <ShuffleIcon weight="bold" aria-hidden />
-          {words("Shuffle")}
-        </button>
+        {withQueueHint(
+          <button
+            type="button"
+            className="secondary"
+            aria-label={words("Shuffle all")}
+            disabled={playable.length === 0}
+            onClick={() => {
+              playAll(playable, true, unitOf);
+            }}
+          >
+            <ShuffleIcon weight="bold" aria-hidden />
+            {words("Shuffle")}
+          </button>,
+        )}
         {songsIn !== undefined && (
           <MoreWays
             label={words("More ways to shuffle")}
@@ -898,7 +945,7 @@ export function TrackTable({
       </table>
     </>
   );
-}
+});
 
 const LABELS: Record<string, string> = {
   favorite: "Favorite",
@@ -1005,15 +1052,18 @@ interface Played {
  * Return the Tracks the table plays, in its order. In the Library, a split file plays
  * as its filtered songs unless the listener selects the file or a single song within it.
  */
-function queueOf(table: Played, selected?: Track): Track[] {
-  const { songsIn } = meta(table);
+function queueOf(
+  rows: readonly SongRow[],
+  songsIn: ReadonlyMap<number, readonly Track[]> | undefined,
+  selected?: Track,
+): Track[] {
   if (songsIn === undefined) {
     // A group's row is no song; its songs play in their place, folded away or not.
     const songsOf = (rows: readonly SongRow[]): Track[] =>
       rows.flatMap((each) => (each.getIsGrouped() ? songsOf(each.subRows) : [each.original]));
-    return songsOf(table.getPreExpandedRowModel().rows);
+    return songsOf(rows);
   }
-  return table.getPreExpandedRowModel().rows.flatMap((row) => {
+  return rows.flatMap((row) => {
     if (!row.original.split) {
       return [row.original];
     }
@@ -1034,7 +1084,7 @@ function queueOf(table: Played, selected?: Track): Track[] {
 function playFrom(table: Played, row: SongRow) {
   const { actions, songsIn } = meta(table);
   const chosen = row.original;
-  const queue = queueOf(table, chosen);
+  const queue = queueOf(table.getPreExpandedRowModel().rows, songsIn, chosen);
   const index = queue.indexOf(chosen);
   if (songsIn === undefined) {
     actions.onPlay(queue, index);

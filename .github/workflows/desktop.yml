@@ -1,0 +1,244 @@
+name: Desktop
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "src/**"
+      - "web/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/desktop.yml"
+  push:
+    branches: [main]
+    # A release is a tag; path filters don't apply to tags.
+    tags: ["desktop-v*"]
+    paths:
+      - "desktop/**"
+      - "src/**"
+      - "web/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Desktop on macOS (${{ matrix.arch }})
+    # One app for each kind of Mac, each built and checked on its own kind: macos-15-intel
+    # is GitHub's last Intel image, supported until fall 2027.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+            app: release/mac-arm64/medleyplay.app
+          - arch: x64
+            runner: macos-15-intel
+            app: release/mac/medleyplay.app
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    # Both legs set it, from the same package-lock, so either's value is the same.
+    outputs:
+      electron: ${{ steps.electron.outputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - name: Install the web client's dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Install the desktop app's dependencies
+        working-directory: desktop
+        run: npm ci
+
+      # The app and the server it carries say the same version, so the menu's
+      # warning about a server of another version stays for one that really is.
+      - name: Take the app's and the server's version from the release tag
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        working-directory: desktop
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME isn't desktop-v<major>.<minor>.<patch>."
+            exit 1
+          fi
+          npm version "$version" --no-git-tag-version
+          (cd .. && uv version "$version" --no-sync)
+
+      - name: Note the Electron version, for the release notes
+        id: electron
+        working-directory: desktop
+        run: echo "version=$(node -p 'require("electron/package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Type-check and test the desktop app
+        working-directory: desktop
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Restore FFmpeg
+        id: ffmpeg
+        uses: actions/cache@v6
+        with:
+          path: |
+            desktop/resources/ffmpeg
+            desktop/resources/ffmpeg-source
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/scripts/ffmpeg.sh') }}
+
+      # FFmpeg's x86 assembly needs NASM; without it FFmpeg's C fallback makes striped
+      # thumbnails.
+      - name: Install NASM
+        if: matrix.arch == 'x64' && steps.ffmpeg.outputs.cache-hit != 'true'
+        run: brew install nasm
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        working-directory: desktop
+        run: scripts/ffmpeg.sh resources/ffmpeg resources/ffmpeg-source
+
+      - name: Put the app's Python together
+        working-directory: desktop
+        run: scripts/python.sh resources/python
+
+      - name: Pack the app
+        working-directory: desktop
+        env:
+          # electron-builder skips signing in pull requests to guard real certificates;
+          # the ad-hoc signature uses none.
+          CSC_FOR_PULL_REQUEST: "true"
+        run: npm run pack
+
+      - name: Check the signature covers everything
+        working-directory: desktop
+        run: codesign --verify --deep --strict --verbose=1 ${{ matrix.app }}
+
+      - name: Start the packed app's server, thumbnail a cover, and read a song
+        working-directory: desktop
+        run: |
+          app=${{ matrix.app }}
+          "$app/Contents/MacOS/medleyplay" --smoke
+          # Nothing the server did may break the app's seal.
+          codesign --verify --deep --strict "$app"
+
+      - name: Check the server stops when the app is killed
+        working-directory: desktop
+        run: scripts/kill-check.sh ${{ matrix.app }}
+
+      - name: Record the app's size
+        working-directory: desktop
+        run: |
+          du -sh ${{ matrix.app }} | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # From the app the checks above ran, so a release ships exactly that app.
+      - name: Make the DMG and ZIP
+        working-directory: desktop
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          npx electron-builder --mac dmg zip --${{ matrix.arch }} --prepackaged ${{ matrix.app }}
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" release/*.dmg
+          codesign --verify --deep --strict "$mount/medleyplay.app"
+          hdiutil detach "$mount"
+          # The LGPL asks that FFmpeg's source travel with the binaries.
+          cp resources/ffmpeg-source/* release/
+          cd release
+          ls ffmpeg-*.tar.xz ffmpeg-*-build.sh
+          shasum -a 256 *.dmg *.zip ffmpeg-*
+          du -h *.dmg | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the release files
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.arch }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/ffmpeg-*
+          if-no-files-found: error
+
+  release:
+    name: Draft the release
+    needs: macos
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job writes, and only for a release tag.
+    permissions:
+      contents: write
+
+    steps:
+      # Both Macs' files in one folder: the FFmpeg source and build script are the same
+      # files from each.
+      - name: Fetch the release files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+
+      - name: List each file's checksum
+        working-directory: release
+        run: shasum -a 256 * | tee SHA256SUMS
+
+      - name: Draft the release, for a person to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ELECTRON: ${{ needs.macos.outputs.electron }}
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          ffmpeg_source="$(cd release && ls ffmpeg-*.tar.xz)"
+          ffmpeg_build="$(cd release && ls ffmpeg-*-build.sh)"
+          # A run again replaces the files of the draft the first run made, never a
+          # published release's.
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)"; then
+            if [[ "$draft" != "true" ]]; then
+              echo "::error::$GITHUB_REF_NAME is published already; its files stay as they are."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --draft \
+            --verify-tag \
+            --title "medleyplay $version for Mac" \
+            --notes-file - <<EOF
+          medleyplay $version for Mac: the arm64 DMG is for Macs with Apple silicon, and the x64 DMG for Macs with an Intel processor. **About This Mac** in the Apple menu says which: *Chip* names Apple silicon, *Processor* an Intel one.
+
+          1. Download the DMG for your Mac, open it, and drag medleyplay to Applications.
+          2. Open medleyplay. macOS says it can't check the app, because Apple hasn't signed it yet.
+          3. Open System Settings › Privacy & Security, and click **Open Anyway** beside medleyplay.
+
+          If macOS says the app is damaged instead, run \`xattr -dr com.apple.quarantine /Applications/medleyplay.app\` in Terminal, then open it again.
+
+          The app includes FFmpeg, unmodified, under the GNU LGPL 2.1 or later. $ffmpeg_source is its exact source, and $ffmpeg_build the script that built it. Electron $ELECTRON, whose source includes the FFmpeg it plays media with, is at https://github.com/electron/electron/tree/v$ELECTRON.
+
+          SHA256SUMS lists each file's checksum. See CHANGELOG.md for what changed.
+          EOF

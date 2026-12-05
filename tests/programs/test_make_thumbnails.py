@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from medleyplay.plugin_api import ThumbnailSize, ThumbnailStatus
 from medleyplay.plugin_host.job import JobContext
 from medleyplay.plugin_host.job_wire import DownloadProgress, JobProgress
@@ -121,3 +124,13 @@ def test_progress_is_reported_after_each_image(tmp_path: Path) -> None:
         (0.5, "1 of 2 images"),
         (1.0, "2 of 2 images"),
     ]
+
+
+@pytest.mark.parametrize("label", ["x/../../..", "small.jpg", "", "Small"])
+def test_a_result_naming_a_size_no_thumbnail_could_have_is_refused(label: str) -> None:
+    result = f"""
+        {{"images": [{{"name": "{"f" * 64}", "status": "ok", "made": ["{label}"]}}]}}
+    """
+
+    with pytest.raises(ValidationError, match="made"):
+        MadeThumbnailsResult.model_validate_json(result)

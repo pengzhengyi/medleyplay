@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useContext } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
@@ -36,6 +36,12 @@ import {
 import { EditDetails } from "./EditDetails";
 import { LanguageSelect } from "./LanguageSelect";
 import { SongsControlsContext } from "./songsControls";
+import { PictureEditor as PictureEditorPart } from "./parts";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 const ALBUM_FILE = trackOf(7, "ケビョウニンゲン");
 
@@ -46,6 +52,7 @@ async function renderDialog(
     Promise.reject(new Error("No video read in this test.")),
   ),
   more: {
+    albumsWithMultipleDiscs?: ReadonlySet<string>;
     onSetCover?: (image: Blob) => Promise<Details>;
     onRemoveCover?: () => Promise<Details>;
     onUseCover?: (cover: string) => Promise<Details>;
@@ -72,6 +79,7 @@ async function renderDialog(
   const dialogOf = (lookup: TrackLookup | undefined) => (
     <EditDetails
       track={ALBUM_FILE}
+      albumsWithMultipleDiscs={more.albumsWithMultipleDiscs}
       review={more.review}
       load={load}
       onSave={onSave}
@@ -126,7 +134,7 @@ const AI = ((): Lookup => {
   return found;
 })();
 
-const NUMBERS = new Set(["Track", "Disc", "Year"]);
+const NUMBERS = new Set(["Track number", "Disc number", "Year"]);
 
 /** The box of the detail labelled `name`. */
 const box = (dialog: HTMLElement, name: string) =>
@@ -297,10 +305,75 @@ describe("editing a song's details", () => {
   it("saves a track number beyond 999 for a song in a large album", async () => {
     const { dialog, onSave } = await renderDialog();
 
-    await userEvent.type(box(dialog, "Track"), "1000");
+    await userEvent.type(box(dialog, "Track number"), "1000");
     await save(dialog);
 
     expect(onSave).toHaveBeenCalledExactlyOnceWith({ track_number: 1000 });
+  });
+
+  it("adds a missing disc number only when the user enters one and saves", async () => {
+    const { dialog, onSave } = await renderDialog();
+    const fields = within(dialog);
+
+    expect(fields.queryByRole("spinbutton", { name: "Disc number" })).not.toBeInTheDocument();
+    await userEvent.click(fields.getByRole("button", { name: "Add disc number" }));
+    const disc = box(dialog, "Disc number");
+    expect(disc).toHaveFocus();
+    expect(fields.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(disc, "2");
+    await save(dialog);
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ disc_number: 2 });
+  });
+
+  it("keeps disc one out of the way without hiding its saved value from editing", async () => {
+    const { dialog, onSave } = await renderDialog(detailsOf(7, { disc_number: 1 }));
+    const fields = within(dialog);
+
+    expect(fields.queryByRole("spinbutton", { name: "Disc number" })).not.toBeInTheDocument();
+    await userEvent.click(fields.getByRole("button", { name: "Edit disc number" }));
+
+    expect(box(dialog, "Disc number")).toHaveValue(1);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("shows a known later disc without asking the user to reveal it", async () => {
+    const { dialog } = await renderDialog(detailsOf(7, { disc_number: 2 }));
+
+    expect(box(dialog, "Disc number")).toHaveValue(2);
+  });
+
+  it("moves focus to the disc number when a lookup reveals the focused field", async () => {
+    const { dialog, lookUp } = await renderDialog(detailsOf(7), undefined, undefined, {
+      reloaded: detailsOf(7, { disc_number: 2 }),
+    });
+    const fields = within(dialog);
+
+    fields.getByRole("button", { name: "Add disc number" }).focus();
+    lookUp({ enricher: "musicbrainz", state: "succeeded", message: "" });
+
+    expect(await fields.findByRole("spinbutton", { name: "Disc number" })).toHaveFocus();
+  });
+
+  it("uses the saved artist after the original credits are restored", async () => {
+    const details = {
+      ...detailsOf(7, { artist: "Trio & Guest", album: "Live" }),
+      artists: [trackArtistOf("Trio"), trackArtistOf("Guest")],
+    };
+    const { dialog } = await renderDialog(details, undefined, undefined, {
+      albumsWithMultipleDiscs: new Set(["trio & guest\nlive"]),
+    });
+    const fields = within(dialog);
+
+    await userEvent.click(fields.getByText("Album", { selector: ".detail-fold-title" }));
+    expect(box(dialog, "Disc number")).toHaveValue(null);
+    await userEvent.click(fields.getByRole("button", { name: "Remove Guest" }));
+    expect(fields.getByRole("button", { name: "Add disc number" })).toBeVisible();
+    await userEvent.click(fields.getByRole("button", { name: "More artists" }));
+    await userEvent.type(box(dialog, "Artists"), "Guest{Enter}");
+
+    expect(box(dialog, "Disc number")).toHaveValue(null);
+    expect(fields.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("tags where each value came from in a word or two, saying it in full on hover", async () => {
@@ -387,8 +460,8 @@ describe("editing a song's details", () => {
   it("drops a value that reads as what would show anyway, so '03' is track 3", async () => {
     const { dialog, onSave } = await renderDialog(detailsOf(3, {}, TAGGED_ORIGINS));
 
-    await userEvent.clear(box(dialog, "Track"));
-    await userEvent.type(box(dialog, "Track"), "03");
+    await userEvent.clear(box(dialog, "Track number"));
+    await userEvent.type(box(dialog, "Track number"), "03");
     await userEvent.type(box(dialog, "Title"), " ");
     await save(dialog);
 
@@ -421,8 +494,10 @@ describe("editing a song's details", () => {
       await userEvent.clear(box(dialog, "Album"));
       await userEvent.type(box(dialog, "Album"), "Other");
 
-      expect(box(dialog, "Track")).toHaveValue(null);
-      expect(box(dialog, "Track")).toHaveAccessibleDescription("Hidden, as your album differs");
+      expect(box(dialog, "Track number")).toHaveValue(null);
+      expect(box(dialog, "Track number")).toHaveAccessibleDescription(
+        "Hidden, as your album differs",
+      );
       expect(box(dialog, "Year")).toHaveValue(null);
     });
 

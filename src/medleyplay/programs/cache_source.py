@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from medleyplay.host_os.files import open_read, replace, sync_file
 from medleyplay.plugin_api import FETCH_FILE, FetchFile, LibraryPath, LibraryRoot
 from medleyplay.plugin_host.job import JobContext, JobProgram, PluginCallFailedError
 
@@ -51,10 +52,13 @@ def run(request: CacheSource, context: JobContext) -> CachedSource:
     if size != request.length:
         message = f"The copy of {request.path!r} has {size} bytes, not {request.length}."
         raise PluginCallFailedError(kind="plugin", message=message, plugin=None, key=kind)
-    with copy.open("rb") as file:
-        os.fsync(file.fileno())
+    descriptor = open_read(copy)
+    try:
+        sync_file(descriptor)
+    finally:
+        os.close(descriptor)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    copy.replace(destination)
+    replace(copy, destination)
     return CachedSource(size=size)
 
 

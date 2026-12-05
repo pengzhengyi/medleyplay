@@ -74,51 +74,57 @@ for (const width of [390, 1280]) {
   }
 }
 
-test("the computer and a Client play independently while Remote controls only the computer", async ({
-  page,
-  browser,
-  baseURL,
-}) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Alpha", exact: true }).click();
-  await expect.poll(() => playing(page)).toBe(true);
-
-  const context = await browser.newContext({
-    baseURL: baseURL ?? "http://127.0.0.1:4174",
-    storageState: await page.context().storageState(),
-    viewport: { width: 390, height: 844 },
-  });
-  try {
-    const phone = await context.newPage();
-    await phone.route("**/api/device", (route) =>
-      route.fulfill({ json: { presence: "allowed", label: "Safari on iPhone", code: null } }),
-    );
-    await phone.goto("/");
-    await phone.getByRole("button", { name: "Bravo", exact: true }).click();
-    await expect.poll(() => playing(phone)).toBe(true);
-    await showsSongOnPhone(phone, "Bravo");
-    await expect(player(page).getByText("Alpha", { exact: true })).toBeVisible();
-    expect(await playing(page)).toBe(true);
-
-    const phoneWindow = await devices(phone);
-    await phoneWindow.getByRole("radio", { name: /^Remote/u }).check();
-    await phoneWindow.getByRole("button", { name: "Close", exact: true }).click();
-    await showsSongOnPhone(phone, "Alpha");
-    expect(await playing(phone)).toBe(false);
-    expect(await playing(page)).toBe(true);
-
-    await player(phone).getByRole("button", { name: "Pause", exact: true }).click();
-    await expect.poll(() => playing(page)).toBe(false);
-    await player(phone).getByRole("button", { name: "Play", exact: true }).click();
+// Remote commands go to the account's one speaker, which any page playing as Alice takes
+// over, so this runs on its own once the other playback tests are done.
+test(
+  "the computer and a Client play independently while Remote controls only the computer",
+  { tag: "@remote-playback" },
+  async ({ page, browser, baseURL }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Alpha", exact: true }).click();
     await expect.poll(() => playing(page)).toBe(true);
 
-    const back = await devices(phone);
-    await back.getByRole("radio", { name: /^Client/u }).check();
-    await back.getByRole("button", { name: "Close", exact: true }).click();
-    await showsSongOnPhone(phone, "Bravo");
-    expect(await playing(phone)).toBe(false);
-    expect(await playing(page)).toBe(true);
-  } finally {
-    await context.close();
-  }
-});
+    const context = await browser.newContext({
+      baseURL: baseURL ?? "http://127.0.0.1:4174",
+      storageState: await page.context().storageState(),
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      const phone = await context.newPage();
+      await phone.route("**/api/device", (route) =>
+        route.fulfill({ json: { presence: "allowed", label: "Safari on iPhone", code: null } }),
+      );
+      await phone.goto("/");
+      await phone.getByRole("button", { name: "Bravo", exact: true }).click();
+      await expect.poll(() => playing(phone)).toBe(true);
+      await showsSongOnPhone(phone, "Bravo");
+      await expect(player(page).getByText("Alpha", { exact: true })).toBeVisible();
+      expect(await playing(page)).toBe(true);
+
+      const phoneWindow = await devices(phone);
+      await phoneWindow.getByRole("radio", { name: /^Remote/u }).check();
+      await phoneWindow.getByRole("button", { name: "Close", exact: true }).click();
+      await showsSongOnPhone(phone, "Alpha");
+      expect(await playing(phone)).toBe(false);
+      expect(await playing(page)).toBe(true);
+
+      await phone.getByRole("button", { name: "Charlie", exact: true }).click();
+      await expect(player(page).getByText("Charlie", { exact: true })).toBeVisible();
+      expect(await playing(phone)).toBe(false);
+
+      await player(phone).getByRole("button", { name: "Pause", exact: true }).click();
+      await expect.poll(() => playing(page)).toBe(false);
+      await player(phone).getByRole("button", { name: "Play", exact: true }).click();
+      await expect.poll(() => playing(page)).toBe(true);
+
+      const back = await devices(phone);
+      await back.getByRole("radio", { name: /^Client/u }).check();
+      await back.getByRole("button", { name: "Close", exact: true }).click();
+      await showsSongOnPhone(phone, "Bravo");
+      expect(await playing(phone)).toBe(false);
+      expect(await playing(page)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  },
+);

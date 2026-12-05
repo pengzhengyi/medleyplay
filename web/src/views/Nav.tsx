@@ -32,7 +32,7 @@ import {
   SignOutIcon,
 } from "@phosphor-icons/react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import type { ReactNode } from "react";
+import { type ReactNode, memo } from "react";
 
 import { type RailView, setRailOrder, useRailOrder } from "../railOrder";
 import { type RailEntry, type Top, railAnnouncements, railEntriesIn } from "./railViews";
@@ -66,7 +66,7 @@ export interface NavAccount {
  * With `onToggle`, a rail that shows its names, or not while `collapsed`; with
  * `onMinimize`, one that minimizes to the view shown, as it is while `minimized`.
  */
-export function Nav({
+export const Nav = memo(function Nav({
   route,
   toDo = 0,
   collapsed = false,
@@ -128,6 +128,7 @@ export function Nav({
         <span>{label}</span>
         {counted && (
           <span className={view === "insights" ? "view-count on-phone" : "view-count"} aria-hidden>
+            {" "}
             {count}
           </span>
         )}
@@ -211,7 +212,7 @@ export function Nav({
       )}
     </nav>
   );
-}
+});
 
 /** The view shown, opening a menu of every view, and Sign out at its foot. */
 function ViewMenu({
@@ -236,12 +237,16 @@ function ViewMenu({
         <button
           type="button"
           className="views-shown"
-          aria-label={t("{{view}}: choose a view", { view: label })}
+          aria-label={
+            t("{{view}}: choose a view", { view: label }) +
+            (toDo > 0 ? `, ${t("{{count}} to clean up", { count: toDo })}` : "")
+          }
         >
           <ShownIcon className="views-shown-icon" weight="fill" aria-hidden />
           <span>{label}</span>
           {toDo > 0 && (
             <span className="menu-count" aria-hidden>
+              {" "}
               {toDo}
             </span>
           )}
@@ -250,24 +255,31 @@ function ViewMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className="track-menu" align="start" sideOffset={4} collisionPadding={8}>
-          {entries.map(({ view, label: name, icon: ViewIcon }) => (
-            <Menu.Item key={view} className="track-menu-item" asChild>
-              <a href={hrefOf({ view })} aria-current={view === top ? "page" : undefined}>
-                <ViewIcon className="track-menu-icon" aria-hidden />
-                {t(name)}
-                {view === "clean-up" && toDo > 0 && (
-                  <span className="menu-count" aria-hidden>
-                    {toDo}
-                  </span>
-                )}
-                {view === "downloaded" && downloading > 0 && (
-                  <span className="menu-count" aria-hidden>
-                    {downloading}
-                  </span>
-                )}
-              </a>
-            </Menu.Item>
-          ))}
+          {entries.map(({ view, label: name, icon: ViewIcon }) => {
+            const count = view === "clean-up" ? toDo : view === "downloaded" ? downloading : 0;
+            const note =
+              view === "downloaded"
+                ? t("downloading", { count })
+                : t("{{count}} to clean up", { count });
+            return (
+              <Menu.Item key={view} className="track-menu-item" asChild>
+                <a
+                  href={hrefOf({ view })}
+                  aria-current={view === top ? "page" : undefined}
+                  aria-label={count > 0 ? `${t(name)}, ${note}` : undefined}
+                >
+                  <ViewIcon className="track-menu-icon" aria-hidden />
+                  {t(name)}
+                  {count > 0 && (
+                    <span className="menu-count" aria-hidden>
+                      {" "}
+                      {count}
+                    </span>
+                  )}
+                </a>
+              </Menu.Item>
+            );
+          })}
           {account !== undefined && (
             <>
               <Menu.Separator className="track-menu-separator" />
@@ -304,9 +316,7 @@ export function AccountMenu({
           aria-label={t("{{name}}: account", { name: account.name })}
           title={collapsed ? account.name : undefined}
         >
-          <span className="views-avatar" aria-hidden>
-            {initial}
-          </span>
+          <span className="views-avatar" aria-hidden data-initial={initial} />
           <span className="views-account-name">{account.name}</span>
         </button>
       </Menu.Trigger>

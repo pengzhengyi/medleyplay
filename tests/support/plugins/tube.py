@@ -10,7 +10,7 @@ The video id says how the plugin behaves:
 | `BVmembers` | needs a login | an `AuthError` without a login |
 | `BVSignedIn` | one part | `audio.m4a` with a login, an `AuthError` without |
 | `BVremoved` | one part | gone: removed after it was added |
-| `BVrefused` | one part | an `AuthError`: the site refuses the login |
+| `BVrefused…` | one part | an `AuthError`: the site refuses the login |
 | `BVProviderRefused` | one part | a download refusal that does not reject the login |
 | `BVdown` | a `NetworkError` | a `NetworkError` |
 | `BVflaky` | a `NetworkError` the first time it is read, then one part | `audio.m4a` |
@@ -166,7 +166,9 @@ class Downloader:
         if video == "BVleaky" and request.login is not None:
             message = f"Failed with {Path(request.login).read_text(encoding='utf-8')}"
             raise ValueError(message)
-        if video == "BVrefused" or (video in {"BVmembers", "BVSignedIn"} and request.login is None):
+        if video.startswith("BVrefused") or (
+            video in {"BVmembers", "BVSignedIn"} and request.login is None
+        ):
             message = "Bilibili refused the login."
             raise AuthError(message)
         if video == "BVProxyLeak":

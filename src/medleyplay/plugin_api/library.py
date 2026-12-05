@@ -11,6 +11,7 @@ file   "Blue/01 Intro.mp3"
 No operation writes to a Library.
 """
 
+import sys
 from datetime import timedelta
 from typing import Annotated, Protocol
 
@@ -28,7 +29,8 @@ def check_library_path(path: str) -> str:
     if not path or path.startswith("/") or any(part in {"", ".", ".."} for part in parts):
         message = f"{path!r} isn't a path inside a Library."
         raise ValueError(message)
-    if "\0" in path or "\\" in path:
+    if "\0" in path or "\\" in path or (sys.platform == "win32" and ":" in path):
+        # On Windows a `:` would name an alternate data stream of another file.
         message = f"{path!r} has a character a Library path can't hold."
         raise ValueError(message)
     return path

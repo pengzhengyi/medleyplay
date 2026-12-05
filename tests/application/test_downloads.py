@@ -1,6 +1,5 @@
 """Downloading a Bilibili Source in a real Job, through the test plugin `tube`, and playing it."""
 
-import os
 import shutil
 import threading
 import time
@@ -26,6 +25,7 @@ from medleyplay.domain.jobs import JobId, JobState, JobView
 from medleyplay.domain.linked_accounts import LinkState
 from medleyplay.domain.plugins import PluginState
 from medleyplay.download_limits import MAX_DOWNLOAD_BYTES
+from medleyplay.host_os.files import read_at
 from medleyplay.persistence.schema import DownloadRow, JobRow, SourceRow
 from medleyplay.plugin_host.job_wire import JobFailed, JobFinished
 from medleyplay.programs.download_source import DownloadSource
@@ -274,7 +274,7 @@ def test_a_download_is_saved_under_an_owned_name_and_plays(
     assert site.playback.play(alice, added.track_id) == Ready(added.source_id, "audio/mp4")
     audio = site.playback.open_audio(added.source_id)
     try:
-        assert os.pread(audio.descriptor, audio.length, 0) == file.read_bytes()
+        assert read_at(audio.descriptor, audio.length, 0) == file.read_bytes()
     finally:
         audio.close()
 
@@ -320,7 +320,7 @@ def test_a_job_cannot_replace_the_saved_audio_if_the_commit_fails(
     assert failed.job.failure_kind == "attempt_uncertain"
     audio = site.playback.open_audio(added.source_id)
     try:
-        assert b"quality=30280" in os.pread(audio.descriptor, audio.length, 0)
+        assert b"quality=30280" in read_at(audio.descriptor, audio.length, 0)
     finally:
         audio.close()
 
@@ -358,6 +358,7 @@ def test_an_upload_that_wins_commit_cannot_be_overwritten_by_a_late_job_result(
     assert list(site.downloads.folder.glob("*.m4a")) == []
 
 
+@pytest.mark.posix_only
 def test_a_download_gets_a_copy_of_the_valid_login_only_its_owner_reads(
     site: Site, alice: Account
 ) -> None:
@@ -531,6 +532,24 @@ def test_the_sweep_removes_files_no_download_names(
     with units() as db:
         named = list(db.scalars(select(DownloadRow.file_name)))
     assert sorted(path.name for path in (site.data_dir / "downloads").iterdir()) == named
+
+
+@pytest.mark.windows_only
+def test_the_sweep_on_windows_leaves_a_file_another_process_holds_for_next_time(
+    site: Site, alice: Account
+) -> None:
+    added = _added(site, alice, "BV1Xx41117Tz")
+    _finished(site, added)
+    stray = site.data_dir / "downloads" / "99.m4a"
+    stray.write_text("being scanned", encoding="utf-8")
+
+    # Python's own `open` shares no delete access, as an antivirus scanner may not.
+    with stray.open("rb"):
+        site.playback.sweep_downloads()
+        held = stray.exists()
+    site.playback.sweep_downloads()
+
+    assert (held, stray.exists()) == (True, False)
 
 
 def test_a_plugin_fault_never_keeps_the_login(site: Site, alice: Account) -> None:

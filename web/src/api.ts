@@ -92,7 +92,7 @@ export function kindSettled(reason: KindReason): boolean {
  * The number of how the server makes thumbnails: their sizes, quality, and rules. A
  * thumbnail's URL carries it, so a new recipe reaches browsers that kept the old one.
  */
-export const THUMBNAIL_RECIPE = 1;
+export const THUMBNAIL_RECIPE = 2;
 
 /**
  * How large a cover is shown: a `small` thumbnail (128 pixels) in a song row or the
@@ -292,7 +292,26 @@ export interface Song {
 export interface ListCheck {
   readonly songs: readonly Song[];
   /** Why a line is no song, or with `line` `null`, why the list isn't one. */
-  readonly problems: readonly { readonly line: number | null; readonly message: string }[];
+  readonly problems: readonly {
+    readonly line: number | null;
+    readonly message: string;
+    readonly range?: SongListRange | null;
+  }[];
+  readonly fields?: readonly SongListField[];
+}
+
+/** UTF-16 columns relative to a displayed line, with the end excluded. */
+export interface SongListRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** A field identified by the server, explicitly labeled or inferred. */
+export interface SongListField {
+  readonly line: number;
+  readonly role: "time" | "title" | "artist";
+  readonly explicit: boolean;
+  readonly range: SongListRange;
 }
 
 /** A song of a split file: its id, its Track, and where it ends, if known. */
@@ -1277,6 +1296,33 @@ export interface ModeSettings {
   readonly revision: number;
 }
 
+export type SharingMode = "off" | "manual" | "auto";
+
+export interface LanProfile {
+  readonly id: string;
+  readonly nickname: string;
+  readonly mode: SharingMode;
+  readonly revision: number;
+}
+
+export interface LanSharing {
+  readonly current: {
+    readonly id: string;
+    readonly stamp: string;
+    readonly address: string;
+  } | null;
+  readonly profiles: readonly LanProfile[];
+  readonly url: string | null;
+  readonly starting: boolean;
+  readonly issue:
+    | "helper_unavailable"
+    | "restart_required"
+    | "start_failed"
+    | "network_changed"
+    | "already_sharing"
+    | null;
+}
+
 /** The signed-in Account. */
 export interface Account {
   readonly id: number;
@@ -2178,6 +2224,16 @@ export const api = {
   /** Mark the network the server is on now metered, as `name`. */
   markMetered: (name: string) => call<MeteredNetwork>("POST", "/api/mode/metered", { name }),
   unmarkMetered: (id: number) => call<undefined>("DELETE", `/api/mode/metered/${String(id)}`),
+  lanSharing: () => call<LanSharing>("GET", "/api/lan-sharing"),
+  lanSharingStatus: () =>
+    call<Pick<LanSharing, "url" | "starting">>("GET", "/api/lan-sharing/status"),
+  saveLanProfile: (
+    id: string,
+    edit: Omit<LanProfile, "id"> & { readonly observed: string | null },
+  ) => call<LanSharing>("PUT", `/api/lan-sharing/profiles/${encodeURIComponent(id)}`, edit),
+  startLanSharing: (observed: string) =>
+    call<LanSharing>("POST", "/api/lan-sharing/start", { observed }),
+  stopLanSharing: () => call<LanSharing>("POST", "/api/lan-sharing/stop"),
   setFavorite: (trackId: number, favorite: boolean) =>
     call<Track>("PUT", `/api/tracks/${String(trackId)}/favorite`, { favorite }),
   /** The artists and albums you favorited. */

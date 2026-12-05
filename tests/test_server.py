@@ -3,8 +3,11 @@
 # cspell:ignore getinfo listnetworkserviceorder networksetup utun
 
 import inspect
+import os
 import socket
 import sqlite3
+import sys
+import threading
 import time
 from collections.abc import Sequence
 from contextlib import closing
@@ -17,6 +20,7 @@ from medleyplay import server
 from medleyplay.application import network
 from medleyplay.config import Config, ConfigError
 from medleyplay.domain.ai import key_secret
+from medleyplay.host_os.privacy import owned_privately
 from medleyplay.plugin_host.loader import plugin_names
 from medleyplay.server import (
     AlreadyRunningError,
@@ -28,6 +32,7 @@ from medleyplay.server import (
     former_data_dir,
     local_host_names,
     open_database,
+    stop_when_input_closes,
 )
 from tests.support.ai import KEY
 from tests.support.api import HOST_PEER, set_up_as_alice, sign_in
@@ -58,6 +63,12 @@ def test_on_macos_the_former_data_folder_is_in_application_support() -> None:
 def test_a_data_folder_is_chosen_only_when_medleyplay_data_dir_names_one(tmp_path: Path) -> None:
     assert Settings.from_environment({"MEDLEYPLAY_DATA_DIR": str(tmp_path)}).data_dir_chosen
     assert not Settings.from_environment({}, platform="darwin").data_dir_chosen
+
+
+def test_on_windows_the_data_folder_defaults_to_local_application_data() -> None:
+    folder = default_data_dir({"LOCALAPPDATA": "C:/Users/alice/AppData/Local"}, platform="win32")
+
+    assert folder == Path("C:/Users/alice/AppData/Local/medleyplay/data")
 
 
 def test_elsewhere_the_data_folder_follows_xdg_data_home() -> None:
@@ -142,7 +153,39 @@ def test_the_built_app_creates_its_database_and_answers(tmp_path: Path) -> None:
 
     assert response.json() == {"set_up": False, "multiple_accounts": False}
     assert (data_dir / "medleyplay.sqlite3").is_file()
-    assert data_dir.stat().st_mode & 0o777 == 0o700
+    assert owned_privately(data_dir.stat())
+    if sys.platform != "win32":
+        assert data_dir.stat().st_mode & 0o777 == 0o700
+
+
+def test_an_isolated_browser_server_uses_its_own_client_and_secret_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse_system_keychain() -> None:
+        message = "A disposable server must not touch the system Keychain."
+        raise AssertionError(message)
+
+    monkeypatch.setattr(server, "KeychainSecrets", refuse_system_keychain)
+    monkeypatch.setattr(server, "reachable", lambda _checks: True)
+    html = "<!doctype html><title>Isolated player</title>"
+    client_dir = tmp_path / "client"
+    client_dir.mkdir()
+    (client_dir / "index.html").write_text(html, encoding="utf-8")
+    secrets = MemorySecrets()
+    app = build_app(
+        Settings(data_dir=tmp_path / "data", allowed_hosts=("testserver",), safe_mode=True),
+        secrets=secrets,
+        client_dir=client_dir,
+    )
+    with TestClient(app, client=HOST_PEER) as client:
+        set_up_as_alice(client)
+
+        browser = client.get("/")
+        settings = client.get("/api/image-search")
+
+    assert browser.text == html
+    assert settings.json() == {"configured": False}
+    assert secrets.reads == 1
 
 
 def test_the_built_app_evaluates_the_download_policy_as_it_starts(tmp_path: Path) -> None:
@@ -278,3 +321,17 @@ def test_a_second_server_on_the_same_data_folder_is_refused(tmp_path: Path) -> N
 
     with TestClient(first), pytest.raises(AlreadyRunningError), TestClient(second):
         pass
+
+
+def test_the_server_is_told_to_stop_once_its_input_closes() -> None:
+    read, write = os.pipe()
+    stopped = threading.Event()
+    with os.fdopen(read, "rb") as stream:
+        watcher = stop_when_input_closes(stream, stopped.set)
+        os.write(write, b"still here\n")
+        running = not stopped.wait(0.2)
+
+        os.close(write)
+        watcher.join(10)
+
+    assert (running, stopped.is_set()) == (True, True)

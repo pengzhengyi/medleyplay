@@ -1,9 +1,9 @@
 """Jobs run in real Job processes: success, every way they fail, cancelling, and retrying."""
 
-import fcntl
 import os
 import signal
 import subprocess  # nosec B404 -- stand-in Job processes
+import sys
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -24,12 +24,14 @@ from medleyplay.domain.errors import (
     NotFoundError,
 )
 from medleyplay.domain.jobs import JobId, JobState, Progress
+from medleyplay.host_os.locks import lock as lock_file
 from medleyplay.persistence.schema import JobRow
 from medleyplay.plugin_host.process import HostCommand
 from tests.support.echo import Say
 from tests.support.factories import NewAccountFactory
 from tests.support.fakes import FakeClock, OnlineSwitch
 from tests.support.jobs import running_jobs
+from tests.support.processes import is_running
 from tests.support.programs import EchoJob, echo_kind
 
 
@@ -387,9 +389,7 @@ def test_stopping_the_runner_puts_a_running_job_back_without_counting_an_attempt
 def _wait_until_gone(pid: int) -> None:
     ends = time.monotonic() + 10
     while time.monotonic() < ends:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not is_running(pid):
             return
         time.sleep(0.05)
     message = f"Process {pid} is still alive."
@@ -438,13 +438,14 @@ def _sleeper(work_dir: Path | None) -> subprocess.Popen[bytes]:
         return subprocess.Popen(["sleep", "60"], start_new_session=True)  # noqa: S607 -- a stand-in Job process
     work_dir.mkdir(parents=True)
     lock = os.open(work_dir / "lock", os.O_CREAT | os.O_RDWR)
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    lock_file(lock, wait=True)
     try:
         return subprocess.Popen(["sleep", "60"], start_new_session=True, pass_fds=(lock,))  # noqa: S607 -- a stand-in Job process
     finally:
         os.close(lock)
 
 
+@pytest.mark.posix_only
 def test_recovery_kills_a_job_process_still_alive_and_requeues_its_job(
     units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
 ) -> None:
@@ -458,6 +459,43 @@ def test_recovery_kills_a_job_process_still_alive_and_requeues_its_job(
         after = jobs.service.get_job(job.id)
 
     assert sleeper.wait(timeout=10) == -signal.SIGKILL
+    assert (after.job.state, after.job.attempts) == (JobState.QUEUED, 0)
+    assert list(jobs_dir.iterdir()) == []
+
+
+_HOLD_THEN_END = """
+import os, sys, time
+from medleyplay.host_os.locks import lock
+lock(os.open(sys.argv[1], os.O_RDWR), wait=True)
+print("locked", flush=True)
+time.sleep(1.5)
+"""
+"""A stand-in Job process: it takes the lock at `argv[1]`, says so, and ends on its own."""
+
+
+@pytest.mark.windows_only
+def test_on_windows_recovery_waits_for_a_job_process_to_end_rather_than_killing_it(
+    units: sessionmaker[Session], clock: FakeClock, tmp_path: Path
+) -> None:
+    jobs_dir = tmp_path / "jobs"
+    with running_jobs(units, clock, jobs_dir, start=False) as jobs:
+        job = jobs.submit(EchoJob(text="x"))
+        lock = jobs_dir / str(job.id) / "lock"
+        lock.parent.mkdir(parents=True)
+        lock.touch()
+        holder = subprocess.Popen(  # noqa: S603  # nosec B603 -- this interpreter, a fixed script
+            [sys.executable, "-c", _HOLD_THEN_END, str(lock)], stdout=subprocess.PIPE
+        )
+        with holder:
+            assert holder.stdout is not None
+            assert holder.stdout.readline().strip() == b"locked"
+            _left_running(units, job.id, holder.pid)
+
+            jobs.runner.recover()
+            after = jobs.service.get_job(job.id)
+            ended = holder.wait(timeout=10)
+
+    assert ended == 0
     assert (after.job.state, after.job.attempts) == (JobState.QUEUED, 0)
     assert list(jobs_dir.iterdir()) == []
 

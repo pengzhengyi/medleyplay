@@ -4,8 +4,14 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { moved, resetRailOrder, setRailOrder, DEFAULT_RAIL_ORDER } from "../railOrder";
+import { railEntriesIn } from "./railViews";
 import { LanguageSelect } from "./LanguageSelect";
 import { Nav } from "./Nav";
+
+vi.mock("./railViews", async (original) => {
+  const actual = await original<typeof import("./railViews")>();
+  return { ...actual, railEntriesIn: vi.fn(actual.railEntriesIn) };
+});
 
 /** The names of the rail's links, in order. */
 const railNames = () => screen.getAllByRole("link").map((link) => link.textContent);
@@ -15,6 +21,17 @@ afterEach(() => {
 });
 
 describe("moving between views", () => {
+  it("reuses the rail when its navigation inputs are unchanged", () => {
+    const props = { route: { view: "library" } as const, toDo: 2 };
+    const view = render(<Nav {...props} />);
+    vi.mocked(railEntriesIn).mockClear();
+
+    view.rerender(<Nav {...props} />);
+
+    expect(railEntriesIn).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Clean up, 2 to clean up" })).toBeVisible();
+  });
+
   it("gives a movable link localized keyboard instructions without changing its destination", async () => {
     render(<Nav route={{ view: "library" }} />);
     const albums = screen.getByRole("link", { name: "Albums" });
@@ -84,7 +101,7 @@ describe("moving between views", () => {
 
     const insights = screen.getByRole("link", { name: "Insights, 1 to clean up" });
 
-    expect(insights).toHaveTextContent("Insights1");
+    expect(insights).toHaveTextContent("Insights 1");
   });
 
   it("says on Downloaded how many songs download", () => {
@@ -92,15 +109,24 @@ describe("moving between views", () => {
 
     const downloaded = screen.getByRole("link", { name: "Downloaded, 2 songs downloading" });
 
-    expect(downloaded).toHaveTextContent("Downloaded2");
+    expect(downloaded).toHaveTextContent("Downloaded 2");
   });
 
-  it("minimized, says in the views' menu how many songs download", async () => {
-    render(<Nav route={{ view: "library" }} downloading={1} minimized onMinimize={vi.fn()} />);
+  it("names the minimized menu items with their visible counts", async () => {
+    render(
+      <Nav route={{ view: "library" }} downloading={1} toDo={2} minimized onMinimize={vi.fn()} />,
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Library: choose a view" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Library: choose a view, 2 to clean up" }),
+    );
 
-    expect(screen.getByRole("menuitem", { name: /^Downloaded/u })).toHaveTextContent("Downloaded1");
+    expect(
+      screen.getByRole("menuitem", { name: "Downloaded, 1 song downloading" }),
+    ).toHaveTextContent("Downloaded 1");
+    expect(screen.getByRole("menuitem", { name: "Clean up, 2 to clean up" })).toHaveTextContent(
+      "Clean up 2",
+    );
   });
 
   it("shows no count while nothing waits", () => {

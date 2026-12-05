@@ -1,11 +1,11 @@
 // cspell:ignore supercell ｍｅｌｔ
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { Track } from "../api";
+import { type Track, coverUrl } from "../api";
 import { App } from "../App";
-import { linksOf } from "../library/artistLinks";
+import { NO_LINKS, linksOf } from "../library/artistLinks";
 import { albumKey } from "../library/favoriteGroups";
 import { albumUnit } from "../library/playOrder";
 import { hrefOf } from "../routes";
@@ -13,6 +13,7 @@ import {
   ALICE,
   OTHER_JAY,
   type Routes,
+  albumCoversOf,
   artistIdOf,
   artistNameOf,
   detailsOf,
@@ -20,6 +21,9 @@ import {
   downloadUnderWayOf,
   favoritesPlaylistOf,
   knownArtistOf,
+  lyricsFoundOf,
+  lyricsOf,
+  lyricsOptionOf,
   lookupOf,
   playlistOf,
   serve,
@@ -31,8 +35,13 @@ import {
 import { trackActionsOf, viewPropsOf } from "../testing/views";
 import { LanguageSelect } from "./LanguageSelect";
 import { LyricsAvailabilityProvider } from "./LyricsAvailabilityProvider";
-import { SettingsView as SettingsPart } from "./parts";
+import { SettingsView as SettingsPart, PictureEditor as PictureEditorPart } from "./parts";
 import { CurrentView } from "./Views";
+
+/** The picture editor's code loads apart from the page's; these tests start once it is in. */
+beforeAll(async () => {
+  await PictureEditorPart.preload();
+});
 
 /**
  * A Library of three Tracks and one Playlist:
@@ -90,6 +99,148 @@ function open(
   render(<App />);
   return served;
 }
+
+describe("Library catalog-derived content", () => {
+  it("updates page picture hints with the queue, catalog, and artist links", () => {
+    const tracks = [
+      trackOf(1, "First", { artist: "A", cover: "lookahead-a" }),
+      trackOf(2, "Second", { artist: "B", cover: "lookahead-b" }),
+      trackOf(3, "Third", { artist: "C", cover: "lookahead-c" }),
+    ];
+    const props = viewPropsOf({ tracks, links: NO_LINKS, playingId: 1, nextId: 2 });
+    const view = render(<CurrentView {...props} />);
+    const pictures = () =>
+      [...document.querySelectorAll('link[rel="prefetch"][as="image"]')]
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href?.includes("lookahead-"));
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-a", "medium"),
+      coverUrl("lookahead-b", "medium"),
+    ]);
+
+    view.rerender(<CurrentView {...props} playingId={2} nextId={3} />);
+
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-b", "medium"),
+      coverUrl("lookahead-c", "medium"),
+    ]);
+    const changed = tracks.map((track) =>
+      track.id === 3 ? { ...track, cover: "lookahead-new-c" } : track,
+    );
+    view.rerender(<CurrentView {...props} tracks={changed} playingId={2} nextId={3} />);
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-b", "medium"),
+      coverUrl("lookahead-new-c", "medium"),
+    ]);
+    view.rerender(
+      <CurrentView
+        {...props}
+        tracks={changed}
+        links={{ ...NO_LINKS, photoOf: (group) => (group === "c" ? "lookahead-photo" : null) }}
+        playingId={2}
+        nextId={3}
+      />,
+    );
+    expect(pictures()).toEqual([
+      coverUrl("lookahead-b", "medium"),
+      coverUrl("lookahead-new-c", "medium"),
+      coverUrl("lookahead-photo", "medium"),
+    ]);
+  });
+
+  it("refreshes header totals when the catalog or language changes", async () => {
+    const first = trackOf(1, "First", { duration_ms: 60_000 });
+    const second = trackOf(2, "Second", { duration_ms: 120_000 });
+    const props = viewPropsOf({ tracks: [first] });
+    const view = render(<CurrentView {...props} />);
+    render(<LanguageSelect />);
+    const language = screen.getByRole("combobox", { name: "Language" });
+    const header = screen.getByRole("heading", { name: "Library", level: 2 }).closest("header");
+    expect(header).toHaveTextContent("1 song, 1 min");
+
+    view.rerender(<CurrentView {...props} tracks={[first, second]} />);
+
+    expect(header).toHaveTextContent("2 songs, 3 min");
+    try {
+      await userEvent.selectOptions(language, "zh-Hans");
+      expect(header).toHaveTextContent("2 首歌曲，3 分钟");
+    } finally {
+      await userEvent.selectOptions(language, "auto");
+    }
+  });
+
+  it("updates a split file's album link when the album gains or loses songs", () => {
+    const file = trackOf(1, "File", { split: true, kind: "album" });
+    const child = trackOf(2, "Song", { segment_of: 1 });
+    const props = viewPropsOf({ tracks: [file] });
+    const view = render(<CurrentView {...props} />);
+    expect(screen.queryByRole("link", { name: "Blue" })).toBeNull();
+
+    view.rerender(<CurrentView {...props} tracks={[file, child]} />);
+
+    expect(screen.getByRole("link", { name: "Blue" })).toBeVisible();
+    view.rerender(<CurrentView {...props} tracks={[file]} />);
+    expect(screen.queryByRole("link", { name: "Blue" })).toBeNull();
+  });
+});
+
+describe("matching lyrics from a song menu", () => {
+  it("searches and shows a permitted AI pick from an album row without saving automatically", async () => {
+    const option = lyricsOptionOf({ title: "Melt", text: "Here comes the morning" });
+    const searches: unknown[] = [];
+    const saves: unknown[] = [];
+    let picked = false;
+    const { calls } = open(hrefOf({ view: "album", artist: "ryo", name: "Supercell" }), {
+      ...signedIn(LIBRARY),
+      "GET /api/me/preferences": { body: { lyrics_match_confirmation: "direct", revision: 1 } },
+      "GET /api/tracks/1/details": { body: detailsOf(1, { title: "Melt" }) },
+      "GET /api/tracks/1/lyrics": { body: null },
+      "GET /api/tracks/1/lyrics/found": () => ({
+        body:
+          searches.length === 0
+            ? lyricsFoundOf([], { found_at: null })
+            : lyricsFoundOf([option], {
+                may_choose: !picked,
+                pick: picked
+                  ? {
+                      option: 0,
+                      why: "Exact title and artist",
+                      model: "test-model",
+                      host: "test.invalid",
+                      at: "2026-11-19T12:00:01Z",
+                    }
+                  : null,
+              }),
+      }),
+      "POST /api/tracks/1/lyrics/find": (body) => {
+        searches.push(body);
+        return { status: 202, body: null };
+      },
+      "POST /api/tracks/1/lyrics/choose": () => {
+        picked = true;
+        return { status: 202, body: null };
+      },
+      "PUT /api/tracks/1/lyrics": (body) => {
+        saves.push(body);
+        return { body: lyricsOf({ text: option.text, origin: "household" }) };
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More actions for Melt" }));
+
+    await user.click(await screen.findByRole("menuitem", { name: "Match lyrics…" }));
+
+    const lyrics = within(await screen.findByRole("dialog", { name: "Lyrics" }));
+    expect(await lyrics.findByText("AI pick")).toBeVisible();
+    expect(searches).toEqual([{ title: "Melt", artist: "ryo" }]);
+    expect(calls.filter((call) => call === "POST /api/tracks/1/lyrics/choose")).toHaveLength(1);
+    expect(saves).toEqual([]);
+    await user.click(lyrics.getByRole("button", { name: "Use" }));
+    expect(saves).toEqual([]);
+    await user.click(lyrics.getByRole("button", { name: "Save lyrics" }));
+    expect(saves).toEqual([{ text: option.text, instrumental: false }]);
+  });
+});
 
 const songs = () =>
   screen
@@ -181,7 +332,7 @@ describe("album contents stay current", () => {
       );
       expect(album.querySelector(".cover img")).toHaveAttribute(
         "src",
-        "/api/covers/new-cover?size=medium&recipe=1",
+        "/api/covers/new-cover?size=medium&recipe=2",
       );
       expect(album.closest("li")).not.toHaveClass("favorite");
       expect(within(gallery).queryByRole("link", { name: /Supercell/ })).not.toBeInTheDocument();
@@ -364,7 +515,7 @@ describe("artist contents stay current", () => {
     const href = original.getAttribute("href");
     expect(original.querySelector(".avatar img")).toHaveAttribute(
       "src",
-      "/api/covers/first-photo?size=medium&recipe=1",
+      "/api/covers/first-photo?size=medium&recipe=2",
     );
     const updated = { ...known, shown_as: "Ryo the musician", photo: "second-photo" };
 
@@ -374,7 +525,7 @@ describe("artist contents stay current", () => {
     expect(artist).toHaveAttribute("href", href);
     expect(artist.querySelector(".avatar img")).toHaveAttribute(
       "src",
-      "/api/covers/second-photo?size=medium&recipe=1",
+      "/api/covers/second-photo?size=medium&recipe=2",
     );
     rerender(
       <CurrentView
@@ -778,7 +929,7 @@ describe("the views", () => {
 
     expect(melt?.querySelector(".cover img")).toHaveAttribute(
       "src",
-      "/api/covers/supercell?size=small&recipe=1",
+      "/api/covers/supercell?size=small&recipe=2",
     );
   });
 
@@ -789,7 +940,7 @@ describe("the views", () => {
 
     expect(supercell.querySelector(".cover img")).toHaveAttribute(
       "src",
-      "/api/covers/supercell?size=medium&recipe=1",
+      "/api/covers/supercell?size=medium&recipe=2",
     );
   });
 
@@ -1835,7 +1986,7 @@ describe("an artist's page", () => {
     await waitFor(() => {
       expect(ryo.querySelector(".avatar img")).toHaveAttribute(
         "src",
-        "/api/covers/ryo-photo?size=medium&recipe=1",
+        "/api/covers/ryo-photo?size=medium&recipe=2",
       );
     });
     const unlinked = screen.getByRole("link", { name: /ルワン/u });
@@ -1854,7 +2005,7 @@ describe("an artist's page", () => {
     await waitFor(() => {
       expect(ryo.querySelector("img")).toHaveAttribute(
         "src",
-        "/api/covers/ryo-photo?size=small&recipe=1",
+        "/api/covers/ryo-photo?size=small&recipe=2",
       );
     });
   });
@@ -2202,6 +2353,105 @@ describe("editing an album from its page", () => {
     });
   });
 
+  it("uses a suggested cover on all album songs and names the album in the confirmation", async () => {
+    const sent: unknown[] = [];
+    open(hrefOf({ view: "album", artist: "ryo", name: "Supercell" }), {
+      ...signedIn(LIBRARY),
+      "GET /api/album-covers?album=Supercell&artist=ryo": {
+        body: albumCoversOf(["suggested-cover"], { suggested: "suggested-cover" }),
+      },
+      "POST /api/tracks/details": (body) => {
+        sent.push(body);
+        return { body: { changed: 2 } };
+      },
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use the suggested cover of Supercell" }),
+    );
+
+    expect(await screen.findByText("Used the cover for “Supercell”.")).toBeVisible();
+    expect(sent).toEqual([{ track_ids: [1, 2], values: { cover: "suggested-cover" } }]);
+  });
+
+  it("shows the disc field for the selected release and not another release with the same name", async () => {
+    const song = trackOf(1, "Opening", { artist: "Singer", album_artist: "Trio", album: "Live" });
+    const later = trackOf(2, "Encore", {
+      artist: "Guest",
+      album_artist: "Trio",
+      album: "Live",
+      disc_number: 2,
+    });
+    open("#/library", {
+      ...signedIn([song, later]),
+      "GET /api/tracks/1/details": {
+        body: detailsOf(1, { title: song.title, album: "Live", album_artist: "Trio" }),
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await details.findByText("Album", { selector: ".detail-fold-title" }));
+    expect(details.getByRole("spinbutton", { name: "Disc number" })).toHaveValue(null);
+    const artist = details.getByRole("textbox", { name: "Album artist" });
+    await user.clear(artist);
+    await user.type(artist, "Other artist");
+
+    expect(details.queryByRole("spinbutton", { name: "Disc number" })).not.toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Add disc number" })).toBeVisible();
+  });
+
+  it("does not use the song's saved disc after a draft album edit hides it", async () => {
+    const song = trackOf(1, "Opening", { artist: "Trio", album: "live", disc_number: 2 });
+    open("#/library", {
+      ...signedIn([song]),
+      "GET /api/tracks/1/details": {
+        body: detailsOf(
+          1,
+          {},
+          { files: { title: "Opening", artist: "Trio", album: "live", disc_number: 2 } },
+        ),
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await details.findByText("Album", { selector: ".detail-fold-title" }));
+    expect(details.getByRole("spinbutton", { name: "Disc number" })).toHaveValue(2);
+    const album = details.getByRole("textbox", { name: "Album" });
+    await user.clear(album);
+    await user.type(album, "Live");
+
+    expect(details.queryByRole("spinbutton", { name: "Disc number" })).not.toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Add disc number" })).toBeVisible();
+  });
+
+  it("uses the draft artist credits for disc evidence when no album artist is set", async () => {
+    const song = trackOf(1, "Opening", { artist: "Trio", album: "Live" });
+    const later = trackOf(2, "Encore", { artist: "Trio & Guest", album: "Live", disc_number: 2 });
+    open("#/library", {
+      ...signedIn([song, later]),
+      "GET /api/tracks/1/details": {
+        body: detailsOf(1, { title: song.title, album: song.album, artist: song.artist }),
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+    const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await details.findByText("Album", { selector: ".detail-fold-title" }));
+    expect(details.getByRole("button", { name: "Add disc number" })).toBeVisible();
+    await user.click(details.getByRole("button", { name: "More artists" }));
+    await user.type(details.getByRole("textbox", { name: "Artists" }), "Guest{Enter}");
+
+    expect(details.getByRole("spinbutton", { name: "Disc number" })).toHaveValue(null);
+  });
+
   it("targets the current album when replacing a cover after saving track details", async () => {
     const song = trackOf(1, "Night Drive", { artist: "Trio", album: "Old Album" });
     const stayed = trackOf(2, "Old Song", { artist: "Trio", album: "Old Album" });
@@ -2417,7 +2667,7 @@ describe("editing an album from its page", () => {
     });
   });
 
-  it("gives a cover from the page of an album that is one split file to that file", async () => {
+  it("uploads a cover to one split file and names the album in the confirmation", async () => {
     const sent: unknown[] = [];
     const jay = [
       trackOf(9, "Jay", { artist: "周杰伦", album: "Original title", kind: "album", split: true }),
@@ -2442,9 +2692,8 @@ describe("editing an album from its page", () => {
     );
     await userEvent.click(await editor.findByRole("button", { name: "Use this cover" }));
 
-    await waitFor(() => {
-      expect(sent).toEqual([{ track_ids: [9], values: { cover: "jay-cover" } }]);
-    });
+    expect(await screen.findByText("Used the cover for “Jay”.")).toBeVisible();
+    expect(sent).toEqual([{ track_ids: [9], values: { cover: "jay-cover" } }]);
   });
 
   it("edits an album that is one split file as that file, in Edit details", async () => {

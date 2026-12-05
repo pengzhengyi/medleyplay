@@ -35,7 +35,7 @@ export function LyricsSettings({ onChanged }: { readonly onChanged?: (() => void
   return <EnricherSettings words={WORDS} onChanged={onChanged} />;
 }
 
-/** Whether this Account is asked before Auto-Match searches saved album songs. */
+/** Whether this Account confirms a match before searching for lyrics. */
 export function LyricsMatchSettings() {
   const t = useWords();
   const hint = useId();
@@ -99,7 +99,9 @@ export function LyricsMatchSettings() {
         </select>
       </label>
       <p className="hint" id={hint}>
-        {t("This choice is kept with your account. Auto-Match may make paid AI calls.")}
+        {t(
+          "Applies to Match lyrics and Auto-Match for your account. Searches may make paid AI calls.",
+        )}
       </p>
       <p className={classOf(notes.note, "hint saved")} role="status">
         {loadFailed

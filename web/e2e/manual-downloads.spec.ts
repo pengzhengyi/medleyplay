@@ -89,72 +89,73 @@ test("a Bilibili code opens the add dialog, and adding it makes a Track that dow
   ).toBeHidden();
 });
 
-test("a failed Download says so, and the file added by hand plays", async ({ page }) => {
-  const dialog = await lookUp(page, "https://www.bilibili.com/video/BVrefused");
+test("a failed Download says so, and the file added by hand plays", async ({ page }, testInfo) => {
+  // Each attempt adds its own video, since an earlier attempt's stays in the Library.
+  const video = `BVrefused${String(testInfo.repeatEachIndex)}r${String(testInfo.retry)}`;
+  const dialog = await lookUp(page, `https://www.bilibili.com/video/${video}`);
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
-  await row(page, "BVrefused")
+  await row(page, video)
     .getByRole("button", { name: /^Download failed/ })
     .click();
   await expect(page.getByRole("menu")).toContainText("Bilibili refused the login.");
 
   await page.getByRole("menuitem", { name: "Add the file…" }).click();
-  const adding = page.getByRole("dialog", { name: "Add the file for “BVrefused”" });
+  const adding = page.getByRole("dialog", { name: `Add the file for “${video}”` });
   await expect(adding.getByRole("status")).toHaveText(
     "The download failed: Bilibili refused the login.",
   );
   await expect(adding.getByText("yt-dlp --proxy", { exact: false })).toBeVisible();
   await expect(
-    adding.getByText("https://www.bilibili.com/video/BVrefused?p=1").first(),
+    adding.getByText(`https://www.bilibili.com/video/${video}?p=1`).first(),
   ).toBeVisible();
   await adding.getByLabel("File").setInputFiles(wavFile("refused.wav", 5));
   await adding.getByRole("button", { name: "Add", exact: true }).click();
 
-  await expect(page.getByText("Added the file for “BVrefused”.")).toBeVisible();
-  await expect(
-    row(page, "BVrefused").getByRole("button", { name: /^Download failed/ }),
-  ).toBeHidden();
-  await page.getByRole("button", { name: "BVrefused", exact: true }).click();
+  await expect(page.getByText(`Added the file for “${video}”.`)).toBeVisible();
+  await expect(row(page, video).getByRole("button", { name: /^Download failed/ })).toBeHidden();
+  await page.getByRole("button", { name: video, exact: true }).click();
   await expect
     .poll(() => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime))
     .toBeGreaterThan(0.5);
 });
 
-test("dismissing a failed download hides the song in open Library and Clean up tabs", async ({
-  page,
-  request,
-}) => {
-  const title = "Dismissed download fixture";
-  await addBilibili(request, "https://www.bilibili.com/video/BVSignedIn", title, "Blue Room");
-  await page.goto("/#/downloaded");
-  await expect(row(page, title).getByRole("button", { name: /^Download failed/ })).toBeVisible();
+test(
+  "dismissing a failed download hides the song in open Library and Clean up tabs",
+  { tag: "@catalog-removal" },
+  async ({ page, request }) => {
+    const title = "Dismissed download fixture";
+    await addBilibili(request, "https://www.bilibili.com/video/BVSignedIn", title, "Blue Room");
+    await page.goto("/#/downloaded");
+    await expect(row(page, title).getByRole("button", { name: /^Download failed/ })).toBeVisible();
 
-  const library = await page.context().newPage();
-  const cleanup = await page.context().newPage();
-  try {
-    await library.goto("/");
-    await expect(row(library, title)).toBeVisible();
-    await cleanup.goto("/#/clean-up");
-    const review = cleanup.getByRole("region", { name: "Missing artist or album" });
-    const missing = review.getByText(title, { exact: true });
-    await expect(missing).toBeVisible();
-    await row(page, title)
-      .getByRole("button", { name: /^Download failed/ })
-      .click();
+    const library = await page.context().newPage();
+    const cleanup = await page.context().newPage();
+    try {
+      await library.goto("/");
+      await expect(row(library, title)).toBeVisible();
+      await cleanup.goto("/#/clean-up");
+      const review = cleanup.getByRole("region", { name: "Missing artist or album" });
+      const missing = review.getByText(title, { exact: true });
+      await expect(missing).toBeVisible();
+      await row(page, title)
+        .getByRole("button", { name: /^Download failed/ })
+        .click();
 
-    await page.getByRole("menuitem", { name: "Dismiss failed download" }).click();
+      await page.getByRole("menuitem", { name: "Dismiss failed download" }).click();
 
-    await expect(row(page, title)).toHaveCount(0);
-    await expect(row(library, title)).toHaveCount(0);
-    await expect(missing).toHaveCount(0);
-    await library.reload();
-    await expect(library.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
-    await expect(row(library, title)).toHaveCount(0);
-  } finally {
-    await library.close();
-    await cleanup.close();
-  }
-});
+      await expect(row(page, title)).toHaveCount(0);
+      await expect(row(library, title)).toHaveCount(0);
+      await expect(missing).toHaveCount(0);
+      await library.reload();
+      await expect(library.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+      await expect(row(library, title)).toHaveCount(0);
+    } finally {
+      await library.close();
+      await cleanup.close();
+    }
+  },
+);
 
 test("a video that cannot be read is added on the details given, then gets its file from the menu", async ({
   page,

@@ -70,6 +70,7 @@ import {
   shownOf,
   suggestionOf,
 } from "../library/details";
+import { albumKey } from "../library/favoriteGroups";
 import { LOOKUPS, type Lookup, coverStatusOf } from "../library/lookups";
 import { type Words, useFormattingLocale, useWords } from "../locale";
 import { composing } from "../ime";
@@ -77,16 +78,25 @@ import { CoverScopeError } from "../library/views";
 import { AiNotePanel } from "./AiNotePanel";
 import type { TrackLookup } from "../library/useLibrary";
 import { answeredOf } from "../library/aiAnswer";
-import { onlyArtist, sameCredits, toggled, withCredit, withoutCredit } from "../library/credits";
+import {
+  creditedAs,
+  onlyArtist,
+  sameCredits,
+  toggled,
+  withCredit,
+  withoutCredit,
+} from "../library/credits";
 import { ArtistChips } from "./ArtistChips";
 import { DetailReviewNote } from "./DetailReviewNote";
 import { Modal } from "./Modal";
 import { OriginTag } from "./OriginTag";
-import { type CoverAlbum, PictureEditor } from "./PictureEditor";
+import type { CoverAlbum } from "./PictureEditor";
+import { PictureEditor } from "./dialogs";
 import { PictureFrame } from "./PictureFrame";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
 import { ORIGIN_TAGS } from "./originTags";
+import { SongsCard } from "./SongsCard";
 import { type SongsControls, SongsControlsContext } from "./songsControls";
 import { STATUS_ICONS } from "./statusIcons";
 import { WhichArtist } from "./WhichArtist";
@@ -116,11 +126,11 @@ const LYRICS_TITLE = "edit-lyrics-title";
  * changed, `null` dropping one, and `onReadVideo` a video's pasted text. `onFind`
  * asks one of the lookups `findable`, and `lookup` is how the last one asked goes;
  * `onAskAi` asks the AI with a note.
- * `songs` opens the songs of its file in place of the details, first when
- * `startOnSongs`.
+ * `songs` and `lyrics` can open in place of the details.
  */
 export function EditDetails({
   track,
+  albumsWithMultipleDiscs,
   review,
   load,
   onSave,
@@ -138,9 +148,11 @@ export function EditDetails({
   songs,
   lyrics,
   startOnSongs = false,
+  startOnLyrics = false,
   onClose,
 }: {
   readonly track: Track;
+  readonly albumsWithMultipleDiscs?: ReadonlySet<string> | undefined;
   readonly review?: MissingDetailReview | undefined;
   readonly load: (trackId: number) => Promise<Details>;
   /** Save the household's values changed, and the song's artists if chosen one by one. */
@@ -171,6 +183,7 @@ export function EditDetails({
   /** The way to the song's lyrics: what it is called, and the editor, which the dialog controls. */
   readonly lyrics?: { readonly label: string; readonly editor: ReactNode } | undefined;
   readonly startOnSongs?: boolean;
+  readonly startOnLyrics?: boolean;
   readonly onClose: () => void;
 }) {
   const t = useWords();
@@ -226,6 +239,18 @@ export function EditDetails({
   // The kind chosen, `null` to guess it again, or `undefined` while unchanged.
   // A song's album, folded until opened: many songs are singles, on no album.
   const [albumOpen, setAlbumOpen] = useState(false);
+  const [discRequested, setDiscRequested] = useState(false);
+  const focusDiscOnOpen = useRef(false);
+  const discControl = useCallback((control: HTMLButtonElement | HTMLInputElement | null) => {
+    if (control === null) return;
+    if (focusDiscOnOpen.current) {
+      focusDiscOnOpen.current = false;
+      control.focus();
+    }
+    return () => {
+      focusDiscOnOpen.current ||= control.ownerDocument.activeElement === control;
+    };
+  }, []);
   const albumSummary = useRef<HTMLElement>(null);
   const removeAlbum = useRef<HTMLButtonElement>(null);
   const returnFromSingle = useCallback(() => {
@@ -262,13 +287,18 @@ export function EditDetails({
     };
   }, [saved]);
   const [panel, setPanel] = useState<"details" | "songs" | "lyrics">(
-    startOnSongs && songs !== undefined ? "songs" : "details",
+    startOnLyrics && lyrics !== undefined
+      ? "lyrics"
+      : startOnSongs && songs !== undefined
+        ? "songs"
+        : "details",
   );
+  const [matchOnOpen, setMatchOnOpen] = useState(startOnLyrics);
   const [songsLocked, setSongsLocked] = useState(false);
   const songsEntry = useRef<HTMLButtonElement>(null);
   const lyricsEntry = useRef<HTMLButtonElement>(null);
   // The panel left last, whose way back focus returns to.
-  const left = useRef<"songs" | "lyrics">("songs");
+  const left = useRef<"songs" | "lyrics">(startOnLyrics ? "lyrics" : "songs");
   // Focus follows the swap: to the panel's heading, and back to the way to it.
   const swapped = useRef(false);
   useEffect(() => {
@@ -305,17 +335,19 @@ export function EditDetails({
     [backFromSongs, songsSaved],
   );
   const leaveLyrics = useCallback(() => {
+    setMatchOnOpen(false);
     setSongsLocked(false);
     setPanel("details");
   }, [setPanel]);
   const lyricsControls = useMemo<SongsControls>(
     () => ({
       headingId: LYRICS_TITLE,
+      matchOnOpen,
       onBack: leaveLyrics,
       onLock: setSongsLocked,
       onDone: leaveLyrics,
     }),
-    [leaveLyrics],
+    [leaveLyrics, matchOnOpen],
   );
 
   useEffect(() => {
@@ -380,7 +412,20 @@ export function EditDetails({
           ...kindChange(details, kind),
         };
   const changed = Object.keys(changes).length > 0 || artists !== undefined;
-  const albumName = details === undefined ? "" : boxText(details, own, "album");
+  const preview = details === undefined ? {} : previewOf(details, own, confirmedSingle);
+  const albumName = own.album ?? String(preview.album?.value ?? "");
+  const albumArtist = String(preview.album_artist?.value ?? "");
+  const songArtist =
+    artists !== undefined
+      ? creditedAs(artists)
+      : String((chosen === undefined ? preview : details?.shown)?.artist?.value ?? "");
+  const artist = albumArtist === "" ? songArtist : albumArtist;
+  const discNumber = preview.disc_number?.value;
+  const showDisc =
+    discRequested ||
+    edits.disc_number !== undefined ||
+    (typeof discNumber === "number" && discNumber > 1) ||
+    (albumName.trim() !== "" && albumsWithMultipleDiscs?.has(albumKey(artist, albumName)) === true);
   const coverAlbum =
     coverContext === undefined
       ? details === undefined
@@ -527,26 +572,43 @@ export function EditDetails({
   }
   const boxes = (group: DetailField["group"]) =>
     details !== undefined &&
-    DETAIL_FIELDS.filter((field) => field.group === group).map((field) => (
-      <DetailBox
-        key={field.name}
-        field={field}
-        details={details}
-        own={own}
-        confirmedSingle={confirmedSingle}
-        onCancelSingle={
-          field.name === "album" && confirmedSingle
-            ? () => {
-                setSingleRequested(false);
-              }
-            : undefined
-        }
-        onChange={changeOwn}
-        disabled={saving || reading || covering}
-        chips={field.name === "artist" ? artistChips : undefined}
-        chipsChanged={field.name === "artist" && artists !== undefined}
-      />
-    ));
+    DETAIL_FIELDS.filter((field) => field.group === group).map((field) =>
+      field.name === "disc_number" && !showDisc ? (
+        <button
+          ref={discControl}
+          key={field.name}
+          type="button"
+          className="link-button detail-disc-action"
+          disabled={saving || reading || covering}
+          onClick={() => {
+            focusDiscOnOpen.current = true;
+            setDiscRequested(true);
+          }}
+        >
+          {t(discNumber === undefined ? "Add disc number" : "Edit disc number")}
+        </button>
+      ) : (
+        <DetailBox
+          key={field.name}
+          field={field}
+          details={details}
+          own={own}
+          confirmedSingle={confirmedSingle}
+          onCancelSingle={
+            field.name === "album" && confirmedSingle
+              ? () => {
+                  setSingleRequested(false);
+                }
+              : undefined
+          }
+          onChange={changeOwn}
+          disabled={saving || reading || covering}
+          inputRef={field.name === "disc_number" ? discControl : undefined}
+          chips={field.name === "artist" ? artistChips : undefined}
+          chipsChanged={field.name === "artist" && artists !== undefined}
+        />
+      ),
+    );
 
   return (
     <Modal
@@ -563,9 +625,9 @@ export function EditDetails({
       }}
     >
       {panel === "songs" && songs !== undefined && (
-        <div className="card songs-card">
+        <SongsCard>
           <SongsControlsContext value={controls}>{songs.editor}</SongsControlsContext>
-        </div>
+        </SongsCard>
       )}
       {panel === "lyrics" && lyrics !== undefined && (
         <div className="card lyrics-card">
@@ -1285,6 +1347,7 @@ function DetailBox({
   confirmedSingle,
   onCancelSingle,
   onChange,
+  inputRef,
   chips,
   chipsChanged = false,
   disabled,
@@ -1295,6 +1358,7 @@ function DetailBox({
   readonly confirmedSingle: boolean;
   readonly onCancelSingle?: (() => void) | undefined;
   readonly onChange: (own: Own) => void;
+  readonly inputRef?: React.Ref<HTMLInputElement> | undefined;
   /** For the artist: its chips, which take the box's place once there are several. */
   readonly chips?: ArtistChipsProps | undefined;
   readonly chipsChanged?: boolean;
@@ -1379,7 +1443,7 @@ function DetailBox({
         ) : (
           <input
             id={id}
-            ref={chips?.box}
+            ref={chips?.box ?? inputRef}
             className="detail-input"
             type={kind === "number" ? "number" : "text"}
             inputMode={kind === "number" ? "numeric" : undefined}

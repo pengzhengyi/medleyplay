@@ -4,7 +4,6 @@ Starlette's `FileResponse` serves only whole files; a stored zip member is a
 slice of its archive, so the core serves every file through this response.
 """
 
-import os
 from typing import Final, override
 
 import anyio.to_thread
@@ -12,6 +11,7 @@ from fastapi import Request, Response, status
 from starlette.types import Receive, Scope, Send
 
 from medleyplay.application.playback import AudioFile
+from medleyplay.host_os.files import read_at
 from medleyplay.web.ranges import UNSATISFIABLE, requested_range
 
 CHUNK: Final = 256 * 1024
@@ -105,4 +105,4 @@ class _SliceResponse(Response):
 
     def _read(self, position: int) -> bytes:
         size = min(CHUNK, self._stop - position)
-        return os.pread(self._audio.descriptor, size, self._audio.offset + position)
+        return read_at(self._audio.descriptor, size, self._audio.offset + position)

@@ -9,6 +9,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- In **Fill from a list**, use labeled pipe or tab fields in any order.
+  The editor shows inferred time, title, and artist labels and underlines
+  the parts of each line that need correction.
+
+- Save launch profiles with a Library path, port, and optional macOS Share
+  helper. `server start --profile NAME` reuses the saved setup.
+- On macOS, use `--shareable` to prepare LAN sharing with the helper at the
+  recommended location, or `--share-helper PATH` for a custom location.
+  Profile help explains what gets saved for the next launch.
+- On a Mac with the Share helper enabled, `share start` detects an
+  unambiguous private LAN address. Supply an address when more than one is
+  available. Existing sharing permissions still apply.
+
+- An eye at the end of each password, key, token, and proxy field shows what's
+  typed, and hides it again.
+
+- medleyplay for Mac, with Apple silicon or an Intel processor: an app that carries and runs the
+  server, lives in the menu bar, and opens the player in a window of its own or
+  in the browser. Its menu shares the server on the network, restarts it, starts
+  medleyplay at login, and says when a newer release is out. Releases are on the
+  project's GitHub releases page; each carries the source of the FFmpeg inside
+  the app, which is under the LGPL.
+
+- `server run --announce-ready` prints one JSON line once the server listens, for
+  an app that starts it, naming the server's log file when it captures one. Any command refused because another server or operation
+  is using the data folder now exits with 10, and a server whose port can't be
+  used exits with 11, rather than 1.
+
+- Install the player as an app with its own window and icon: from Chrome or Edge
+  on the server's own computer, with **Add to Dock** in Safari on a Mac, or with
+  **Add to Home Screen** on an iPhone or iPad. The page also has a favicon now.
+
+- The server runs on Windows, as on macOS and Linux. The management console,
+  the macOS background service, and the LAN sharing pilot aren't available on
+  Windows.
+
+- Convert Traditional Chinese lyric drafts to Simplified Chinese in **Lyrics → Text**.
+  The toolbar puts **Instrumental** on the left and conversion on the right.
+  Conversion keeps LRC timing and offers exact undo before saving.
+
+- Select a running server by the numeric ID shown in `server list`, and sign
+  in or out of a single server in the interactive shell. Console output uses
+  tables and a storage usage panel, with JSON still available for scripts.
+
+- **Match lyrics…** in a song's More actions menu opens the lyrics finder,
+  including from Now Playing and album song rows. It follows your search
+  confirmation preference and does not change saved lyrics until you save.
+- `medleyplay` opens an interactive command shell for status, storage,
+  downloads, and macOS service control. Scripts use the same commands,
+  including help and dry runs for changes.
+- Manage running servers under `server` and macOS registrations under `service`.
+  Watch captured logs with `server log --watch`, or
+  inspect, update, and reset supported settings under `config`.
 - Operators can select a registered Source Downloader per site in
   `medleyplay.toml`. Unavailable backends do not fall back, and automatic
   retries cannot switch backends.
@@ -22,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or **Remote** to control the computer, and see the connection in use.
 - On macOS, opt in to a separately authorized **Medleyplay Share** listener.
   Start or stop LAN sharing without taking down the player on the Mac.
+- In **Settings → Network**, give LANs nicknames and choose **Sharing Off**,
+  **Manual**, or **Auto**. Auto starts sharing on that remembered network
+  when the Mac's server starts, even if its address changed.
 - **Listen on your device** shows the share URL, protocol, and TCP port, with
   help for network failures and a shortcut to device approvals for admins.
 - Now Playing offers Palette Glow and Soft Pan in place of Flow and Drift.
@@ -787,6 +843,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `--name` selects only a running server. Use `--as NAME` at launch or a
+  saved profile to name the next run. Old Library aliases no longer select
+  a server; the CLI leaves their local registry untouched.
+- The page loads about 15 KB less at first, compressed: the picture editor and
+  **Download details** load while the browser is idle, and show their frame if
+  opened sooner.
+- Shorter waits when choosing a song in Up next or a song list, including songs
+  within an album. Playback requests start before the queue redraw, while the
+  Library reuses unchanged rows and navigation controls, avoids work for closed
+  song menus, and prepares artist pages with less repeated work. Artist and album
+  pages stay current. See
+  [page lookahead](docs/contributing/design-notes/Web%20client.md#page-lookahead)
+  and [navigation reuse](docs/contributing/design-notes/Web%20client.md#playback-independent-navigation).
+- Minimize **Up next** to see just the next queued song or the latest play.
+  Expand it to see the full list. On small screens, the queue stays above the
+  player even when the controls wrap.
+- **Edit details → Album** labels **Track number** explicitly and shows the
+  **Disc number** field only when there's evidence of more than one disc.
+  You can still add or edit it by hand; album playback order is unchanged.
 - Supporting Library reads use lower browser priority, so opening an editor can
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.
@@ -808,8 +883,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Albums stays more responsive during playback by reusing unchanged cards
   and their playback order. All albums and controls remain available.
-- Long **Up next** queues stay more responsive during playback without hiding
-  songs or changing how they play, fold, or drag.
+- Long **Up next** queues render the visible rows while keeping the complete
+  playback order. **Show all** restores the full list for browser Find and
+  screen-reader browsing. Small queues stay fully rendered.
 - Artist suggestions respond faster while typing in a large Library; search
   results and navigation stay the same.
 - Edit details has a compact cross beside the album fold arrow to mark a song
@@ -1008,6 +1084,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history.
 
 ### Fixed
+
+- When the tabs don't fit in the expanded queue, use a selector to switch
+  between **Up next** and **History** without collapsing the queue.
+- Cover thumbnails are made once more, replacing any magenta and green striped
+  ones that a Mac app built from source on an Intel Mac made, which browsers kept.
+- Failed sign-ins count per username and address, so the account's owner can
+  still sign in from their own device. Before, five failures from anywhere
+  locked the account out everywhere for 15 minutes. Fifty failures from any
+  addresses together still refuse the username everywhere for a while.
+- Another site's page can no longer show the player in a frame.
+- A request body larger than its route allows, 8 MiB for most and more for
+  uploads, is refused. Before, any body was read whole into memory.
+- A thumbnail result naming a size no thumbnail has is refused.
+- Downloads, lookups, and other Jobs keep running after the database is busy for a
+  moment. Before, one such moment stopped every Job until the server restarted.
+- A Job that finishes while the database is busy waits for it and keeps its
+  result. Before, the Job failed with "database is locked".
+- A reload or reopen right after a seek resumes where the seek went. Before, a
+  reload within half a second resumed where the song was before.
+- Keep the **Up next** header inset and hide scrolled songs behind it. Compact
+  **Up next** puts the timer and **Clear Up next** in the header, leaving the
+  second row for the song and its actions.
+- Voice control can say a Clean up section button's title and count as shown,
+  such as "Tidy names 1".
+- The cover confirmation names the album instead of counting songs.
+- A menu open on a Library row stays open when a song is added or removed above
+  it, for example from another device. Before, the menu closed.
+- Album **Auto-Match lyrics** opens in the Songs window, with a scrollable
+  list and a close button that stays in view.
+- Skip repeated navigation by keyboard. Light-theme controls and error messages
+  have better contrast, rating and artist-link targets are larger, and closing
+  Devices returns focus to its button.
 
 - Storage eviction retires the Download before reclaiming its file. A failed
   commit leaves the audio intact, and new downloads wait for measured space.

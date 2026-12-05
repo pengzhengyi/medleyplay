@@ -2,11 +2,11 @@
 
 # cspell:ignore samefile samestat
 
+import logging
 import os
 import re
 import stat
-from collections.abc import Collection, Iterator
-from contextlib import contextmanager
+from collections.abc import Collection
 from pathlib import Path
 from typing import Final
 from uuid import uuid4
@@ -19,10 +19,11 @@ from medleyplay.domain.downloads import MANUAL_EXTENSIONS
 from medleyplay.domain.errors import InvalidInputError
 from medleyplay.domain.jobs import ACTIVE_STATES
 from medleyplay.domain.silences import FIND_SILENCES_KIND
+from medleyplay.host_os.file_errors import FileBusyError
+from medleyplay.host_os.files import Folder, open_folder, sync_file
 from medleyplay.persistence.schema import DownloadRow, JobRow, SilenceRow
 
-_OPEN_FILE: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-_OPEN_FOLDER: Final = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_log = logging.getLogger(__name__)
 _PUBLISHED_STEM: Final = re.compile(r"[1-9][0-9]*(?:-[0-9a-f]{32})?")
 
 
@@ -38,11 +39,11 @@ def publish_staged(
     name = Path(base_name)
     candidate = f"{name.stem}-{uuid4().hex}{name.suffix}"
     with (
-        _directory(staged.parent) as source,
-        _directory(folder) as destination,
-        _directory(folder.parent.resolve()) as parent,
+        open_folder(staged.parent) as source,
+        open_folder(folder) as destination,
+        open_folder(folder.parent.resolve()) as parent,
     ):
-        opened = os.open(staged.name, _OPEN_FILE, dir_fd=source)
+        opened = source.open_read(staged.name)
         try:
             info = os.fstat(opened)
             if (
@@ -51,20 +52,14 @@ def publish_staged(
             ):
                 message = "The staged download is not a regular file of the expected size."
                 raise InvalidInputError(message)
-            os.fsync(opened)
-            os.link(
-                staged.name,
-                candidate,
-                src_dir_fd=source,
-                dst_dir_fd=destination,
-                follow_symlinks=False,
-            )
-            published = os.stat(candidate, dir_fd=destination, follow_symlinks=False)
+            sync_file(opened)
+            source.link(staged.name, destination, candidate)
+            published = destination.stat(candidate)
             if not os.path.samestat(info, published):
                 message = "The staged download changed while it was being published."
                 raise InvalidInputError(message)
-            os.fsync(destination)
-            os.fsync(parent)
+            destination.sync()
+            parent.sync()
         finally:
             os.close(opened)
     return candidate
@@ -87,8 +82,8 @@ def download_basename(folder: Path, path: str) -> str | None:
 
 def sweep_download_files(db: Session, folder: Path) -> None:
     """Reclaim unreferenced files before the server admits new uploads or Jobs."""
-    with _directory(folder) as directory:
-        _reclaim_files(db, folder, directory, _file_names(directory), strict=True)
+    with open_folder(folder) as directory:
+        _reclaim_files(db, folder, directory, directory.names(), strict=True)
 
 
 def reclaim_retired_downloads(
@@ -96,9 +91,9 @@ def reclaim_retired_downloads(
 ) -> tuple[str, ...]:
     """Reclaim unreferenced published audio, or only the supplied retired names."""
     try:
-        with _directory(folder) as directory:
+        with open_folder(folder) as directory:
             candidates = (
-                tuple(name for name in _file_names(directory) if _published(name))
+                tuple(name for name in directory.names() if _published(name))
                 if names is None
                 else names
             )
@@ -110,7 +105,7 @@ def reclaim_retired_downloads(
 
 
 def _reclaim_files(
-    db: Session, folder: Path, directory: int, candidates: Collection[str], *, strict: bool
+    db: Session, folder: Path, directory: Folder, candidates: Collection[str], *, strict: bool
 ) -> tuple[str, ...]:
     if not candidates:
         return ()
@@ -120,6 +115,10 @@ def _reclaim_files(
     for name in sorted(set(candidates) - protected):
         try:
             _unlink_file(directory, name)
+        except FileBusyError:
+            # Another process holds it, such as antivirus scanning a new download.
+            # It is unreferenced, so the next sweep reclaims it.
+            _log.info("Left %s, which another process holds, for the next sweep.", name)
         except OSError as error:
             if strict:
                 raise
@@ -140,11 +139,6 @@ def _referenced_names(db: Session, folder: Path) -> set[str]:
     return named
 
 
-def _file_names(directory: int) -> tuple[str, ...]:
-    with os.scandir(directory) as entries:
-        return tuple(entry.name for entry in entries)
-
-
 def _published(name: str) -> bool:
     file = Path(name)
     return (
@@ -153,21 +147,11 @@ def _published(name: str) -> bool:
     )
 
 
-def _unlink_file(directory: int, name: str) -> None:
+def _unlink_file(directory: Folder, name: str) -> None:
     if name in {"", ".", ".."} or Path(name).name != name:
         return
     try:
-        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-        if not stat.S_ISDIR(info.st_mode):
-            os.unlink(name, dir_fd=directory)
+        if not stat.S_ISDIR(directory.stat(name).st_mode):
+            directory.remove(name)
     except FileNotFoundError:
         pass
-
-
-@contextmanager
-def _directory(folder: Path) -> Iterator[int]:
-    descriptor = os.open(folder, _OPEN_FOLDER)
-    try:
-        yield descriptor
-    finally:
-        os.close(descriptor)

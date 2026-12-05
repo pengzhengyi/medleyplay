@@ -384,6 +384,88 @@ Track's kind is decided.
   file as its songs in their order. A caret beside each offers the other two
   orders, *by album* and *by song*; see [Playback](Playback.md#the-web-client).
 
+### Playback-independent navigation
+
+> [!IMPORTANT]
+> **Approved; implementation in progress.** Keep the Library's top header and
+> navigation rail from rendering again when only playback changes.
+
+The player reports position, status, and duration separately. Those updates still
+render the Library, but they do not change its search box, account controls, or
+navigation links. The top header and rail use their own data dependencies rather
+than the whole player or Library state.
+
+| Interface | Responsibility |
+| --- | --- |
+| `LibraryHeader` | Render the existing top header from its route, catalog, account, network, device, and shortcut data. |
+| `Nav` | Render the rail from its route, counts, account, and collapsed or minimized state. |
+| `useLibraryNavigationActions` | Keep header and rail commands stable while invoking the latest committed callbacks. |
+
+Both components use React's default shallow memo comparison. The caller keeps
+their data records stable when the underlying data is unchanged. It does not
+compare away callbacks or hide changing data behind refs. Commands use the same
+commit-synchronized callback pattern as the song table's Library actions: a
+layout effect publishes the latest callbacks, and stable functions call them.
+The header and rail share one memoized account record containing the displayed
+name and the stable Sign out command.
+
+For example, a position update must not rebuild the rail. A changed download
+count must update its badge immediately, and clicking Sign out must use the
+current Account's callback. Changing the interface language or rail order still
+updates the component through its existing subscriptions.
+
+#### Boundaries
+
+- Keep the same DOM structure, element order, labels, styles, and menus.
+- Keep the header and Devices button refs connected to the same DOM elements,
+  including the existing layout measurements and dialog focus restoration.
+- Keep search, link lookup, offline notices, network checks, waiting-device
+  notices, theme, shortcuts, account controls, and rail controls reactive.
+- Publish callback changes only after commit; a render that is abandoned must
+  not replace commands used by the visible page.
+- Leave the player state machine, media events, song table, page preparation,
+  queue layout, scroll restoration, and playback scheduling unchanged.
+- Add no dependency, global cache, or delayed UI update.
+
+#### Acceptance
+
+- [ ] Playback-only updates skip top-header and rail rendering when their data
+  is unchanged.
+- [ ] A real data or local subscription change updates the affected controls.
+- [ ] Existing controls invoke the latest committed callbacks after a parent
+  update, even when the controls did not render again.
+- [ ] Search, account actions, network checks, keyboard shortcuts, device-dialog
+  focus, and rail interactions retain their behavior.
+- [ ] Separate diagnostic profiles demonstrate less header and rail rendering;
+  clean browser measurements meet the reviewed playback and frame limits.
+
+Focused component tests cover unchanged inputs, changed inputs, and current
+callbacks. Library integration tests cover the wiring, with existing browser
+tests retaining keyboard, focus, and navigation coverage.
+
+Use production builds for the final comparison and the
+[explicit-selection measurement protocol](Playback.md#explicit-selection-lookups).
+React profiling builds and observation hooks are diagnostic only. Nested
+Profiler durations overlap; count the header and rail once each, and distinguish
+a Profiler callback from an actual component render. A component can receive a
+Profiler callback with zero render work after a memoized child was reused.
+
+The diagnostic result identifies avoidable rendering, not a promised reduction
+in time to sound. Apply these gates before shipping:
+
+| Measure | Gate |
+| --- | --- |
+| Header and rail component renders during selection | Zero when navigation data and subscriptions are unchanged, including playback-only updates after selection. |
+| Existing isolated work | The song table and queue contents each render once for the selection; cover lookahead sends once. |
+| Separate rendering profile | Eliminate post-selection header and rail rendering, with a corresponding reduction in root render work. |
+| Clean browser frame opportunity and native media readiness | Compare five alternating pairs per same-source and different-source action on a quiet host; median paired regression stays within 5% or 5 ms, whichever is larger. |
+| Side effects | Preserve queue entries, order, selected key, API request counts, Jobs, and picture hints. |
+
+Keep the clean timing builds free of React profiling and observation hooks.
+The zero-render gate is the deterministic mechanism proof; elapsed playback
+timings may be neutral within their noise budget. Do not equate either measure
+with physical speaker audibility.
+
 ## The song table
 
 - **TanStack Table 9 with TanStack Virtual,** headless, so the page keeps its

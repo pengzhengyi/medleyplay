@@ -384,6 +384,162 @@ Track's kind is decided.
   file as its songs in their order. A caret beside each offers the other two
   orders, *by album* and *by song*; see [Playback](Playback.md#the-web-client).
 
+### Playback-independent navigation
+
+> [!NOTE]
+> **Implemented.** Reuse the Library's top header and navigation rail when only
+> playback changes, while keeping their data and commands current.
+
+The player reports position, status, and duration separately. Those updates still
+render the Library, but they do not change its search box, account controls, or
+navigation links. The top header and rail use their own data dependencies rather
+than the whole player or Library state.
+
+| Interface | Responsibility |
+| --- | --- |
+| `LibraryHeader` | Render the existing top header from its route, catalog, account, network, device, and shortcut data. |
+| `Nav` | Render the rail from its route, counts, account, and collapsed or minimized state. |
+| `useLibraryNavigationActions` | Keep header and rail commands stable while invoking the latest committed callbacks. |
+
+Both components use React's default shallow memo comparison. The caller keeps
+their data records stable when the underlying data is unchanged. It does not
+compare away callbacks or hide changing data behind refs. Commands use the same
+commit-synchronized callback pattern as the song table's Library actions: a
+layout effect publishes the latest callbacks, and stable functions call them.
+The header and rail share one memoized account record containing the displayed
+name and the stable Sign out command.
+
+For example, a position update must not rebuild the rail. A changed download
+count must update its badge immediately, and clicking Sign out must use the
+current Account's callback. Changing the interface language or rail order still
+updates the component through its existing subscriptions.
+
+#### Boundaries
+
+- Keep the same DOM structure, element order, labels, styles, and menus.
+- Keep the header and Devices button refs connected to the same DOM elements,
+  including the existing layout measurements and dialog focus restoration.
+- Keep search, link lookup, offline notices, network checks, waiting-device
+  notices, theme, shortcuts, account controls, and rail controls reactive.
+- Publish callback changes only after commit; a render that is abandoned must
+  not replace commands used by the visible page.
+- Leave the player state machine, media events, song table, page preparation,
+  queue layout, scroll restoration, and playback scheduling unchanged.
+- Add no dependency, global cache, or delayed UI update.
+
+#### Acceptance
+
+- [x] Playback-only updates skip top-header and rail rendering when their data
+  is unchanged.
+- [x] A real data or local subscription change updates the affected controls.
+- [x] Existing controls invoke the latest committed callbacks after a parent
+  update, even when the controls did not render again.
+- [x] Search, account actions, network checks, keyboard shortcuts, device-dialog
+  focus, and rail interactions retain their behavior.
+- [x] Separate diagnostic profiles demonstrate less header and rail rendering;
+  clean browser measurements meet the reviewed playback and frame limits.
+
+Focused component tests cover unchanged inputs, changed inputs, and current
+callbacks. Library integration tests cover the wiring, with existing browser
+tests retaining keyboard, focus, and navigation coverage.
+
+Use production builds for the final comparison, following the quiet-host,
+non-interception, and native-readiness rules of the
+[explicit-selection measurement protocol](Playback.md#explicit-selection-lookups).
+React profiling builds and observation hooks are diagnostic only. Nested
+Profiler durations overlap; count the header and rail once each, and distinguish
+a Profiler callback from an actual component render. A component can receive a
+Profiler callback with zero render work after a memoized child was reused.
+
+The diagnostic result identifies avoidable rendering, not a promised reduction
+in time to sound. Apply these gates before shipping:
+
+| Measure | Gate |
+| --- | --- |
+| Header and rail component renders during selection | Zero when navigation data and subscriptions are unchanged, including playback-only updates after selection. |
+| Existing isolated work | The song table and queue contents each render once for the selection; cover lookahead sends once. |
+| Separate rendering profile | Zero header and rail renders and zero inner Profiler callbacks, with initial-mount health checks and positive baseline controls. Root render cost per post-selection Library commit must decrease or remain equal by the paired median. |
+| Clean browser frame opportunity and native media readiness | Compare five alternating pairs per same-source and different-source action on a quiet host; median paired regression stays within 5% or 5 ms, whichever is larger. |
+| Side effects | Preserve queue entries, order, selected key, non-report API request counts, Jobs, and picture hints. State reports follow the causal checks below. |
+
+Keep the clean timing builds free of React profiling and observation hooks.
+The zero-render gate is the deterministic mechanism proof; elapsed playback
+timings may be neutral within their noise budget. Do not equate either measure
+with physical speaker audibility.
+
+Place inner Profiler boundaries inside the memoized components. Keep the outer
+boundaries too: they include comparison work even when the component is reused.
+The candidate's post-selection outer header-and-rail cost must stay within
+0.5 ms and 10% of its paired baseline; it does not replace the strict zero-render
+and zero-inner-callback checks.
+
+State reports can include a separate duration update when metadata arrives after
+the previous report was sent. Check each sample's fixed 500 ms observation window:
+
+- Same-source selection sends at most two reports; different-source selection
+  sends at most three.
+- Reports remain at least 140 ms apart, allowing clock resolution around the
+  player's 150 ms minimum interval.
+- A third report is allowed only when the audio element's metadata event is
+  delivered at or after the second report, and the third report follows that event.
+- In the diagnostic cohort, captured report payloads must name the selected
+  entry. Consecutive reports must not have identical status, duration, queue
+  position, and elapsed time. A third report must change an unknown duration to a known
+  positive duration while playing.
+
+Clean timing runs retain their existing browser observations. Payload and server
+timing capture are confined to the separate diagnostic cohort.
+
+#### Measured result
+
+The [final comparison](https://github.com/pengzhengyi/medleyplay/actions/runs/47511465906)
+meets the gates above on a quiet four-CPU host with no measured CPU steal. Clean
+timing and instrumented rendering use separate cohorts.
+
+| Selection | Measure | Baseline median | Candidate median | Median paired saving | Faster pairs |
+| --- | --- | --- | --- | --- | --- |
+| Different source | Frame opportunity | 77.1 ms | 76.7 ms | 0.4 ms | 3/5 |
+| Different source | Native media readiness | 126.4 ms | 122.4 ms | 4.1 ms | 4/5 |
+| Same source | Frame opportunity | 47.4 ms | 48.1 ms | -1.0 ms | 2/5 |
+| Same source | Native media readiness | 78.5 ms | 64.6 ms | 7.8 ms | 4/5 |
+
+The remaining different-source readiness pair is effectively tied; one
+same-source pair is 5.1 ms slower. Frame timing is roughly neutral, not faster
+in every sample. Standalone medians and median paired savings are different
+estimators.
+
+The candidate records no header or rail function renders, inner Profiler
+callbacks, or outer boundary cost during the measured selections. Mean React
+render cost per post-selection Library commit has cohort medians of
+6.86 to 5.55 ms for different-source selection and 5.10 to 3.50 ms for same-source
+selection. One different-source profile pair is 0.62 ms slower; the paired
+medians meet the reduction gate.
+
+State-report counts also match between variants in every pair. Queue identity,
+other API requests, Jobs, and picture hints stay unchanged. Artwork hints are
+empty in this synthetic catalog.
+
+These figures describe the source and dependency versions frozen in the linked
+comparison. The integrated change includes newer virtualizer, translation, and
+build-tool patches, with React unchanged. The timing comparison was not repeated
+on those updated dependencies; its figures are not measurements of that newer
+bundle.
+
+The [initial comparison](https://github.com/pengzhengyi/medleyplay/actions/runs/47505021185)
+is not accepted: its aggregate state-report allowance was exceeded, and one outer
+Profiler boundary recorded 0.1 ms despite zero header and rail function renders.
+The [diagnostic study](https://github.com/pengzhengyi/medleyplay/actions/runs/47507902549)
+confirms zero inner work and a distinct duration update in the third report. It
+does not establish why the original playback outliers occurred.
+
+The final comparison is the single acceptance trial authorized after those
+diagnostics, not a successful rerun of the original checks. All failed and
+diagnostic samples remain part of the evidence.
+
+**Crosscheck:** header and rail reuse, live committed commands, reactive data and
+subscriptions, and the existing DOM and refs are implemented. Player state,
+queue layout, and playback scheduling are unchanged.
+
 ## The song table
 
 - **TanStack Table 9 with TanStack Virtual,** headless, so the page keeps its

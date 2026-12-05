@@ -7181,9 +7181,27 @@ button.songs-back:hover {
   font-weight: 600;
 }
 
-.list-dash,
 .list-artist {
   color: var(--muted);
+}
+
+.list-field-hint {
+  margin-inline: 0.3em 0.4em;
+  padding-inline: 0.35em;
+  border: 1px solid var(--line);
+  border-radius: 0.35em;
+  color: var(--muted);
+  font-size: 0.72em;
+  white-space: nowrap;
+}
+
+.list-field-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .list-editor-status {

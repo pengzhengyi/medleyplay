@@ -241,16 +241,50 @@ def test_checking_a_list_as_typed_answers_its_songs_and_each_line_s_problems(
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "songs": [
-            {"start_ms": 0, "title": "Intro", "artist": ""},
-            {"start_ms": 7_200_000, "title": "Encore", "artist": ""},
-        ],
-        "problems": [
-            {"line": 2, "message": "This line has no time, such as 3:12."},
-            {"line": 3, "message": "This starts after the file ends, at 1:00:00."},
-        ],
-    }
+    checked = response.json()
+    assert checked["songs"] == [
+        {"start_ms": 0, "title": "Intro", "artist": ""},
+        {"start_ms": 7_200_000, "title": "Encore", "artist": ""},
+    ]
+    assert checked["problems"] == [
+        {
+            "line": 2,
+            "message": "This line has no time, such as 3:12.",
+            "range": {"start": 0, "end": 11},
+        },
+        {
+            "line": 3,
+            "message": "This starts after the file ends, at 1:00:00.",
+            "range": {"start": 0, "end": 7},
+        },
+    ]
+    assert len(checked["fields"]) == 4
+
+
+def test_song_list_check_maps_roles_and_errors_to_editor_lines_and_utf16_columns(
+    client: TestClient,
+    catalog: CatalogService,
+) -> None:
+    set_up_as_alice(client)
+    album = _album(catalog)
+    text = "0:00 Intro\r\n\r\nartist: Blue 🎵 | 3:12 | Night\u2028Encore\n6:41 Finale"
+
+    response = client.post(f"/api/tracks/{album}/songs/check", json={"text": text})
+
+    assert response.status_code == 200
+    checked = response.json()
+    assert [field for field in checked["fields"] if field["line"] == 3] == [
+        {"line": 3, "role": "artist", "explicit": True, "range": {"start": 8, "end": 15}},
+        {"line": 3, "role": "time", "explicit": False, "range": {"start": 18, "end": 22}},
+        {"line": 3, "role": "title", "explicit": False, "range": {"start": 25, "end": 30}},
+    ]
+    assert checked["problems"] == [
+        {
+            "line": 3,
+            "message": "This line has no time, such as 3:12.",
+            "range": {"start": 31, "end": 37},
+        }
+    ]
 
 
 def test_checking_a_list_for_a_song_of_another_file_is_refused(

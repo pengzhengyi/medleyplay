@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- In **Fill from a list**, use labeled pipe or tab fields in any order.
+  The editor shows inferred time, title, and artist labels and underlines
+  the parts of each line that need correction.
+
 - Save launch profiles with a Library path, port, and optional macOS Share
   helper. `server start --profile NAME` reuses the saved setup.
 - On macOS, use `--shareable` to prepare LAN sharing with the helper at the
@@ -847,9 +851,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opened sooner.
 - Shorter waits when choosing a song in Up next or a song list, including songs
   within an album. Playback requests start before the queue redraw, while the
-  Library reuses unchanged rows, avoids work for closed song menus, and prepares
-  artist pages with less repeated work. Artist and album pages stay current.
-  See [page lookahead](docs/contributing/design-notes/Web%20client.md#page-lookahead).
+  Library reuses unchanged rows and navigation controls, avoids work for closed
+  song menus, and prepares artist pages with less repeated work. Artist and album
+  pages stay current. See
+  [page lookahead](docs/contributing/design-notes/Web%20client.md#page-lookahead)
+  and [navigation reuse](docs/contributing/design-notes/Web%20client.md#playback-independent-navigation).
 - Minimize **Up next** to see just the next queued song or the latest play.
   Expand it to see the full list. On small screens, the queue stays above the
   player even when the controls wrap.

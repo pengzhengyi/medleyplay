@@ -1,5 +1,7 @@
 """The songs API: splitting an album file into songs, editing them by id, and unsplitting."""
 
+import re
+from bisect import bisect_right
 from typing import Annotated
 
 from fastapi import APIRouter
@@ -10,7 +12,8 @@ from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.jobs import JobId
 from medleyplay.domain.segments import SegmentId, SongRow
 from medleyplay.domain.silences import Silences, SilenceState
-from medleyplay.domain.video_text import MAX_SONGS, Song
+from medleyplay.domain.song_list_fields import SongField, SongRole, SourceSpan
+from medleyplay.domain.video_text import MAX_SONGS, LineProblem, Song
 from medleyplay.web.deps import EventsDep, SignedInAccount, SilencesDep, SongsDep
 from medleyplay.web.details import AnsweredByOut
 from medleyplay.web.ids import RowId
@@ -108,7 +111,7 @@ class SongsOut(BaseModel):
 
 
 class ListIn(BaseModel):
-    """A pasted song list: one song a line, its time first or last."""
+    """A pasted song list: one song a line, with a start time and a title."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -123,11 +126,28 @@ class ListOut(BaseModel):
     songs: list[ListedSongOut]
 
 
+class EditorRangeOut(BaseModel):
+    """A half-open range of UTF-16 columns inside one displayed line."""
+
+    start: int
+    end: int
+
+
+class SongFieldOut(BaseModel):
+    """A field of one displayed line, labeled explicitly or inferred."""
+
+    line: int
+    role: SongRole
+    explicit: bool
+    range: EditorRangeOut
+
+
 class ProblemOut(BaseModel):
     """Why a line of a list is no song; with `line` `null`, why the list isn't one."""
 
     line: int | None
     message: str
+    range: EditorRangeOut | None
 
 
 class ListCheckOut(BaseModel):
@@ -135,6 +155,34 @@ class ListCheckOut(BaseModel):
 
     songs: list[ListedSongOut]
     problems: list[ProblemOut]
+    fields: list[SongFieldOut]
+
+
+class _EditorPositions:
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._starts = [0, *(match.end() for match in re.finditer(r"\r\n|\r|\n", text))]
+
+    def _range(self, span: SourceSpan) -> tuple[int, EditorRangeOut]:
+        line = bisect_right(self._starts, span.start)
+        prefix = self._text[self._starts[line - 1] : span.start]
+        content = self._text[span.start : span.end]
+        start = _utf16_length(prefix)
+        return line, EditorRangeOut(start=start, end=start + _utf16_length(content))
+
+    def field(self, field: SongField) -> SongFieldOut:
+        line, span = self._range(field.span)
+        return SongFieldOut(line=line, role=field.role, explicit=field.explicit, range=span)
+
+    def problem(self, problem: LineProblem) -> ProblemOut:
+        if problem.span is None:
+            return ProblemOut(line=problem.line, message=problem.message, range=None)
+        line, span = self._range(problem.span)
+        return ProblemOut(line=line, message=problem.message, range=span)
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le", errors="surrogatepass")) // 2
 
 
 class RemovedOut(BaseModel):
@@ -189,11 +237,11 @@ def check_list(
 ) -> ListCheckOut:
     """Check a song list as it is typed: its songs, and each line that isn't one, and why."""
     checked = service.check_list(TrackId(track_id), body.text)
+    positions = _EditorPositions(body.text)
     return ListCheckOut(
         songs=[_listed(song) for song in checked.songs],
-        problems=[
-            ProblemOut(line=problem.line, message=problem.message) for problem in checked.problems
-        ],
+        problems=[positions.problem(problem) for problem in checked.problems],
+        fields=[positions.field(field) for field in checked.fields],
     )
 
 

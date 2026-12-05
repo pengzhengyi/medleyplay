@@ -1,24 +1,27 @@
 /**
  * @file A song list typed as text, one song a line, checked by the server as it is typed.
  *
- * CodeMirror numbers the lines, colors each time and artist, offers the Library's
- * artists after a dash, and marks each line the server says is no song; the
- * problems are listed under it too, each moving to its line. The server reads the
- * list as a paste is read, so what checks clean here is what it takes; the editor
- * holding it saves the list once it checks clean.
+ * CodeMirror labels the fields the server identifies and underlines its errors.
+ * A problem below the editor moves to the text it describes.
  */
 
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, drawSelection, keymap, lineNumbers, placeholder } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { ListCheck, Song } from "../api";
+import type { ListCheck, Song, SongListField } from "../api";
+import { quoteSongField } from "../library/songList";
 import { type Words, useWords } from "../locale";
+import {
+  editorRange,
+  fieldDecorations,
+  fieldName,
+  showSongFields,
+  songFieldMarks,
+} from "./listEditorFields";
 
 /** How long typing pauses before the list is checked. */
 const CHECK_AFTER_MS = 350;
@@ -28,6 +31,15 @@ const PROBLEMS = new Set([
   "This line is too long for a song.",
   "This line has no time, such as 3:12.",
   "This line has no title.",
+  "This line has an invalid time. Use a time such as 3:12.",
+  "This line has more than one time.",
+  "This line has more than one title.",
+  "This line has more than one artist.",
+  "Label one text field: put title: or artist: before its value.",
+  "There are too many text fields. Use one title and at most one artist.",
+  "Finish the quoted field before the separator.",
+  "Use pipes or tabs, not both, on this line.",
+  "Remove this empty field.",
   "This starts before the song above.",
   "This starts less than a second after the song above.",
 ]);
@@ -66,33 +78,10 @@ function editorWords(t: Words) {
   ];
 }
 
-const TIME = /^(?:\d{1,2}:)?\d{1,3}:\d{2}(?![\d:])/u;
-const DASH = /^\s+[-–—]\s+|^\s*－\s*/u;
-
-/** A song line's parts: its time, its title, and after a dash, its artist. */
-const songLines = StreamLanguage.define<{ artist: boolean }>({
-  startState: () => ({ artist: false }),
-  token(stream, state) {
-    if (stream.sol()) {
-      state.artist = false;
-    }
-    if (stream.match(TIME)) {
-      return "number";
-    }
-    if (!state.artist && stream.match(DASH)) {
-      state.artist = true;
-      return "punctuation";
-    }
-    stream.next();
-    return state.artist ? "name" : "string";
-  },
-});
-
-const colors = HighlightStyle.define([
-  { tag: tags.number, class: "list-time" },
-  { tag: tags.punctuation, class: "list-dash" },
-  { tag: tags.name, class: "list-artist" },
-]);
+interface InspectedField {
+  readonly role: SongListField["role"];
+  readonly text: string;
+}
 
 export default function ListEditor({
   initial,
@@ -103,7 +92,7 @@ export default function ListEditor({
   /** The list to start from, such as the rows the editor holds. */
   readonly initial: string;
   readonly check: (text: string) => Promise<ListCheck>;
-  /** The artists to offer after a dash. */
+  /** The artists to offer after a dash or an artist label. */
   readonly artists: readonly string[];
   /** Told the songs each time the list checks clean, and `undefined` while it doesn't. */
   readonly onListed: (songs: readonly Song[] | undefined) => void;
@@ -114,6 +103,7 @@ export default function ListEditor({
   const [language] = useState(() => new Compartment());
   const [checked, setChecked] = useState<ListCheck | undefined>(undefined);
   const [failure, setFailure] = useState("");
+  const [inspected, setInspected] = useState<readonly InspectedField[]>();
   const checkLatest = useRef(check);
   useEffect(() => {
     checkLatest.current = check;
@@ -159,19 +149,26 @@ export default function ListEditor({
           // CodeMirror draws the caret, so beside the two-line example it stays one line tall.
           drawSelection(),
           keymap.of([...defaultKeymap, ...historyKeymap, ...completionKeymap]),
-          songLines,
-          syntaxHighlighting(colors),
+          songFieldMarks,
           lintGutter(),
           autocompletion({
             override: [
               (context) => {
-                const typed = context.matchBefore(/\s[-–—]\s[^\n]*/u);
+                const typed = context.matchBefore(
+                  /(?:^|[|\t])\s*artist:\s*[^|\t\n]*|\s[-–—]\s[^\n]*/iu,
+                );
                 if (typed === null) {
                   return null;
                 }
+                const prefix = /^(?:[|\t]?\s*artist:\s*|\s[-–—]\s)/iu.exec(typed.text)?.[0];
+                const labeled = prefix !== undefined && /artist:/iu.test(prefix);
                 return {
-                  from: typed.from + 3,
-                  options: artists.map((artist) => ({ label: artist, type: "text" })),
+                  from: typed.from + (prefix?.length ?? 0),
+                  options: artists.map((artist) => ({
+                    label: artist,
+                    type: "text",
+                    apply: labeled ? quoteSongField(artist) : artist,
+                  })),
                 };
               },
             ],
@@ -183,6 +180,7 @@ export default function ListEditor({
               version += 1;
               setChecked(undefined);
               setFailure("");
+              setInspected(undefined);
               clearTimeout(timer);
               timer = setTimeout(() => {
                 ask(update.view);
@@ -215,16 +213,32 @@ export default function ListEditor({
           editor.state,
           checked === undefined ? [] : diagnosticsOf(editor.state, checked, t),
         ),
+        { effects: showSongFields.of(fieldDecorations(editor.state, checked?.fields ?? [], t)) },
       );
   }, [checked, t]);
 
-  const toLine = (line: number) => {
+  const toProblem = (problem: ListCheck["problems"][number]) => {
     const editor = view.current;
-    if (editor !== null && line <= editor.state.doc.lines) {
-      const { from } = editor.state.doc.line(line);
-      editor.dispatch({ selection: { anchor: from }, scrollIntoView: true });
-      editor.focus();
-    }
+    if (editor === null || problem.line === null) return;
+    const range = editorRange(editor.state, problem.line, problem.range);
+    if (range === undefined) return;
+    editor.dispatch({ selection: { anchor: range.from }, scrollIntoView: true });
+    editor.focus();
+  };
+  const inspectLine = () => {
+    const editor = view.current;
+    if (editor === null) return;
+    const { state } = editor;
+    const line = state.doc.lineAt(state.selection.main.head).number;
+    setInspected(
+      (checked?.fields ?? []).flatMap((field) => {
+        if (field.line !== line) return [];
+        const range = editorRange(state, line, field.range);
+        return range === undefined
+          ? []
+          : [{ role: field.role, text: state.sliceDoc(range.from, range.to) }];
+      }),
+    );
   };
   // The songs to use once the list checks clean.
   const usable = checked?.problems.length === 0 ? checked.songs : undefined;
@@ -236,7 +250,10 @@ export default function ListEditor({
     <div className="list-editor">
       <p className="hint">
         {t(
-          "Write one song per line: start time, then title. To include the artist, use Title - Artist with a space on both sides of the hyphen. For example: 3:12 Night Drive - Blue Room.",
+          "Write one song per line with a start time and title. The artist is optional. For example: 3:12 Night Drive - Blue Room.",
+        )}{" "}
+        {t(
+          "For a different field order, separate fields with pipes or tabs and label unclear fields. For example: artist: Blue Room | 3:12 | Night Drive.",
         )}
       </p>
       <div ref={parent} className="list-editor-text" />
@@ -249,6 +266,23 @@ export default function ListEditor({
         )}
         {usable !== undefined && <span>{t("song_count", { count: usable.length })}</span>}
       </div>
+      {checked?.fields !== undefined && checked.fields.length > 0 && (
+        <div className="list-field-summary">
+          <button type="button" className="link-button" onClick={inspectLine}>
+            {t("Inspect line fields")}
+          </button>
+          <span role="status">
+            {inspected !== undefined &&
+              (inspected.length === 0
+                ? t("No fields identified on this line.")
+                : inspected
+                    .map(({ role, text }) =>
+                      t("{{field}}: {{value}}", { field: fieldName(role, t), value: text }),
+                    )
+                    .join("; "))}
+          </span>
+        </div>
+      )}
       {checked !== undefined && checked.problems.length > 0 && (
         <ul className="list-problems" aria-label={t("Problems")}>
           {checked.problems.map((problem, index) => (
@@ -260,7 +294,7 @@ export default function ListEditor({
                   type="button"
                   className="link-button"
                   onClick={() => {
-                    toLine(problem.line ?? 1);
+                    toProblem(problem);
                   }}
                 >
                   {t("Line {{number}}: {{problem}}", {
@@ -277,15 +311,12 @@ export default function ListEditor({
   );
 }
 
-/** The marks the editor shows for `answer`'s problems, each across its line. */
 function diagnosticsOf(state: EditorState, answer: ListCheck, t: Words): Diagnostic[] {
   return answer.problems.flatMap((problem) => {
-    if (problem.line === null || problem.line > state.doc.lines) {
-      return [];
-    }
-    const line = state.doc.line(problem.line);
-    return [
-      { from: line.from, to: line.to, severity: "error", message: problemOf(problem.message, t) },
-    ];
+    if (problem.line === null) return [];
+    const range = editorRange(state, problem.line, problem.range);
+    return range === undefined
+      ? []
+      : [{ ...range, severity: "error", message: problemOf(problem.message, t) }];
   });
 }

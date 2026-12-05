@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **Status: implemented.** This note describes how the server answers its largest
-> reads, the songs and the artist names, from a cache that a database revision
+> reads, the songs and the artist names, from a cache that a revision per table
 > keeps true, says "not changed" when a browser already holds the answer, and runs
 > the reads that build an answer one at a time. Making the web client ask less
 > often is a separate step that builds on this one.
@@ -39,10 +39,12 @@ answer cheaply, once per change, and never let two heavy builds fight.
 
 - [x] **Cheaper builds:** the artist names ask for the active Jobs once, not once
       per name, and the songs are serialized once, not twice.
-- [x] A **database revision** that changes whenever a write changes rows, whichever
-      service makes it, and never for a write that changes none.
+- [x] A **database revision for each table** that changes whenever a write changes
+      that table's rows, whichever service makes it, and never for a write that
+      changes none.
 - [x] **Cached answers** for `GET /api/tracks` and `GET /api/artist-names`: built
-      once per revision, kept as JSON bytes and as gzip bytes, and sent as they are.
+      again only once a table their build read changes, kept as JSON bytes and as
+      gzip bytes, and sent as they are.
 - [x] An **ETag** on each cached answer, and **304 Not Modified** when a request's
       `If-None-Match` holds it, without building anything.
 - [x] **gzip** for a cached answer when the request accepts it.
@@ -82,38 +84,66 @@ Each change is measured on its own, so the pull request shows what it bought.
 
 The server is the only process that writes the database
 ([Architecture](Architecture.md#processes)); Jobs return results and the server
-applies them. So the server can notice every change itself.
+applies them. So the server can notice every change itself, table by table.
 
 ```mermaid
 sequenceDiagram
   participant S as A service
+  participant Q as SQLite
   participant P as Connection pool
   participant R as DatabaseRevision
   S->>P: check out a connection (note its total_changes)
-  S->>S: reads and writes, commit
+  S->>Q: prepare a statement
+  Q-->>R: the authorizer: reads track, writes favorite
+  S->>Q: run it, commit
+  Q-->>R: total_changes grew, so favorite changed
   S->>P: check the connection back in
-  P->>R: bump, if total_changes grew
+  P->>R: move favorite's revision
 ```
 
+- **SQLite names the tables.** When SQLite prepares a statement, it asks the
+  connection's authorizer about each table the statement reads or writes,
+  including the tables a foreign key action deletes from or sets to null. The
+  revision installs an authorizer on each connection the first time it is lent.
 - **Counted by rows changed.** SQLite counts, per connection, every row inserted,
-  updated, or deleted (`total_changes`). The pool notes the count when it hands a
-  connection out and compares when it takes it back; the revision changes only if
-  rows did. So the Job runner's update of waiting Jobs, which runs every second and
-  usually changes nothing, leaves the revision alone, and every way of writing
+  updated, or deleted (`total_changes`). Around each statement the revision
+  compares the count; only a statement that changed rows marks the tables it
+  writes as changed. So the Job runner's update of waiting Jobs, which runs every
+  second and usually changes nothing, moves nothing, and every way of writing
   counts: ORM, Core, `text()`, insert-or-update, and batches.
-- **Bumped once, after the commit.** A Session returns its connection when its
-  transaction ends, after the commit is visible. An answer is labeled with the
-  revision read *before* its build, so an answer that missed a commit carries a
-  revision that is already gone and the next request rebuilds. Reads take no
-  snapshot (the driver reads outside a transaction), so the ten reads of one build
-  may see different moments; the same rule makes that safe.
-- **An invalidated connection bumps.** Its count can't be read, so the revision
-  changes anyway.
-- **A boot mark.** The revision starts at zero with each server start, so the ETag
-  also holds a random mark chosen at start. An ETag from before a restart never
-  matches.
+- **Moved once, after the commit.** A Session returns its connection when its
+  transaction ends, after the commit is visible. Each changed table moves by one,
+  and so does `value`, the whole database's revision.
+- **Every statement is prepared afresh.** Python's `sqlite3` keeps a cache of
+  prepared statements, and SQLite asks nothing about a statement taken from it.
+  `make_engine` turns that cache off. A `GET /api/tracks` build runs 15
+  statements and took the same 0.2 s either way. A statement the authorizer still
+  wasn't asked about counts as reading, and if it changed rows as writing, every
+  table.
+- **An invalidated connection** moves every table. Its count can't be read.
+- **Rows changed outside a watched statement,** such as by a statement that
+  raised partway, move every table too.
 - **The rule it relies on:** no code holds a connection across a commit. Only the
   migration does, and it runs before the server serves.
+
+### What a build read
+
+`DatabaseRevision.read(build)` runs a build and returns, with its result, the
+`Basis` it stands on: each table the build read on its own thread, at the revision
+that table had *before* the build began. `stands(basis)` is true while none of
+those tables has moved since.
+
+- **Recorded, not declared.** The authorizer notes each table read while a build
+  runs. A new query in a build needs no list kept up to date by hand.
+- **Labeled before the build,** so a build that missed a commit stands on a
+  revision already gone, and the next request builds again. Reads take no
+  snapshot (the driver reads outside a transaction), so the reads of one build may
+  see different moments; the same rule makes that safe.
+- **Its own thread only.** Another request's reads, on another thread, are never
+  added.
+- **What a build depends on beyond the database** goes in the answer's key, as
+  Online does for the songs. A build that reads state kept in memory, which no
+  table holds, can't stand on a table's revision.
 
 ## Cached answers
 
@@ -122,14 +152,14 @@ server sends.
 
 | Read | Key | Depends on beyond the database |
 | --- | --- | --- |
-| `GET /api/tracks` | revision, Account, Online | The Account's own state; whether the Mode is Online, which decides what can play |
-| `GET /api/artist-names` | revision | Nothing |
+| `GET /api/tracks` | Account, Online | The Account's own state; whether the Mode is Online, which decides what can play |
+| `GET /api/artist-names` | none | Nothing |
 
 ```mermaid
 flowchart TD
   A[Request] --> B{If-None-Match matches the current ETag?}
   B -- yes --> C[304, no body]
-  B -- no --> D{Cached for the key?}
+  B -- no --> D{Cached for the key, and its tables unchanged?}
   D -- yes --> F[Send cached bytes]
   D -- "no, being built" --> W[Wait for that build]
   D -- no --> E[Take the heavy-read lock, build]
@@ -138,8 +168,10 @@ flowchart TD
   W --> F
 ```
 
-- **Built under the revision read before the build,** so an answer is never
-  labeled newer than the rows it holds. Online is read once, before the build too,
+- **Kept while the tables its build read stand,** at their revisions from before
+  the build, so an answer is never labeled newer than the rows it holds. A sign-in,
+  a play, or a Job finishing leaves every answer that never read their tables
+  alone. Online is read once, before the build too,
   with `CatalogService.online()`, and handed to `list_tracks(…, online=…)`, so the
   key and the answer agree even if the Mode changes meanwhile.
 - **Bytes, not models.** The answer is serialized once, under the lock, then sent
@@ -149,15 +181,16 @@ flowchart TD
 - **Headers,** on a 200 and a 304 alike: `ETag`, `Cache-Control: private,
   no-cache` (a browser may keep it, but asks each time), and `Vary:
   Accept-Encoding`.
-- **The ETag names the key:** the boot mark, the revision, the Account, and
-  Online, hashed into one weak tag that both encodings share. Two Accounts on one
-  browser never share a 304.
+- **The ETag names the key and the bytes,** hashed into one weak tag that both
+  encodings share. Two Accounts on one browser never share a 304, and a rebuild
+  with the same bytes, on this server or after a restart, keeps the tag.
 - **One answer per place:** one entry per read, Account, and Online, replaced
-  when a newer revision is built. An older revision's answer is never needed
-  again, so nothing older is kept.
+  when a build begun later finishes. An older answer is never needed again, so
+  nothing older is kept.
 - **Concurrent misses build once.** A request that misses registers its build
   before it takes the lock; a second request for the same key waits on that build,
-  outside the lock, and sends the same bytes.
+  outside the lock, and sends the same bytes. If a table that build read changed
+  while it waited, it builds again instead.
 - **Signing out** answers with `Clear-Site-Data: "cache"`, so a shared browser
   keeps no songs of the Account that left.
 
@@ -197,7 +230,8 @@ Rejected alternatives:
 
 | Type | Where | Responsibility |
 | --- | --- | --- |
-| `DatabaseRevision` | `persistence/revision.py` | The revision and the boot mark; `watch(engine)` registers the pool events that bump it |
+| `DatabaseRevision` | `persistence/revision.py` | A revision per table and one for the whole database; `watch(engine)` registers the pool and statement events that move them; `read(build)` and `stands(basis)` |
+| `Basis` | `persistence/revision.py` | The tables a build read, at their revisions before it began |
 | `CachedAnswers` | `web/cached.py` | One answer per key, built once, kept as JSON and gzip bytes; answers a request with 304, cached bytes, or a fresh build |
 | `heavy_read` | `web/cached.py` | A context manager over the process-wide lock that heavy builds hold; raises `HeavyReadReenteredError` if taken twice by one thread |
 | `JobService.active_targets` | `application/jobs.py` | The targets of a kind's waiting, queued, and running Jobs, in one query |
@@ -226,13 +260,15 @@ model serializes.
 
 | Case | Behavior |
 | --- | --- |
-| A write commits while an answer is built | The answer keeps the older revision; the next request misses and rebuilds |
-| A write changes no rows | No bump |
+| A write commits while an answer is built | If the build read that table, the answer stands on its older revision and the next request rebuilds |
+| A write changes rows only in tables the build never read | The answer is kept |
+| Deleting a row deletes or clears others through a foreign key | Those tables move too |
+| A write changes no rows | Nothing moves |
 | A build raises | Nothing is cached, the lock is released, waiters get the error, and it answers as before |
 | The Mode goes Online or Offline | A new key, so a new answer; no database write needed |
-| An Account changes its own favorite or rating | Rows change: the revision changes for every Account |
+| An Account changes its own favorite or rating | Rows change: the songs are built again for every Account |
 | A setting changes how songs show | Rows change, so the same |
-| The server restarts | A new boot mark: every earlier ETag misses |
+| The server restarts | Answers are built again; one with the same bytes keeps its ETag and answers 304 |
 | `If-None-Match` holds several tags | Any one matching gives 304 |
 | `If-None-Match: *` | 304: the answer always exists |
 | The request doesn't accept gzip | The plain bytes |
@@ -244,15 +280,22 @@ model serializes.
   delete, a Core `update()`, an insert-or-update, and a batch insert, each once its
   connection returns; not for a select, a pragma, or an update that matches no
   rows; and after a rollback that changed rows, and for an invalidated connection.
+  A read stands while only other tables change, and falls once a table it read
+  changes, through each of those writes or a foreign key action; a statement that
+  changed nothing leaves its table alone though its unit wrote elsewhere; reads on
+  another thread aren't recorded; and with Python's statement cache on, a read or
+  write the authorizer wasn't asked about counts as every table.
 - **`CachedAnswers`:** a miss builds once and a hit doesn't build; two concurrent
-  misses build once, and the builder and the waiter never deadlock; a changed
-  revision, Account, or Online builds anew and replaces the older answer; a build
+  misses build once, and the builder and the waiter never deadlock; a waiter whose
+  build a change overtook builds again; a changed table, Account, or Online builds
+  anew and replaces the older answer; each cached read is kept across a write to a
+  table its build never read; a build
   that raises caches nothing and reaches its waiters; the Mode changing during a
   build keeps the key and the answer in agreement.
 - **HTTP behavior,** through the routes: the ETag and headers on a 200 and a 304;
   304 for a matching `If-None-Match` and for `*`, and 200 after a favorite
-  changes; gzip only when accepted; two Accounts never sharing an ETag; a
-  restart's new boot mark; cached bytes equal to the model's serialization;
+  changes; gzip only when accepted; two Accounts never sharing an ETag; cached
+  bytes equal to the model's serialization;
   signing out clearing the cache.
 - **`heavy_read`:** two heavy builds started together never overlap, observed with
   events, not timing; taking it twice raises; each heavy read leaves the revision
@@ -301,8 +344,6 @@ conditional reads were about 6 to 8 ms in the repeat trials.
 
 ## Open questions
 
-- **The name.** *Database revision* says what it counts: any change of rows, not
-  only the catalog's. Your call if another name reads better.
 - **gzip for other JSON answers.** Only the two cached answers get it here.
   Compressing every JSON answer needs a middleware that skips audio, covers, and
   the event stream. Worth it after the client step, if measurements show it.

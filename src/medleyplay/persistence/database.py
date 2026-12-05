@@ -28,9 +28,10 @@ def make_engine(url: str) -> Engine:
     """Return an engine whose every connection enforces foreign keys and waits on locks.
 
     A file database also switches to write-ahead logging, so readers never block the
-    one writer.
+    one writer. Each statement is prepared afresh, never taken from Python's statement
+    cache, so the database revision sees which tables it reads and writes.
     """
-    engine = create_engine(url, connect_args={"check_same_thread": False})
+    engine = create_engine(url, connect_args={"check_same_thread": False, "cached_statements": 0})
     uses_file = engine.url.database not in {None, "", ":memory:"}
 
     @event.listens_for(engine, "connect")

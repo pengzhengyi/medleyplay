@@ -839,6 +839,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Library stays quick while other things happen: the server builds a list,
+  such as the songs or the artist names, again only once something it is built
+  from changes, not after any write at all. In a library of 20,000 songs, the
+  songs came back in 6 ms after another device signed in, rather than 2.4 s.
 - `--name` selects only a running server. Use `--as NAME` at launch or a
   saved profile to name the next run. Old Library aliases no longer select
   a server; the CLI leaves their local registry untouched.

@@ -725,6 +725,82 @@ test("wrapped artist credits leave Up next reachable in a short desktop window",
   await expect(nowPlaying.getByRole("region", { name: "Up next" })).toBeInViewport();
 });
 
+test("Now Playing centers the volume slider between Up next and Lyrics", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await play(page, "Alpha");
+  await player(page).getByRole("button", { name: "Open Now Playing" }).click();
+  const nowPlaying = page.getByRole("dialog", { name: "Now Playing" });
+  const upNext = nowPlaying.getByRole("button", { name: "Up next", exact: true });
+  const volume = nowPlaying.getByRole("slider", { name: "Volume", exact: true });
+  const lyrics = nowPlaying.getByRole("button", { name: "Lyrics", exact: true });
+  await expect(volume).toBeVisible();
+
+  for (const [width, height] of [
+    [1440, 900],
+    [320, 900],
+    [1024, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const [left, slider, right, row] = await Promise.all([
+      upNext.boundingBox(),
+      volume.boundingBox(),
+      lyrics.boundingBox(),
+      nowPlaying.locator(".np-extras").boundingBox(),
+    ]);
+    if (!left || !slider || !right || !row) throw new Error("Missing Now Playing controls.");
+
+    expect(slider.width).toBeGreaterThanOrEqual(48);
+    expect(left.x + left.width).toBeLessThan(slider.x);
+    expect(slider.x + slider.width).toBeLessThan(right.x);
+    expect(left.width).toBe(right.width);
+    expect(left.height).toBe(right.height);
+    expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
+    const center = slider.x + slider.width / 2;
+    expect(Math.abs(center - (row.x + row.width / 2))).toBeLessThanOrEqual(1);
+    expect(Math.abs(center - (left.x + right.x + right.width) / 2)).toBeLessThanOrEqual(1);
+  }
+
+  await upNext.focus();
+  for (const control of [
+    nowPlaying.getByRole("button", { name: "Volume down" }),
+    volume,
+    nowPlaying.getByRole("button", { name: "Volume up" }),
+    lyrics,
+  ]) {
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+  }
+});
+
+test("Now Playing keeps Up next and Lyrics on opposite sides when volume is device-controlled", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, "volume", {
+      get: () => 1,
+      set: () => undefined,
+    });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await play(page, "Alpha");
+  await player(page).getByRole("button", { name: "Open Now Playing" }).click();
+  const nowPlaying = page.getByRole("dialog", { name: "Now Playing" });
+  const upNext = nowPlaying.getByRole("button", { name: "Up next", exact: true });
+  const lyrics = nowPlaying.getByRole("button", { name: "Lyrics", exact: true });
+  await expect(nowPlaying.getByRole("slider", { name: "Volume", exact: true })).toHaveCount(0);
+
+  const [left, right, row] = await Promise.all([
+    upNext.boundingBox(),
+    lyrics.boundingBox(),
+    nowPlaying.locator(".np-extras").boundingBox(),
+  ]);
+  if (!left || !right || !row) throw new Error("Missing Now Playing controls.");
+
+  expect(Math.abs(left.x - row.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(right.x + right.width - (row.x + row.width))).toBeLessThanOrEqual(1);
+  expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
+});
+
 test("with no lyrics, Now Playing says so level with the player, mirroring the cover", async ({
   page,
 }) => {
@@ -786,6 +862,7 @@ test("Now Playing keeps the lyrics close beside the cover, and Up next opens ove
 
   const upNext = nowPlaying.getByRole("region", { name: "Up next" });
   await expect(upNext).toBeVisible();
+  await upNext.getByRole("tab", { name: "Up next", exact: true }).click({ trial: true });
   const after = await stillBox(column);
   const queue = await upNext.boundingBox();
   const columnRight = (before?.x ?? 0) + (before?.width ?? 0);

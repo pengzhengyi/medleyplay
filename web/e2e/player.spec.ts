@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect as baseExpect, test } from "@playwright/test";
 
 import type { Track } from "../src/api";
+import { artistIdOf } from "../src/testing/tracks";
 
 // Playback runs on the audio clock, which a busy machine slows; waits allow for that.
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -691,6 +692,37 @@ test("Now Playing, opened from the player's cover, pauses the song from its own 
   await nowPlaying.getByRole("button", { name: "Pause" }).click();
 
   await expect.poll(async () => (await audioState(page)).playing).toBe(false);
+});
+
+test("wrapped artist credits leave Up next reachable in a short desktop window", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 560 });
+  const artists = [
+    "Earth, Wind & Fire",
+    "The Band",
+    "Esperanza Spalding",
+    "The West Coast All Stars",
+  ];
+  const tracks = (await (await request.get("/api/tracks")).json()) as Track[];
+  await page.route("**/api/tracks", (route) =>
+    route.fulfill({
+      json: tracks.map((track) =>
+        track.title === "Alpha"
+          ? { ...track, artist: artists.join(" / "), artists, artist_ids: artists.map(artistIdOf) }
+          : track,
+      ),
+    }),
+  );
+  await play(page, "Alpha");
+  await player(page).getByRole("button", { name: "Open Now Playing" }).click();
+  const nowPlaying = page.getByRole("dialog", { name: "Now Playing" });
+
+  await expect(nowPlaying.getByRole("link", { name: "The West Coast All Stars" })).toBeVisible();
+  await nowPlaying.getByRole("button", { name: "Up next", exact: true }).click({ timeout: 5000 });
+
+  await expect(nowPlaying.getByRole("region", { name: "Up next" })).toBeInViewport();
 });
 
 test("with no lyrics, Now Playing says so level with the player, mirroring the cover", async ({

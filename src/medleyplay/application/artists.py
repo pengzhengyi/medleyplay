@@ -29,7 +29,7 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
-from sqlalchemy import delete, select
+from sqlalchemy import Nullable, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
@@ -947,7 +947,12 @@ def _known(db: Session, *, only: str | None = None) -> dict[str, KnownArtist]:
     """
     alias_rows = select(ArtistAliasRow).order_by(ArtistAliasRow.name)
     artists = (
-        select(ArtistRow, LibraryArtistRow.id, LibraryArtistProfileRow, ArtistHouseholdRow)
+        select(
+            ArtistRow,
+            Nullable(LibraryArtistRow.id),
+            Nullable(LibraryArtistProfileRow),
+            Nullable(ArtistHouseholdRow),
+        )
         .outerjoin(LibraryArtistRow, LibraryArtistRow.musicbrainz_id == ArtistRow.id)
         .outerjoin(
             LibraryArtistProfileRow, LibraryArtistProfileRow.artist_id == LibraryArtistRow.id

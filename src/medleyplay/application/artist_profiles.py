@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import Nullable, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -33,7 +33,9 @@ class ArtistProfile:
 def profiles_of(db: Session) -> dict[str, ArtistProfile]:
     """Read Library artists with household values or a MusicBrainz link."""
     rows = db.execute(
-        select(LibraryArtistRow.id, LibraryArtistRow.musicbrainz_id, LibraryArtistProfileRow)
+        select(
+            LibraryArtistRow.id, LibraryArtistRow.musicbrainz_id, Nullable(LibraryArtistProfileRow)
+        )
         .outerjoin(
             LibraryArtistProfileRow, LibraryArtistProfileRow.artist_id == LibraryArtistRow.id
         )

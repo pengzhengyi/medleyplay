@@ -667,7 +667,7 @@ def _move(db: Session, key: str, from_id: str, to_id: str) -> None:
         .values(artist_id=to_id)
     )
     rows = db.scalars(select(TrackArtistRow).where(TrackArtistRow.artist_id == from_id))
-    for row in rows:
-        if artist_key(row.written) == key:
-            row.artist_id = to_id
+    for credit in rows:
+        if artist_key(credit.written) == key:
+            credit.artist_id = to_id
     db.flush()

@@ -702,7 +702,7 @@ test("wrapped artist credits leave Up next reachable in a short desktop window",
   const artists = [
     "Earth, Wind & Fire",
     "The Band",
-    "Esperanza Spalding",
+    "Esperanza and Friends",
     "The West Coast All Stars",
   ];
   const tracks = (await (await request.get("/api/tracks")).json()) as Track[];

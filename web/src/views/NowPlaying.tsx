@@ -274,38 +274,40 @@ export function NowPlaying({
               steps={albumSteps(player.queue, tracks, nowPlaying, position)}
             />
             <div className="np-extras">
-              {canSetVolume() && (
-                <VolumeControl
-                  volume={player.volume}
-                  muted={player.muted}
-                  onVolume={player.setVolume}
-                />
-              )}
-              <button
-                type="button"
-                className={lyricsOpen ? "icon np-lyrics-toggle on" : "icon np-lyrics-toggle"}
-                aria-label={t("Lyrics")}
-                aria-pressed={lyricsOpen}
-                title={lyricsOpen ? t("Hide the lyrics") : t("Show the lyrics")}
-                onClick={() => {
-                  setLyricsHidden(lyricsOpen);
-                }}
-              >
-                <QuotesIcon weight={lyricsOpen ? "fill" : "regular"} aria-hidden />
-              </button>
-              <Hint name={t("Up next")} keys={keys.queue}>
+              <div className="np-extra-controls">
+                <Hint name={t("Up next")} keys={keys.queue}>
+                  <button
+                    ref={upNextButton}
+                    type="button"
+                    className={queueOpen ? "icon np-queue-toggle on" : "icon np-queue-toggle"}
+                    aria-label={t("Up next")}
+                    aria-expanded={queueOpen}
+                    aria-controls="now-playing-queue"
+                    onClick={onToggleQueue}
+                  >
+                    <QueueIcon weight={queueOpen ? "bold" : "regular"} aria-hidden />
+                  </button>
+                </Hint>
+                {canSetVolume() && (
+                  <VolumeControl
+                    volume={player.volume}
+                    muted={player.muted}
+                    onVolume={player.setVolume}
+                  />
+                )}
                 <button
-                  ref={upNextButton}
                   type="button"
-                  className={queueOpen ? "icon np-queue-toggle on" : "icon np-queue-toggle"}
-                  aria-label={t("Up next")}
-                  aria-expanded={queueOpen}
-                  aria-controls="now-playing-queue"
-                  onClick={onToggleQueue}
+                  className={lyricsOpen ? "icon np-lyrics-toggle on" : "icon np-lyrics-toggle"}
+                  aria-label={t("Lyrics")}
+                  aria-pressed={lyricsOpen}
+                  title={lyricsOpen ? t("Hide the lyrics") : t("Show the lyrics")}
+                  onClick={() => {
+                    setLyricsHidden(lyricsOpen);
+                  }}
                 >
-                  <QueueIcon weight={queueOpen ? "bold" : "regular"} aria-hidden />
+                  <QuotesIcon weight={lyricsOpen ? "fill" : "regular"} aria-hidden />
                 </button>
-              </Hint>
+              </div>
               {queueOpen && (
                 <div ref={upNext} className="np-up-next">
                   <QueuePanel

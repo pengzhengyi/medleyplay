@@ -391,7 +391,9 @@ and the full views are in [Web client](Web%20client.md).
     mark lists the same songs for the keyboard, so Tab passes the card by.
   - **The volume** steps a tenth with each of its buttons, and its bar sets it
     once let go. Each browser keeps its own. On iOS, where only the device sets
-    the volume, the control doesn't show.
+    the volume, the control doesn't show. In Now Playing, **Up next** sits
+    on the left and **Lyrics** on the right. The volume slider stays centered
+    and gets its own row when the three controls don't fit together.
   - **Previous** restarts the Track after its first three seconds, and goes to
     the previous Track before that.
   - **A Track that is preparing** shows *Preparing*; the client polls its Job,

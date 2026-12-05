@@ -388,7 +388,7 @@ remain available outside the artist dialog.
   none says *No lyrics for this song*; nothing shows while they are read.
 - **The line sung now in the player,** under the artist, in the accent color;
   nothing between lines or for plain lyrics.
-- **The *Lyrics* button** beside Up next in Now Playing shows or hides both, and this
+- **The *Lyrics* button** on the right in Now Playing shows or hides both, and this
   browser remembers it; they show until it is pressed. Pressed while Up next is open,
   it shows the lyrics in its place.
 - **Which song's:** the song playing, a song of a file playing whole too, whose time

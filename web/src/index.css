@@ -8901,20 +8901,47 @@ kbd {
 }
 
 .np-extras {
-  display: flex;
   position: relative;
+  container: now-playing-extras / inline-size;
+}
+
+.np-extras:has(> .np-up-next) {
+  z-index: 3;
+}
+
+.np-extra-controls {
+  display: grid;
+  grid-template-areas: "queue volume lyrics";
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 1rem;
 }
 
+.np-queue-toggle {
+  grid-area: queue;
+}
+
 .np-extras .volume {
-  flex: 1;
+  grid-area: volume;
+  min-width: 0;
 }
 
 .now-playing .np-extras .volume input {
   flex: 1;
   width: auto;
+  min-width: 0;
+}
+
+.np-lyrics-toggle {
+  grid-area: lyrics;
+}
+
+@container now-playing-extras (width < 17rem) {
+  .np-extra-controls:has(> .volume) {
+    grid-template-areas:
+      "queue . lyrics"
+      "volume volume volume";
+  }
 }
 
 .np-queue-toggle,
@@ -9115,13 +9142,18 @@ kbd {
 
 @media (height <= 40rem) and (width > 48rem) {
   .np-stage {
-    --np-column: min(24rem, 42dvh, 42vw);
+    --np-extras-min: 17rem;
+    --np-column: min(24rem, max(42dvh, var(--np-extras-min)), 42vw);
   }
 
   .np-main {
     --np-width: min(24rem, 100%, 42dvh);
 
     gap: 0.75rem;
+  }
+
+  .now-playing .np-main > .np-extras {
+    width: min(100%, max(var(--np-width), var(--np-extras-min)));
   }
 }
 
@@ -10119,7 +10151,7 @@ button.playing-kind[data-pinned] {
   .queue-compact .history-play,
   .player :is(.open-now-playing, .queue-toggle),
   .player .now button:is(.heart, .more),
-  .now-playing :is(.np-top, .np-extras) > button.icon,
+  .now-playing :is(.np-top, .np-extra-controls) > button.icon,
   .now-playing .np-actions button.icon,
   :is(.player, .now-playing) .volume button.icon {
     flex-shrink: 0;
@@ -10248,7 +10280,7 @@ button.playing-kind[data-pinned] {
     height: 3rem;
   }
 
-  .np-extras {
+  .np-extra-controls {
     gap: 0.4rem;
   }
 

@@ -186,11 +186,36 @@ jobs:
       - name: Check (typecheck, lint, style, format, unit tests)
         run: npm run check
 
-      - name: Build
-        run: npm run build
+  web_build:
+    name: Build web player
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the web player
+        working-directory: web
+        run: npm ci && npm run build
+
+      - name: Upload the web player
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-player
+          path: src/medleyplay/web/client/
+          if-no-files-found: error
+          retention-days: 14
 
   frontend_e2e:
     name: Frontend E2E
+    needs: web_build
     runs-on: ubuntu-latest
 
     defaults:
@@ -200,6 +225,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Download the web player
+        uses: actions/download-artifact@v8
+        with:
+          name: web-player
+          path: src/medleyplay/web/client/
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -225,9 +256,11 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
 
       - name: End-to-end tests (Playwright)
+        env:
+          MEDLEYPLAY_E2E_PREBUILT_CLIENT: "1"
         run: npm run e2e
 
-      # The tests built the client into the package; the wheel must carry it.
+      # Verify that the wheel carries the same player the browser tests used.
       - name: Check the package holds the client
         working-directory: .
         run: |
@@ -247,6 +280,7 @@ jobs:
 
   accessibility:
     name: Frontend accessibility
+    needs: web_build
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -257,6 +291,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Download the web player
+        uses: actions/download-artifact@v8
+        with:
+          name: web-player
+          path: web/.cache/accessibility-client/
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -281,6 +321,8 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
 
       - name: Run accessibility journeys
+        env:
+          MEDLEYPLAY_E2E_PREBUILT_CLIENT: "1"
         run: npm run e2e:a11y
 
       - name: Require each accessibility scenario to pass
@@ -307,17 +349,19 @@ jobs:
   frontend:
     name: Frontend
     if: always()
-    needs: [frontend_quality, frontend_e2e, compatibility, accessibility]
+    needs: [web_build, frontend_quality, frontend_e2e, compatibility, accessibility]
     runs-on: ubuntu-latest
 
     steps:
       - name: Verify every frontend lane passed
         env:
+          BUILD_RESULT: ${{ needs.web_build.result }}
           QUALITY_RESULT: ${{ needs.frontend_quality.result }}
           E2E_RESULT: ${{ needs.frontend_e2e.result }}
           COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
           ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
         run: |
+          test "$BUILD_RESULT" = "success"
           test "$QUALITY_RESULT" = "success"
           test "$E2E_RESULT" = "success"
           test "$COMPATIBILITY_RESULT" = "success"
@@ -325,6 +369,7 @@ jobs:
 
   compatibility:
     name: Compatibility (${{ matrix.lane }})
+    needs: web_build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -361,6 +406,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Download the web player
+        uses: actions/download-artifact@v8
+        with:
+          name: web-player
+          path: ${{ runner.os == 'Windows' && 'web/.cache/compatibility-client/' || 'src/medleyplay/web/client/' }}
+
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
@@ -394,6 +445,7 @@ jobs:
 
       - name: Run compatibility smoke tests
         env:
+          MEDLEYPLAY_E2E_PREBUILT_CLIENT: "1"
           PROJECTS: ${{ matrix.projects }}
           CASES: ${{ matrix.cases }}
         run: |

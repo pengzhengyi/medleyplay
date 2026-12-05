@@ -153,9 +153,10 @@ npm run e2e                        # Playwright end-to-end tests
 ```
 
 `npm run dev` forwards `/api` to a server you start yourself with
-`uv run medleyplay serve`. `npm run check` is the gate CI runs for the **Frontend
-quality** job; the **Frontend E2E** job runs `npm run e2e`, which builds the client
-and starts the real server, so it needs `uv sync --locked` first. The server runs
+`uv run medleyplay serve`. The **Frontend quality** job runs `npm run check`.
+**Frontend E2E**, accessibility, and browser compatibility use one player build
+from the same CI run. Locally, `npm run e2e` builds the player and starts the
+real server, so run `uv sync --locked` first. The server runs
 on port 4174 over a fresh data folder and generated music in `web/.cache/e2e`. A second
 server, on port 4175, has the test plugin `tube` answer for Bilibili, for the tests that add
 music from links; neither server contacts a site. When an end-to-end test

@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { SIGNED_IN } from "./e2e/accessibility/fixtures";
+import { withPlayerBuild } from "./e2e/player-build";
 
 const baseURL = "http://127.0.0.1:4181";
 
@@ -33,8 +34,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command:
-      "npm run build -- --outDir .cache/accessibility-client && uv run --locked --project .. python e2e/serve.py",
+    command: withPlayerBuild(
+      "uv run --locked --project .. python e2e/serve.py",
+      ".cache/accessibility-client",
+    ),
     env: { MEDLEYPLAY_E2E_ACCESSIBILITY: "1", MEDLEYPLAY_E2E_LOCAL_ONLY: "1" },
     url: `${baseURL}/api/setup`,
     reuseExistingServer: false,

@@ -851,9 +851,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opened sooner.
 - Shorter waits when choosing a song in Up next or a song list, including songs
   within an album. Playback requests start before the queue redraw, while the
-  Library reuses unchanged rows, avoids work for closed song menus, and prepares
-  artist pages with less repeated work. Artist and album pages stay current.
-  See [page lookahead](docs/contributing/design-notes/Web%20client.md#page-lookahead).
+  Library reuses unchanged rows and navigation controls, avoids work for closed
+  song menus, and prepares artist pages with less repeated work. Artist and album
+  pages stay current. See
+  [page lookahead](docs/contributing/design-notes/Web%20client.md#page-lookahead)
+  and [navigation reuse](docs/contributing/design-notes/Web%20client.md#playback-independent-navigation).
 - Minimize **Up next** to see just the next queued song or the latest play.
   Expand it to see the full list. On small screens, the queue stays above the
   player even when the controls wrap.

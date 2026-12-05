@@ -2,13 +2,6 @@
  * @file The signed-in page: the views, the search, the queue, and the player.
  */
 
-import {
-  CloudSlashIcon,
-  DeviceMobileSpeakerIcon,
-  GithubLogoIcon,
-  KeyboardIcon,
-  WaveformIcon,
-} from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -56,7 +49,6 @@ import {
   sameCoverPlace,
 } from "../library/views";
 import { current, repeatAfter, upNext } from "../player/queue";
-import { checkable, offlineBecause } from "../mode";
 import { usePlayer } from "../player/usePlayer";
 import { usePlaybackMode } from "../player/usePlaybackMode";
 import { useSleepTimer } from "../player/useSleepTimer";
@@ -67,7 +59,6 @@ import { useFormattingLocale, useWords } from "../locale";
 import { learnLayout, openAccount, useBindings } from "../shortcuts";
 import { AddToPlaylist } from "./AddToPlaylist";
 import { AskAiAgain } from "./AskAiAgain";
-import { CheckNetwork } from "./CheckNetwork";
 import { AddFile } from "./AddFile";
 import { AddLink } from "./AddLink";
 import { VideoLookups } from "./VideoLookups";
@@ -77,23 +68,21 @@ import { EditDetails } from "./EditDetails";
 import { LazyPart } from "./LazyPart";
 import type { AiAsk, SilenceFinder } from "./EditSongs";
 import { LibrarySkeleton } from "./LibrarySkeleton";
+import { LibraryHeader } from "./LibraryHeader";
 import { NowPlaying } from "./NowPlaying";
 import { DeviceWindow, LyricsEditor, PRELOADED, SongsEditor } from "./parts";
-import { AccountMenu, Nav } from "./Nav";
+import { Nav } from "./Nav";
 import { PlayOn } from "./PlayOn";
 import { PlayerBar } from "./PlayerBar";
 import { QueuePanel } from "./QueuePanel";
-import { SearchBox } from "./SearchBox";
 import { HoldForShortcuts, ShortcutList } from "./ShortcutList";
 import { type ShortcutHandlers, Shortcuts } from "./Shortcuts";
 import { REPEATS, shuffleSaid } from "./playModes";
-import { ThemeSwitch } from "./ThemeSwitch";
-import { WaitingDevices } from "./WaitingDevices";
 import { type LibraryTrackActions, useLibraryTrackActions } from "./useLibraryTrackActions";
+import { useLibraryNavigationActions } from "./useLibraryNavigationActions";
 import { CurrentView } from "./Views";
 import { AiSetUpContext } from "./aiSetUp";
 import { DeviceManagement, useDeviceManagement } from "./deviceManagement";
-import { Hint } from "./Hint";
 import { setRailCollapsed, setRailMinimized, useRailCollapsed, useRailMinimized } from "../rail";
 import { choice } from "../storedChoice";
 
@@ -867,6 +856,32 @@ export function Library({
       if (!(failure instanceof ApiError && failure.deviceRefusal)) onSignedOut();
     });
   };
+  const navigationActions = useLibraryNavigationActions({
+    onLookUp: (link) => {
+      openVideo(library.lookUpLink(link));
+    },
+    onModeChecked: (mode) => {
+      library.modeChecked(mode);
+      setStillSince(mode.online ? null : mode.since);
+    },
+    onOpenDevices: () => {
+      setListening(true);
+    },
+    onOpenShortcuts: () => {
+      setListingShortcuts(true);
+    },
+    onSignOut: signOut,
+    onToggleRail: () => {
+      setRailCollapsed(!railCollapsed);
+    },
+    onMinimizeRail: () => {
+      setRailMinimized(!railMinimized);
+    },
+  });
+  const navigationAccount = useMemo(
+    () => ({ name: account.display_name, onSignOut: navigationActions.onSignOut }),
+    [account.display_name, navigationActions.onSignOut],
+  );
 
   const page = (
     <div
@@ -890,103 +905,33 @@ export function Library({
       >
         {t("Skip to main content")}
       </a>
-      <header ref={top} className="top">
-        <h1>
-          <a className="wordmark" href={hrefOf({ view: "library" })} aria-label="medleyplay">
-            <WaveformIcon weight="bold" aria-hidden />
-            <span className="wordmark-name">medleyplay</span>
-          </a>
-        </h1>
-        <SearchBox
-          route={route}
-          admin={admin}
-          providers={library.providers}
-          onLookUp={(link) => {
-            openVideo(library.lookUpLink(link));
-          }}
-          tracks={tracks}
-          links={links}
-        />
-        <div className="header-notices">
-          {library.mode !== null && !library.mode.online && (
-            <span className="mode-note">
-              <a
-                className="mode-note-link"
-                href={hrefOf({ view: "settings" })}
-                title={t("See the network in Settings")}
-              >
-                <CloudSlashIcon weight="bold" aria-hidden />
-                <span>
-                  {t(stillSince === library.mode.since ? "Still offline" : "Offline")}
-                  <span className="why">
-                    {t(": {{reason}}", { reason: t(offlineBecause(library.mode) ?? "") })}
-                  </span>
-                </span>
-              </a>
-              {checkable(library.mode) && (
-                <CheckNetwork
-                  onChecked={(mode) => {
-                    library.modeChecked(mode);
-                    setStillSince(mode.online ? null : mode.since);
-                  }}
-                />
-              )}
-            </span>
-          )}
-          {account.role === "admin" && <WaitingDevices waiting={library.waitingDevices} />}
-        </div>
-        <ThemeSwitch />
-        <button
-          ref={devicesButton}
-          type="button"
-          className="icon listen-button"
-          aria-label={t("Devices")}
-          title={t("Devices")}
-          onClick={() => {
-            setListening(true);
-          }}
-        >
-          <DeviceMobileSpeakerIcon weight="regular" aria-hidden />
-        </button>
-        <Hint name={t("Keyboard shortcuts")} keys={keys.help}>
-          <button
-            type="button"
-            className="icon keys-button"
-            aria-label={t("Keyboard shortcuts")}
-            onClick={() => {
-              setListingShortcuts(true);
-            }}
-          >
-            <KeyboardIcon weight="regular" aria-hidden />
-          </button>
-        </Hint>
-        <span className="header-account">
-          <AccountMenu account={{ name: account.display_name, onSignOut: signOut }} />
-        </span>
-        <a
-          className="icon"
-          href="https://github.com/pengzhengyi/medleyplay"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t("View medleyplay on GitHub (opens in a new tab)")}
-          title={t("View medleyplay on GitHub (opens in a new tab)")}
-        >
-          <GithubLogoIcon aria-hidden />
-        </a>
-      </header>
+      <LibraryHeader
+        headerRef={top}
+        devicesButtonRef={devicesButton}
+        route={route}
+        admin={admin}
+        providers={library.providers}
+        tracks={tracks}
+        links={links}
+        mode={library.mode}
+        stillSince={stillSince}
+        waitingDevices={library.waitingDevices}
+        helpKeys={keys.help}
+        account={navigationAccount}
+        onLookUp={navigationActions.onLookUp}
+        onModeChecked={navigationActions.onModeChecked}
+        onOpenDevices={navigationActions.onOpenDevices}
+        onOpenShortcuts={navigationActions.onOpenShortcuts}
+      />
       <Nav
         route={route}
         toDo={toDo}
         downloading={library.downloading.length}
         collapsed={railCollapsed}
         minimized={railMinimized}
-        onToggle={() => {
-          setRailCollapsed(!railCollapsed);
-        }}
-        onMinimize={() => {
-          setRailMinimized(!railMinimized);
-        }}
-        account={{ name: account.display_name, onSignOut: signOut }}
+        onToggle={navigationActions.onToggleRail}
+        onMinimize={navigationActions.onMinimizeRail}
+        account={navigationAccount}
       />
       <main id="library-content" ref={content} tabIndex={-1}>
         {library.error !== "" && <p role="alert">{library.error}</p>}

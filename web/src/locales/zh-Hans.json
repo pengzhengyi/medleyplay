@@ -1353,6 +1353,7 @@
   "Find artist photos": "查找艺人照片",
   "Find album covers": "查找专辑封面",
   "Link artist names": "关联艺人名称",
+  "Credited as {{name}}": "曲目署名：{{name}}",
   "Nothing to clean up. Names that could be tidied or linked to one artist, and long files to split into songs, show here.": "暂无待整理内容。待整理或待关联的艺人名称，以及可拆分为歌曲的长音频文件会显示在这里。",
   "Clean up sections": "整理分类",
   "Go to {{section}}, {{pending}} waiting": "前往「{{section}}」，{{pending}} 项待处理",

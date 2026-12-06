@@ -307,6 +307,8 @@ class ArtistName:
     """What an AI model last recommended for the name, while it isn't linked."""
     artist_ids: tuple[str, ...] = ()
     """The Library's artists the name names, its first first; several when artists share it."""
+    shown_as: str | None = None
+    """The display name when one Library artist uses the credit."""
 
 
 @dataclass(frozen=True)
@@ -350,7 +352,11 @@ class ArtistService:
     def names(self) -> ArtistNames:
         """Return every artist and album artist name Tracks show, and what is known of each."""
         with self._units() as db:
-            shown = _names_shown(db)
+            credit_rows = db.execute(
+                select(TrackArtistRow.track_id, TrackArtistRow.written, TrackArtistRow.artist_id)
+                .distinct()
+                .order_by(TrackArtistRow.track_id)
+            ).all()
             links = {row.key: row for row in db.scalars(select(ArtistLinkRow))}
             searches = {row.key: row for row in db.scalars(select(ArtistSearchRow))}
             recommended = {row.key: row for row in db.scalars(select(ArtistRecommendationRow))}
@@ -364,15 +370,22 @@ class ArtistService:
         known_by = _known_by(artists, {row.artist_id for row in links.values()})
         written: dict[str, Counter[str]] = {}
         tracks: dict[str, set[int]] = {}
-        for track_id, name, _, _ in shown:
+        active: dict[str, set[str]] = {}
+        counted: set[tuple[int, str]] = set()
+        for track_id, name, artist_id in credit_rows:
             key = artist_key(name)
-            written.setdefault(key, Counter())[name] += 1
+            credit = (track_id, name)
+            if credit not in counted:
+                written.setdefault(key, Counter())[name] += 1
+                counted.add(credit)
             tracks.setdefault(key, set()).add(track_id)
+            active.setdefault(key, set()).add(artist_id)
         read = _Read(links, searches, artists, known_by, recommended, finding)
         found = [
             replace(
                 self._name_of(key, forms.most_common(1)[0][0], len(tracks[key]), read),
                 artist_ids=library.get(key, ()),
+                shown_as=_active_display_name(active[key], profiles),
             )
             for key, forms in written.items()
         ]
@@ -680,6 +693,13 @@ class ArtistService:
     def _changed(self) -> None:
         if self._on_change is not None:
             self._on_change("catalog")
+
+
+def _active_display_name(active: set[str], profiles: dict[str, ArtistProfile]) -> str | None:
+    if len(active) != 1:
+        return None
+    profile = profiles.get(next(iter(active)))
+    return None if profile is None else profile.shown_as
 
 
 def _complete(db: Session, job: Job, result: FoundArtistsResult, *, clock: Clock) -> None:

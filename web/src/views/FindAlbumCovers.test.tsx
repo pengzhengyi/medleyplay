@@ -348,6 +348,7 @@ describe("finding album covers in Clean up", () => {
     );
 
     const editor = await screen.findByRole("dialog", { name: "Add album cover" });
+    expect(editor).toHaveAccessibleDescription("Help! 2 songs");
     expect(within(editor).getByRole("tab", { name: "Upload" })).toHaveAttribute(
       "aria-selected",
       "true",

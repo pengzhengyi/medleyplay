@@ -75,6 +75,27 @@ describe("an album's cover on its page", () => {
     expect(await screen.findByRole("dialog", { name: "Replace album cover" })).toBeVisible();
   });
 
+  it("does not count an unsplit album file as one song when replacing its cover", async () => {
+    serve({});
+    const file = trackOf(1, "Live at Home", { kind: "album", cover: "live.jpg" });
+    render(
+      <AlbumAbout
+        album="Live at Home"
+        artist="Trio"
+        songs={[file]}
+        file={file}
+        cover="live.jpg"
+        onUse={vi.fn()}
+        onUpload={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Replace album cover…" }));
+
+    const editor = await screen.findByRole("dialog", { name: "Replace album cover" });
+    expect(editor).toHaveAccessibleDescription("Live at Home");
+  });
+
   it("sets an image uploaded on every song of the album", async () => {
     serve({ [FANTASY_COVERS]: { body: { ...UNKNOWN_COVERS, due: false } } });
     const onUpload = vi.fn(() => Promise.resolve("new-cover"));

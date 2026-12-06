@@ -149,6 +149,7 @@ describe("editing an album of songs of their own", () => {
     const editor = await pictureEditor();
 
     await userEvent.click(editor.getByRole("tab", { name: "MusicBrainz" }));
+    expect(editor.getByText("2 songs")).toBeVisible();
     const found = await editor.findByRole("region", { name: "Covers on MusicBrainz" });
     const [, second] = within(found).getAllByRole("button", { name: /^Use the cover of/u });
     await userEvent.click(second ?? found);

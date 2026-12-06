@@ -10,6 +10,7 @@
 import { type ReactNode, useRef, useState } from "react";
 
 import { type Track, coverUrl } from "../api";
+import { albumSongCountOf } from "../library/views";
 import { useWords } from "../locale";
 import { Cover } from "./Cover";
 import type { CoverAlbum } from "./PictureEditor";
@@ -18,13 +19,14 @@ import { PictureFrame } from "./PictureFrame";
 import { SuggestedCover } from "./SuggestedCover";
 
 /**
- * The album `album` by `artist`: `songs` are what its cover is set on, its songs or its one
- * file, and `cover` the one shown. Without `onUse` and `onUpload` the cover is only shown.
+ * The album `album` by `artist`: its cover is set on `file` if it is one file, or on `songs`.
+ * Without `onUse` and `onUpload` the cover is only shown.
  */
 export function AlbumAbout({
   album,
   artist,
   songs,
+  file,
   cover,
   onUse,
   onUpload,
@@ -34,6 +36,7 @@ export function AlbumAbout({
   readonly album: string;
   readonly artist: string;
   readonly songs: readonly Track[];
+  readonly file?: Track | undefined;
   readonly cover: string | null;
   readonly onUse?:
     ((songs: readonly Track[], cover: string, subject: CoverAlbum) => Promise<void>) | undefined;
@@ -60,7 +63,8 @@ export function AlbumAbout({
       {art}
     </PictureFrame>
   );
-  const editable = onUse !== undefined && onUpload !== undefined && songs.length > 0;
+  const target = file === undefined ? songs : [file];
+  const editable = onUse !== undefined && onUpload !== undefined && target.length > 0;
   return (
     <section ref={about} tabIndex={-1} className="album-about" aria-label={t("About the album")}>
       {!editable ? (
@@ -70,7 +74,7 @@ export function AlbumAbout({
           album={album}
           artist={artist}
           fallback={framed}
-          onUse={(chosen) => onUse(songs, chosen, { album, artist })}
+          onUse={(chosen) => onUse(target, chosen, { album, artist })}
           onChange={() => {
             setReplacing(true);
           }}
@@ -86,11 +90,12 @@ export function AlbumAbout({
             of: album,
             shown: cover,
             album: { album, artist },
+            songCount: albumSongCountOf(songs),
             pictured: { kind: "album", album, artist },
             upload: async (image) => {
-              await onUpload(songs, image, { album, artist });
+              await onUpload(target, image, { album, artist });
             },
-            use: (chosen) => onUse(songs, chosen, { album, artist }),
+            use: (chosen) => onUse(target, chosen, { album, artist }),
           }}
           onClose={() => {
             setReplacing(false);

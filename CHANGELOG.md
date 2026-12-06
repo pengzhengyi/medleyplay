@@ -1095,6 +1095,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Click or tap outside the playing album's song list to close it in the
+  player bar or Now Playing. The list opens where it fits and scrolls if
+  there is not enough room for every song.
+
 - An open album page follows its songs to the new name after a rename, even
   when the edit comes from another window. If its songs split into different
   albums and none remain, the page returns to Albums.

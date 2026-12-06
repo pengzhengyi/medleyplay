@@ -1,4 +1,6 @@
-import { type Locator, expect, test } from "@playwright/test";
+import { type APIRequestContext, type Locator, type Page, expect, test } from "@playwright/test";
+
+import type { Track } from "../src/api";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 844 } });
 
@@ -97,6 +99,129 @@ test("touching Settings controls does not require scrolling the page sideways", 
   await expectTouchTarget(appearance);
   await appearance.tap();
   await expect(appearance).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a tap outside the album song list closes it in the player and Now Playing", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get("/api/tracks");
+  await expect(response).toBeOK();
+  const tracks = (await response.json()) as Track[];
+  await page.route("**/api/tracks", (route) =>
+    route.fulfill({
+      json: tracks.map((track) =>
+        track.title === "Alpha"
+          ? { ...track, album: "Evening album", kind: "album", kind_reason: "named" }
+          : track,
+      ),
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Alpha", exact: true }).tap();
+  const player = page.getByRole("region", { name: "Player" });
+  const nowPlaying = page.getByRole("dialog", { name: "Now Playing" });
+  const lyrics = nowPlaying.getByRole("button", { name: "Lyrics", exact: true });
+  for (const place of [player, nowPlaying]) {
+    if (place === nowPlaying) {
+      await player.getByRole("button", { name: "Open Now Playing" }).tap();
+    }
+    const mark = place.getByRole("button", { name: /^Album: Evening album/u });
+    const list = place.getByRole("region", { name: "Songs of Evening album" });
+    await mark.tap();
+    await expect(list).toBeVisible();
+    await list.getByText("One file, not yet split into its songs.").tap();
+    await expect(list).toBeVisible();
+
+    const outside =
+      place === player ? page.getByRole("heading", { name: "Library", exact: true }) : lyrics;
+    await outside.tap();
+
+    await expect(mark).toHaveAttribute("aria-expanded", "false");
+    await expect(list).toHaveCount(0);
+  }
+  await expect(nowPlaying).toBeVisible();
+  await expect(lyrics).toHaveAttribute("aria-pressed", "false");
+});
+
+async function openAlbumSongList(page: Page, request: APIRequestContext, songCount: number) {
+  const response = await request.get("/api/tracks");
+  await expect(response).toBeOK();
+  const file = ((await response.json()) as Track[]).find((track) => track.title === "Alpha");
+  if (file === undefined) throw new Error("Missing Alpha fixture.");
+  const ready = await request.post(`/api/tracks/${String(file.id)}/playback`);
+  await expect(ready).toBeOK();
+  const playback: unknown = await ready.json();
+  const album = "Evening album";
+  const length = Math.floor(60_000 / songCount);
+  await page.route("**/api/tracks", (route) =>
+    route.fulfill({
+      json: [
+        { ...file, album, kind: "album", kind_reason: "named", split: true },
+        ...Array.from({ length: songCount }, (_, index) => ({
+          ...file,
+          id: 90001 + index,
+          title: `Song ${String(index + 1)}`,
+          album,
+          track_number: index + 1,
+          duration_ms: length,
+          segment_of: file.id,
+          segment_start_ms: index * length,
+        })),
+      ],
+    }),
+  );
+  await page.route("**/api/tracks/*/playback", (route) => route.fulfill({ json: playback }));
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = () => Promise.resolve();
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/#/albums");
+  await page.getByRole("button", { name: "Play every album" }).tap();
+  const player = page.getByRole("region", { name: "Player" });
+  await player.getByRole("button", { name: "Open Now Playing" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Now Playing" });
+  const mark = dialog.getByRole("button", { name: /^Album: Evening album/u });
+  await mark.tap();
+  return { mark, list: dialog.getByRole("region", { name: `Songs of ${album}` }) };
+}
+
+test("the album song list flips when only the other side fits", async ({ page, request }) => {
+  const { mark, list } = await openAlbumSongList(page, request, 5);
+  await expect(list).toBeInViewport({ ratio: 1 });
+  const [button, popup] = await Promise.all([mark.boundingBox(), list.boundingBox()]);
+  if (button === null || popup === null) throw new Error("Missing album list bounds.");
+  expect(popup.y + popup.height).toBeLessThan(button.y);
+  await expect(list.getByRole("button", { name: /^Song 5, /u })).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 1280, height: 1024 });
+  await expect
+    .poll(async () => {
+      const [markBox, listBox] = await Promise.all([mark.boundingBox(), list.boundingBox()]);
+      return markBox !== null && listBox !== null && listBox.y > markBox.y + markBox.height;
+    })
+    .toBe(true);
+  await expect(list).toBeInViewport({ ratio: 1 });
+});
+
+test("a long album song list fits the window and can scroll to its last song after resizing", async ({
+  page,
+  request,
+}) => {
+  const { mark, list } = await openAlbumSongList(page, request, 30);
+  await expect(list).toBeInViewport({ ratio: 1 });
+  const last = list.getByRole("button", { name: /^Song 30, /u });
+  await expect(last).not.toBeInViewport();
+
+  await page.setViewportSize({ width: 320, height: 540 });
+  await expect(list).toBeInViewport({ ratio: 1 });
+  const before = await list.evaluate((node) => node.scrollTop);
+  await last.scrollIntoViewIfNeeded();
+
+  expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(before);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(mark).toBeInViewport({ ratio: 1 });
+  await expect(mark).toHaveAttribute("aria-expanded", "true");
 });
 
 test("Now Playing gives the volume its own row when enlarged text makes the controls too wide", async ({

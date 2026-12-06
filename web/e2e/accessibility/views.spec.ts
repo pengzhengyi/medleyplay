@@ -1,5 +1,7 @@
 /** @file Accessibility checks for browsing, account errors, and dialog states. */
 
+// cspell:ignore filechooser
+
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { scan } from "./scan";

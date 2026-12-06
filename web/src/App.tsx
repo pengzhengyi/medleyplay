@@ -135,6 +135,7 @@ export function App() {
   return (
     <Hints>
       <Library
+        key={account.id}
         account={account}
         connection={connection}
         onSignedOut={() => {

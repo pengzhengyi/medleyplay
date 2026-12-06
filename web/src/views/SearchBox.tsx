@@ -121,6 +121,7 @@ function tokensOf(text: string): { readonly tokens: readonly Token[]; readonly w
 }
 
 export interface SearchBoxHandle {
+  readonly focus: () => void;
   /** Focus global search in Bilibili mode without submitting or leaving the view. */
   readonly openBilibili: () => void;
 }
@@ -136,6 +137,8 @@ export function SearchBox({
   admin,
   providers,
   onLookUp,
+  lookupError,
+  onSearchEdited,
   tracks = [],
   links,
 }: {
@@ -144,6 +147,8 @@ export function SearchBox({
   readonly admin: boolean;
   readonly providers: readonly string[];
   readonly onLookUp: (link: string) => void;
+  readonly lookupError?: string | undefined;
+  readonly onSearchEdited?: (() => void) | undefined;
   readonly tracks?: readonly Track[];
   readonly links?: ArtistLinks | undefined;
 }) {
@@ -169,6 +174,7 @@ export function SearchBox({
   const tagsId = useId();
   const nameId = useId();
   const panelId = useId();
+  const lookupErrorId = useId();
   // Whether the suggestions show, as typing opens them; whether the tags are listed instead.
   const [suggesting, setSuggesting] = useState(false);
   const [helping, setHelping] = useState(false);
@@ -209,6 +215,7 @@ export function SearchBox({
     readonly field: Field | undefined;
     readonly query: string;
   }) => {
+    onSearchEdited?.();
     setTokens(next.tokens);
     setField(next.field);
     setQuery(next.query);
@@ -243,6 +250,7 @@ export function SearchBox({
   /** Empty the box, tags and all. */
   const clear = () => {
     if (settings !== undefined) {
+      onSearchEdited?.();
       setQuery("");
       close();
     } else {
@@ -301,6 +309,7 @@ export function SearchBox({
 
   /** Leave the search for `to`, emptying the box. */
   const leaveFor = (to: Route) => {
+    onSearchEdited?.();
     clearTimeout(settling.current);
     close();
     // The search shown stays the one seen, so the box doesn't fill again before it goes.
@@ -314,6 +323,7 @@ export function SearchBox({
 
   /** Search `place`, the Library or a site, with `typed` in the box and no tags. */
   const searchIn = (place: string, typed = "", { showResults = true } = {}) => {
+    onSearchEdited?.();
     setChosen(place);
     setTokens([]);
     setField(undefined);
@@ -327,6 +337,9 @@ export function SearchBox({
     );
   };
   useImperativeHandle(ref, () => ({
+    focus: () => {
+      box.current?.focus();
+    },
     openBilibili: () => {
       if (!providers.includes("bilibili")) return;
       box.current?.focus();
@@ -460,6 +473,8 @@ export function SearchBox({
           : [...completed, ...suggested]
         : [];
   const open = options.length > 0;
+  const noSettings = settings !== undefined && suggesting && !open;
+  const lookupAlert = !open && !noSettings ? lookupError : undefined;
   // The option pointed at, while the options still hold it.
   const pointed = active < options.length ? active : -1;
 
@@ -536,6 +551,7 @@ export function SearchBox({
               name="scope"
               checked={scope === LIBRARY}
               onChange={() => {
+                onSearchEdited?.();
                 setChosen(LIBRARY);
               }}
             />
@@ -549,6 +565,7 @@ export function SearchBox({
                 name="scope"
                 checked={scope === provider}
                 onChange={() => {
+                  onSearchEdited?.();
                   setChosen(provider);
                 }}
               />
@@ -639,16 +656,21 @@ export function SearchBox({
             }
             // The tags sit in the label too; they describe the box, and don't name it.
             aria-labelledby={nameId}
-            aria-describedby={tagged ? tagsId : undefined}
+            aria-describedby={
+              [tagged ? tagsId : "", lookupAlert ? lookupErrorId : ""].filter(Boolean).join(" ") ||
+              undefined
+            }
             value={query}
             placeholder={placeholder}
             onChange={(event) => {
               const text = event.currentTarget.value;
               if (!tagging) {
+                onSearchEdited?.();
                 setQuery(text);
                 return;
               }
               if (!tagged && settingsWords(text) !== undefined) {
+                onSearchEdited?.();
                 clearTimeout(settling.current);
                 setQuery(text);
                 setHelping(false);
@@ -821,9 +843,14 @@ export function SearchBox({
           onChoose={choose}
         />
       )}
-      {settings !== undefined && suggesting && !open && (
+      {noSettings && (
         <div className="search-panel" role="status">
           {t("No matching settings.")}
+        </div>
+      )}
+      {lookupAlert && (
+        <div className="search-panel search-lookup-error" id={lookupErrorId} role="alert">
+          {lookupAlert}
         </div>
       )}
     </search>

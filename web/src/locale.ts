@@ -57,6 +57,8 @@ void words.use(initReactI18next).init({
       translation: {
         downloading_one: "{{count}} song downloading",
         downloading_other: "{{count}} songs downloading",
+        open_video_lookups_one: "{{count}} open video lookup",
+        open_video_lookups_other: "{{count}} open video lookups",
         devices_waiting_one: "{{count}} device waiting",
         devices_waiting_other: "{{count}} devices waiting",
         song_count_one: "{{count}} song",

@@ -56,7 +56,7 @@ test("a video lookup resumes from the old Find bookmark and stays dismissed", as
 
   const lookups = page.getByRole("region", { name: "Awaiting your choice" });
   const saved = lookups.getByRole("listitem").filter({ hasText: code });
-  await saved.getByRole("button", { name: "Choose parts" }).click();
+  await saved.getByRole("button", { name: "Review" }).click();
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
   await expect(dialog.getByRole("textbox", { name: "Title of part 1" })).toHaveValue(code);
   await dialog.getByRole("button", { name: "Close" }).click();
@@ -67,6 +67,70 @@ test("a video lookup resumes from the old Find bookmark and stays dismissed", as
   await expect(saved).toHaveCount(0);
   await expect(row(page, code)).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`a lookup can continue in the background without leaving the page at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const running = { id: 801, label: "BV1Xx41117Tz", state: "running", message: "", result: null };
+    let submitted = false;
+    let ready = false;
+    let submissions = 0;
+    await page.route("**/api/links/lookups", async (route) => {
+      if (route.request().method() === "POST") {
+        submitted = true;
+        submissions++;
+        await route.fulfill({ status: 202, json: running });
+      } else {
+        await route.fulfill({
+          json: submitted
+            ? [ready ? { ...running, state: "succeeded", label: "Night Drive" } : running]
+            : [],
+        });
+      }
+    });
+    await page.goto("/#/library");
+    await page.getByRole("radio", { name: "Bilibili" }).check();
+    const search = page.getByRole("combobox", { name: "Search" });
+    await search.fill(running.label);
+    await search.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Add from Bilibili" });
+    const background = dialog.getByRole("button", { name: "Continue in background" });
+    await expect(background).toBeInViewport({ ratio: 0.99 });
+
+    await background.press("Enter");
+
+    await expect(dialog).toBeHidden();
+    await expect(search).toBeFocused();
+    await expect(page).toHaveURL(/#\/library$/u);
+    const downloads = page.getByRole("link", { name: "Downloads, 1 open video lookup" });
+    await expect(downloads).toBeInViewport({ ratio: 0.99 });
+    await expect(downloads).toContainText("1");
+    await page.reload();
+    await downloads.click();
+    const choices = page.getByRole("region", { name: "Awaiting your choice" });
+    await expect(choices.getByRole("heading")).toBeFocused();
+    await expect(choices.getByRole("button", { name: "Cancel lookup" })).toBeVisible();
+
+    ready = true;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+    await expect(choices.getByText("Ready to review")).toBeVisible();
+    await expect(choices.getByRole("button", { name: "Review" })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(downloads).toContainText("1");
+    expect(submissions).toBe(1);
+
+    if (width === 1280) {
+      await page.getByRole("button", { name: "Minimize the rail" }).click();
+      await page.getByRole("button", { name: /^Downloads: choose a view/u }).click();
+      await page.getByRole("menuitem", { name: "Downloads, 1 open video lookup" }).press("Enter");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(choices.getByRole("heading")).toBeFocused();
+    }
+  });
+}
 
 test("on a phone, Downloads tabs scroll between the two visible action icons", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

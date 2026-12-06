@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { COMPATIBILITY_CLIENT, COMPATIBILITY_ZIP_SECONDS, SIGNED_IN } from "./e2e/fixtures";
+import { withPlayerBuild } from "./e2e/player-build";
 
 const clientOnly =
   process.platform === "win32" || process.env.MEDLEYPLAY_COMPAT_CLIENT_ONLY === "1";
@@ -50,8 +51,11 @@ export default defineConfig({
   ],
   webServer: {
     command: clientOnly
-      ? `npm run build -- --outDir ${COMPATIBILITY_CLIENT} && ${preview} --host 127.0.0.1 --port 4174 --strictPort`
-      : "npm run build && uv run --locked --project .. python e2e/serve.py",
+      ? withPlayerBuild(
+          `${preview} --host 127.0.0.1 --port 4174 --strictPort`,
+          COMPATIBILITY_CLIENT,
+        )
+      : withPlayerBuild("uv run --locked --project .. python e2e/serve.py"),
     env: {
       MEDLEYPLAY_E2E_LOCAL_ONLY: "1",
       MEDLEYPLAY_E2E_ZIP_SECONDS: String(COMPATIBILITY_ZIP_SECONDS),

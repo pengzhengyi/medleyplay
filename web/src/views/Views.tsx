@@ -117,7 +117,7 @@ export interface ViewProps {
   readonly retryDownload?: (jobId: number) => Promise<void>;
   readonly dismissFailedDownloads?: (ids: readonly number[]) => Promise<void>;
   readonly videoLookups?: ReactNode;
-  readonly onFindVideo?: ((link: string) => void) | undefined;
+  readonly onSearchBilibili?: (() => void) | undefined;
   /** The station playing, and a way to start one. */
   readonly station: Station;
   readonly accountId: number;
@@ -156,7 +156,7 @@ export interface ViewProps {
   readonly toDo?: number;
 }
 
-/** The view `route` names; each route is a view of its own, opening with no filters on. */
+/** The view `route` names; changing to another view clears the old view's filters. */
 export function CurrentView(given: ViewProps) {
   const t = useWords();
   const albumPositions = useMemo(() => new AlbumPositions(given.accountId), [given.accountId]);
@@ -195,6 +195,7 @@ function viewKey(route: Route, profiles: ArtistProfiles, links: ArtistLinks | un
   switch (route.view) {
     case "search":
     case "library":
+    case "downloads":
       return route.view;
     case "album":
       return hrefOf({ view: "album", artist: route.artist, name: route.name });
@@ -533,7 +534,7 @@ function viewOf(
     case "downloads":
       return (
         <DownloadsWorkspace
-          section={route.section}
+          route={route}
           tracks={props.tracks}
           catalog={given.tracks}
           playingId={props.playingId}
@@ -545,7 +546,7 @@ function viewOf(
           retryDownload={given.retryDownload}
           dismissFailedDownloads={given.dismissFailedDownloads}
           videoLookups={given.videoLookups}
-          onFindVideo={given.onFindVideo}
+          onSearchBilibili={given.onSearchBilibili}
         />
       );
     case "playlists":

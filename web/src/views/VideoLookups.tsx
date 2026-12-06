@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ApiError, type SavedVideoLookup } from "../api";
+import type { VideoLookupsStatus } from "../library/useLibrary";
 import { useWords } from "../locale";
 
 interface Actions {
@@ -13,19 +14,40 @@ interface Actions {
 /** Show only unresolved choices, without reading their parts until opened. */
 export function VideoLookups({
   rows,
+  status,
+  reload,
   ...actions
-}: Actions & { readonly rows: readonly SavedVideoLookup[] }) {
+}: Actions & {
+  readonly rows: readonly SavedVideoLookup[];
+  readonly status: VideoLookupsStatus;
+  readonly reload: () => void;
+}) {
   const t = useWords();
-  if (!rows.length) return null;
   return (
-    <section aria-label={t("Awaiting your choice")}>
-      <h3>{t("Awaiting your choice")}</h3>
-      <ul className="video-lookups">
-        {rows.map((row) => (
-          <LookupRow key={row.id} row={row} {...actions} />
-        ))}
-      </ul>
-    </section>
+    <>
+      {status === "loading" && (
+        <p className="hint" aria-busy="true">
+          {t("Reading video lookups…")}
+        </p>
+      )}
+      {status === "unavailable" && (
+        <p role="alert">
+          {t("Could not read video lookups.")}{" "}
+          <button type="button" className="text" onClick={reload}>
+            {t("Retry")}
+          </button>
+        </p>
+      )}
+      {rows.length > 0 ? (
+        <ul className="video-lookups">
+          {rows.map((row) => (
+            <LookupRow key={row.id} row={row} {...actions} />
+          ))}
+        </ul>
+      ) : (
+        status === "ready" && <p className="empty">{t("No unfinished video lookups.")}</p>
+      )}
+    </>
   );
 }
 

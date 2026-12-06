@@ -12,7 +12,7 @@ export const LIBRARY_GROUPS = ["album", "artist", "album_artist", "year", "genre
 
 export type LibraryGroup = (typeof LIBRARY_GROUPS)[number];
 
-const DOWNLOAD_SECTIONS = ["find", "saved", "storage"] as const;
+const DOWNLOAD_SECTIONS = ["downloading", "attention", "downloaded", "lookups"] as const;
 export type DownloadSection = (typeof DOWNLOAD_SECTIONS)[number];
 
 /** A view and what it shows. */
@@ -84,9 +84,13 @@ export function routeOf(hash: string): Route {
     case "clean-up":
       return { view: path };
     case "downloaded":
-      return { view: "downloads", section: "saved" };
+      return { view: "downloads", section: "downloaded" };
     case "downloads": {
-      const section = DOWNLOAD_SECTIONS.find((each) => each === params.get("section"));
+      const requested = params.get("section");
+      if (requested === "storage") return { view: "settings", section: "storage" };
+      if (requested === "saved") return { view: "downloads", section: "downloaded" };
+      if (requested === "find") return { view: "downloads", section: "lookups" };
+      const section = DOWNLOAD_SECTIONS.find((each) => each === requested);
       return section === undefined ? { view: "downloads" } : { view: "downloads", section };
     }
     case "settings": {

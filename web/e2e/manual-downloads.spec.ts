@@ -45,7 +45,7 @@ async function lookUp(page: Page, text: string) {
 const row = (page: Page, title: string) =>
   page.getByRole("row").filter({ has: page.getByRole("button", { name: title, exact: true }) });
 
-test("a video lookup resumes from Find after reload and stays dismissed", async ({ page }) => {
+test("a video lookup resumes from the old Find bookmark and stays dismissed", async ({ page }) => {
   const code = "BVresume";
   const dialog = await lookUp(page, `https://www.bilibili.com/video/${code}`);
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
@@ -63,12 +63,39 @@ test("a video lookup resumes from Find after reload and stays dismissed", async 
   await saved.getByRole("button", { name: "Dismiss" }).click();
   await expect(saved).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("link", { name: "Find", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(lookups.getByRole("heading", { name: "Awaiting your choice" })).toBeFocused();
   await expect(saved).toHaveCount(0);
   await expect(row(page, code)).toHaveCount(0);
+});
+
+test("on a phone, Downloads shortcuts scroll between the two visible action icons", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/downloads");
+  const shortcuts = page.getByRole("navigation", { name: "Downloads shortcuts" });
+  const search = shortcuts.getByRole("button", { name: "Search", exact: true });
+  const storage = shortcuts.getByRole("link", { name: "Inspect storage" });
+  const downloading = shortcuts.getByRole("link", { name: "Downloading", exact: true });
+  const downloaded = shortcuts.getByRole("link", { name: "Downloaded", exact: true });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(storage).toBeInViewport({ ratio: 1 });
+  await expect(search.getByText("Search", { exact: true })).toBeHidden();
+  await expect(storage.getByText("Inspect storage", { exact: true })).toBeHidden();
+  await expect(downloading).toBeInViewport({ ratio: 1 });
+  await expect(downloaded).not.toBeInViewport({ ratio: 0.99 });
+
+  await downloaded.focus();
+
+  await expect(downloaded).toBeInViewport({ ratio: 0.99 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(storage).toBeInViewport({ ratio: 1 });
+
+  await search.click();
+
+  await expect(page.getByRole("radio", { name: "Bilibili" })).toBeChecked();
+  await expect(page.getByRole("combobox", { name: "Search" })).toBeFocused();
+  await expect(page).toHaveURL(/#\/downloads$/u);
 });
 
 test("a Bilibili code opens the add dialog, and adding it makes a Track that downloads", async ({
@@ -128,7 +155,7 @@ test(
     const title = "Dismissed download fixture";
     await addBilibili(request, "https://www.bilibili.com/video/BVSignedIn", title, "Blue Room");
     await page.goto("/#/downloads");
-    await page.getByRole("button", { name: "Needs attention" }).click();
+    await page.getByRole("link", { name: "Action needed" }).click();
     await expect(row(page, title).getByRole("button", { name: /^Download failed/ })).toBeVisible();
 
     const library = await page.context().newPage();

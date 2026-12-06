@@ -3,6 +3,7 @@
 import dataclasses
 import time
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -375,6 +376,31 @@ def test_a_file_in_the_body_becomes_the_tracks_download_and_plays(site_client: T
     assert audio.content == TWO_SECONDS
     track = site_client.get(f"/api/tracks/{track_id}").json()
     assert (track["downloaded"], track["download_failed"]) == (True, False)
+
+
+def test_the_catalog_and_track_show_the_new_time_after_a_download_is_replaced(
+    site_client: TestClient, clock: FakeClock
+) -> None:
+    track_id = _failed_track(site_client)
+    before = site_client.get("/api/tracks").json()[0]
+    assert (before["downloaded"], before["downloaded_at"]) == (False, None)
+    clock.advance(timedelta(hours=1))
+    original = clock.now
+    assert _put(site_client, track_id, "night-drive.wav", TWO_SECONDS).status_code == 200
+    saved = site_client.get("/api/tracks")
+    assert datetime.fromisoformat(saved.json()[0]["downloaded_at"]) == original
+    clock.advance(timedelta(hours=2))
+
+    replaced = _put(site_client, track_id, "night-drive.wav", wav_bytes(Song(seconds=3)))
+    refreshed = site_client.get("/api/tracks", headers={"If-None-Match": saved.headers["etag"]})
+    individual = site_client.get(f"/api/tracks/{track_id}")
+
+    assert replaced.status_code == 200
+    assert refreshed.status_code == 200
+    (listed,) = refreshed.json()
+    assert listed["downloaded"]
+    assert datetime.fromisoformat(listed["downloaded_at"]) == clock.now
+    assert individual.json() == listed
 
 
 def test_a_file_sent_in_chunks_is_kept_whole(site_client: TestClient) -> None:

@@ -28,13 +28,14 @@ import { downloadFailureOf } from "../library/downloading";
 import { partLink } from "../library/otherWays";
 import { suggestedArtist, suggestedTitle, withoutTags } from "../library/suggest";
 import { type Words, useFormattingLocale, useWords } from "../locale";
-import { type Route, hrefOf } from "../routes";
+import { type Route, hrefOf, navigate } from "../routes";
 import { Modal } from "./Modal";
 import { OtherWays } from "./OtherWays";
 
 const MAX_PART_NUMBER = 9999;
 const BEST = "best";
 const LOOKUP_HELP = "Choose parts here or <find>choose parts later</find>.";
+const LOOKUPS = { view: "downloads", section: "lookups" } as const;
 type AlbumDestination =
   Extract<Route, { view: "album" }> | { readonly view: "library"; readonly focus: number };
 const WHY = {
@@ -190,7 +191,18 @@ export function AddLink({
                 i18nKey={LOOKUP_HELP}
                 defaults={LOOKUP_HELP}
                 components={{
-                  find: <a href={hrefOf({ view: "downloads", section: "find" })} onClick={close} />,
+                  find: (
+                    <a
+                      href={hrefOf(LOOKUPS)}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+                          return;
+                        event.preventDefault();
+                        close();
+                        navigate(LOOKUPS, { replace: location.hash === hrefOf(LOOKUPS) });
+                      }}
+                    />
+                  ),
                 }}
               />
             </p>

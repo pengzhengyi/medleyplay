@@ -64,6 +64,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -270,17 +271,46 @@ const DEFAULT_LAYOUT: Layout = {
 const MAX_COLUMN_WIDTH = 1600;
 // A column only filters and groups read; it is never shown.
 const NEVER_SHOWN: ColumnVisibilityState = { playable: false, kind: false };
+const layoutListeners = new Set<() => void>();
+let temporaryLayout: string | undefined;
 
-function savedLayout(): Layout {
+function savedLayout(): string | null {
+  if (temporaryLayout !== undefined) return temporaryLayout;
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(SAVED) ?? "null");
+    return localStorage.getItem(SAVED);
+  } catch {
+    return null;
+  }
+}
+
+function layoutOf(stored: string | null): Layout {
+  try {
+    const saved: unknown = JSON.parse(stored ?? "null");
     if (typeof saved === "object" && saved !== null && "visibility" in saved && "sizing" in saved) {
       return saved as Layout;
     }
   } catch {
-    // A layout this browser can't read or keep starts from the default.
+    // An unreadable saved layout starts from the default.
   }
   return DEFAULT_LAYOUT;
+}
+
+function followLayout(listener: () => void): () => void {
+  layoutListeners.add(listener);
+  return () => {
+    layoutListeners.delete(listener);
+  };
+}
+
+function changeLayout(change: (layout: Layout) => Layout): void {
+  const next = JSON.stringify(change(layoutOf(savedLayout())));
+  try {
+    localStorage.setItem(SAVED, next);
+    temporaryLayout = undefined;
+  } catch {
+    temporaryLayout = next;
+  }
+  for (const listener of layoutListeners) listener();
 }
 
 /** Where this browser keeps whether the table's folds start open or folded. */
@@ -303,14 +333,6 @@ function saveFolds(folds: Folds): void {
     localStorage.setItem(FOLDS, folds);
   } catch {
     // Best effort: the next visit folds as it would by default.
-  }
-}
-
-function saveLayout(layout: Layout): void {
-  try {
-    localStorage.setItem(SAVED, JSON.stringify(layout));
-  } catch {
-    // Best effort: the next visit starts from the default.
   }
 }
 
@@ -397,10 +419,8 @@ export const TrackTable = memo(function TrackTable({
   const words = useWords();
   const locale = useFormattingLocale();
   const added = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);
-  const [layout, setLayout] = useState(savedLayout);
-  useEffect(() => {
-    saveLayout(layout);
-  }, [layout]);
+  const stored = useSyncExternalStore(followLayout, savedLayout);
+  const layout = useMemo(() => layoutOf(stored), [stored]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [grouping, setGrouping] = useState<GroupingState>([]);
   // Folds start as *Expand all* or *Collapse all* last chose in this browser; until one
@@ -494,13 +514,13 @@ export const TrackTable = memo(function TrackTable({
     onGroupingChange: setGrouping,
     onExpandedChange: setExpanded,
     onColumnVisibilityChange: (change) => {
-      setLayout((now) => ({
+      changeLayout((now) => ({
         ...now,
         visibility: typeof change === "function" ? change(now.visibility) : change,
       }));
     },
     onColumnSizingChange: (change) => {
-      setLayout((now) => ({
+      changeLayout((now) => ({
         ...now,
         sizing: typeof change === "function" ? change(now.sizing) : change,
       }));
@@ -511,6 +531,7 @@ export const TrackTable = memo(function TrackTable({
   // The rows scroll with the page, so the virtualizer needs where they start on it.
   const body = useRef<HTMLTableSectionElement>(null);
   const [top, setTop] = useState(0);
+  const hasTracks = tracks.length > 0;
   useEffect(() => {
     const element = body.current;
     if (element === null || typeof ResizeObserver === "undefined") {
@@ -523,7 +544,7 @@ export const TrackTable = memo(function TrackTable({
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [hasTracks]);
   const virtual = useWindowVirtualizer({
     count: rows.length,
     estimateSize: () => ROW_HEIGHT,

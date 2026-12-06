@@ -61,6 +61,7 @@ import { querySaid } from "../library/query";
 import { type Words, useWords } from "../locale";
 import { type Route, hrefOf, navigate } from "../routes";
 import { AlbumAbout } from "./AlbumAbout";
+import { AdaptiveCover, ArtworkGroup, PrefetchedArtwork } from "./AdaptiveArtwork";
 import { AlbumGallery } from "./AlbumGallery";
 import { AlbumList } from "./AlbumList";
 import { AlbumPositions } from "./albumWindow";
@@ -189,11 +190,13 @@ export function CurrentView(given: ViewProps) {
       {[...pages.pictures].map((cover) => (
         <link key={cover} rel="prefetch" as="image" href={coverUrl(cover, "medium")} />
       ))}
-      <LocalArtistProfiles value={profiles}>
-        <Fragment key={key}>
-          {viewOf({ ...given, actions }, pages, profiles, t, albumPositions)}
-        </Fragment>
-      </LocalArtistProfiles>
+      <PrefetchedArtwork covers={pages.pictures}>
+        <LocalArtistProfiles value={profiles}>
+          <Fragment key={key}>
+            {viewOf({ ...given, actions }, pages, profiles, t, albumPositions)}
+          </Fragment>
+        </LocalArtistProfiles>
+      </PrefetchedArtwork>
     </>
   );
 }
@@ -881,7 +884,7 @@ function Artists({
       {artists.length === 0 ? (
         <NoMusic />
       ) : (
-        <ArtistList artists={artists} favorites={favorites} links={links} />
+        <ArtistList artists={artists} favorites={favorites} links={links} adaptive />
       )}
     </>
   );
@@ -892,15 +895,17 @@ const ArtistList = memo(function ArtistList({
   favorites,
   links = NO_LINKS,
   label,
+  adaptive = false,
 }: {
   readonly artists: readonly Artist[];
   readonly favorites: FavoriteGroups;
   readonly links: ArtistLinks | undefined;
   readonly label?: string;
+  readonly adaptive?: boolean;
 }) {
   const t = useWords();
   const lengthOf = lengthFormatter(t);
-  return (
+  const gallery = (
     <ul className="groups" aria-label={label ?? t("Artists")}>
       {artists.map((artist) => (
         <li
@@ -915,13 +920,22 @@ const ArtistList = memo(function ArtistList({
             })}
           >
             <span className="tile-frame">
-              <Cover
-                size="medium"
-                cover={links.photoOf(links.groupOfBound(artist.link, artist.id), artist.id)}
-                className="avatar"
-              >
-                {initialOf(artist.name)}
-              </Cover>
+              {adaptive ? (
+                <AdaptiveCover
+                  cover={links.photoOf(links.groupOfBound(artist.link, artist.id), artist.id)}
+                  className="avatar"
+                >
+                  {initialOf(artist.name)}
+                </AdaptiveCover>
+              ) : (
+                <Cover
+                  size="medium"
+                  cover={links.photoOf(links.groupOfBound(artist.link, artist.id), artist.id)}
+                  className="avatar"
+                >
+                  {initialOf(artist.name)}
+                </Cover>
+              )}
               {isFavoriteArtist(favorites, artist.link, artist.id) && <FavoriteBadge />}
             </span>
             <span className="group-name">{artist.name || t(UNKNOWN_ARTIST)}</span>
@@ -936,6 +950,7 @@ const ArtistList = memo(function ArtistList({
       ))}
     </ul>
   );
+  return adaptive ? <ArtworkGroup>{gallery}</ArtworkGroup> : gallery;
 });
 
 function Albums({

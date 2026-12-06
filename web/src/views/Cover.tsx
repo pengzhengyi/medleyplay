@@ -1,7 +1,7 @@
 /** @file A song's or an album's cover, with a stand-in where there is none to show. */
 
 import { MusicNotesIcon } from "@phosphor-icons/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 
 import { type CoverSize, coverUrl } from "../api";
 
@@ -15,13 +15,20 @@ export function Cover({
   className,
   children,
   alt = "",
+  ref,
+  defer = false,
+  onError,
 }: {
   readonly cover: string | null;
-  /** A `small` thumbnail for a row, a `medium` one for a tile, or the `original`. */
+  /** The required image resolution. */
   readonly size: CoverSize;
   readonly className?: string;
   readonly children?: ReactNode;
   readonly alt?: string;
+  readonly ref?: Ref<HTMLSpanElement>;
+  /** Reserve the cover's box without starting a request until its size is known. */
+  readonly defer?: boolean;
+  readonly onError?: () => void;
 }) {
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const [named, setNamed] = useState(cover);
@@ -30,9 +37,11 @@ export function Cover({
     setNamed(cover);
     setFailed(undefined);
   }
-  const shown = cover !== null && cover !== "" && cover !== failed ? cover : undefined;
+  const source = cover === null || cover === "" ? undefined : coverUrl(cover, size);
+  const shown = !defer && source !== failed ? source : undefined;
   return (
     <span
+      ref={ref}
       className={className === undefined ? "cover" : `cover ${className}`}
       aria-hidden={alt === "" ? true : undefined}
     >
@@ -40,12 +49,14 @@ export function Cover({
         (children ?? <MusicNotesIcon weight="duotone" aria-hidden />)
       ) : (
         <img
-          src={coverUrl(shown, size)}
+          key={size}
+          src={shown}
           alt={alt}
           loading="lazy"
           decoding="async"
           onError={() => {
             setFailed(shown);
+            onError?.();
           }}
         />
       )}

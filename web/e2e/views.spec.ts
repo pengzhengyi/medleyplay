@@ -2,7 +2,7 @@
 // cspell:ignore posinset setsize
 import { type Page, expect, test } from "@playwright/test";
 
-import type { Features, Mode, Track, WaitingDevice } from "../src/api";
+import type { ArtistProfile, Features, Mode, Track, WaitingDevice } from "../src/api";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Views" });
 
@@ -673,7 +673,13 @@ test("an album's tile asks for a thumbnail of its cover, and shows the original 
 
     const tile = page.locator(".cover-tile img").first();
 
-    await expect(tile).toHaveAttribute("src", /\?size=medium&recipe=2$/u);
+    const size = await tile.evaluate((image) => {
+      const box = image.getBoundingClientRect();
+      return Math.ceil(Math.max(box.width, box.height) * devicePixelRatio) <= 256
+        ? "compact"
+        : "medium";
+    });
+    await expect(tile).toHaveAttribute("src", new RegExp(`\\?size=${size}&recipe=2$`, "u"));
     await expect.poll(() => tile.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
   } finally {
     await page.request.delete(`/api/tracks/${String(bravo)}/cover`);
@@ -788,6 +794,153 @@ async function serveLargeGallery(page: Page) {
   );
   return tracks;
 }
+
+/** The large gallery with named album covers and local artist photos, served as one-pixel PNGs. */
+async function serveGalleryArtwork(page: Page) {
+  const tracks = await serveLargeGallery(page);
+  await page.route("**/api/tracks", (route) =>
+    route.fulfill({
+      json: tracks.map((track) => ({ ...track, cover: `artwork-${String(track.id)}` })),
+    }),
+  );
+  await page.route("**/api/artist-names", (route) =>
+    route.fulfill({
+      json: {
+        names: [],
+        artists: [],
+        profiles: Object.fromEntries<ArtistProfile>(
+          tracks.flatMap((track) =>
+            track.artist_ids.map(
+              (id) =>
+                [
+                  id,
+                  {
+                    shown_as: null,
+                    about: null,
+                    photo: `photo-${String(track.id)}`,
+                    musicbrainz_id: null,
+                  },
+                ] as const,
+            ),
+          ),
+        ),
+      },
+    }),
+  );
+  await page.route("**/api/covers/*", (route) =>
+    route.fulfill({ contentType: "image/png", body: ONE_PIXEL }),
+  );
+}
+
+for (const density of [1, 2, 3]) {
+  test.describe(`adaptive artwork at density ${String(density)}`, () => {
+    test.use({ deviceScaleFactor: density, viewport: { width: 1280, height: 844 } });
+
+    test("galleries and detail headings choose one sufficient initial source", async ({ page }) => {
+      await serveGalleryArtwork(page);
+      const requests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/api/covers/")) requests.push(request.url());
+      });
+      const expected = density === 1 ? "compact" : "medium";
+      for (const kind of ["albums", "artists"] as const) {
+        await page.goto(`/#/${kind}`);
+        const gallery = page.getByRole("list", {
+          name: kind === "albums" ? "Albums" : "Artists",
+          exact: true,
+        });
+        const image = gallery.locator("img").first();
+        await expect(image).toHaveAttribute(
+          "src",
+          new RegExp(`\\?size=${expected}&recipe=2$`, "u"),
+        );
+        await expect
+          .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
+          .toBe(1);
+        if (kind === "albums") {
+          await page.getByRole("button", { name: "Show all albums" }).click();
+          await expect(gallery.getByRole("link")).toHaveCount(120);
+          await expect(gallery.locator("img").first()).toHaveAttribute(
+            "src",
+            new RegExp(`\\?size=${expected}&recipe=2$`, "u"),
+          );
+        }
+        const name = kind === "albums" ? "artwork-1" : "photo-1";
+        const requestedSizes = () =>
+          requests
+            .filter((url) => new URL(url).pathname === `/api/covers/${name}`)
+            .map((url) => new URL(url).searchParams.get("size"));
+        expect(new Set(requestedSizes())).toEqual(new Set([expected]));
+        await gallery.getByRole("link").first().click();
+        const headingImage = page
+          .locator(kind === "albums" ? ".album-art img" : ".artist-art img")
+          .first();
+        await expect(headingImage).toHaveAttribute(
+          "src",
+          new RegExp(`\\?size=${expected}&recipe=2$`, "u"),
+        );
+        expect(new Set(requestedSizes().filter((size) => size !== "small"))).toEqual(
+          new Set([expected]),
+        );
+      }
+    });
+  });
+}
+
+test.describe("adaptive artist mosaics", () => {
+  test.use({ deviceScaleFactor: 2, viewport: { width: 1280, height: 844 } });
+
+  test("replacing the tall first cover preserves sufficient resolution", async ({ page }) => {
+    await galleryTrackUpdates(page);
+    let tracks = (await serveLargeGallery(page)).slice(0, 3).map((track) => ({
+      ...track,
+      artist: "Artist 001",
+      artists: ["Artist 001"],
+      artist_ids: ["artist-001"],
+      cover: `mosaic-${String(track.id)}`,
+    }));
+    await page.route("**/api/tracks", (route) => route.fulfill({ json: tracks }));
+    await page.route("**/api/artist-names", (route) =>
+      route.fulfill({
+        json: {
+          names: [],
+          artists: [],
+          profiles: {
+            "artist-001": { shown_as: null, about: null, photo: null, musicbrainz_id: null },
+          },
+        },
+      }),
+    );
+    await page.route("**/api/covers/*", (route) =>
+      route.fulfill({ contentType: "image/png", body: ONE_PIXEL }),
+    );
+    await page.goto("/#/artist?id=artist-001&name=Artist+001");
+    await expect(page.getByRole("button", { name: "Edit details", exact: true })).toBeVisible();
+    const images = page.locator(".artist-art.tiles-3 .artist-tile img");
+    await expect(images).toHaveCount(3);
+    await expect(images.first()).toHaveAttribute(
+      "src",
+      "/api/covers/mosaic-1?size=medium&recipe=2",
+    );
+    expect(
+      await images
+        .first()
+        .evaluate((image) => image.getBoundingClientRect().height * devicePixelRatio),
+    ).toBeGreaterThan(256);
+    await images.nth(1).evaluate((image) => {
+      image.setAttribute("data-fixture", "retained");
+    });
+
+    tracks = tracks.map((track) => (track.id === 1 ? { ...track, cover: "replacement" } : track));
+    await page.evaluate(() => document.dispatchEvent(new Event("fixture-tracks")));
+
+    await expect(images.first()).toHaveAttribute(
+      "src",
+      "/api/covers/replacement?size=medium&recipe=2",
+    );
+    await expect(images.nth(1)).toHaveAttribute("data-fixture", "retained");
+  });
+});
 
 /** Let a synthetic track response change through the real event-stream listener. */
 async function galleryTrackUpdates(page: Page) {

@@ -11,7 +11,7 @@ import { type ReactNode, useRef, useState } from "react";
 
 import { type Track, coverUrl } from "../api";
 import { useWords } from "../locale";
-import { Cover } from "./Cover";
+import { AdaptiveCover, ArtworkGroup } from "./AdaptiveArtwork";
 import type { CoverAlbum } from "./PictureEditor";
 import { PictureEditor } from "./dialogs";
 import { PictureFrame } from "./PictureFrame";
@@ -47,7 +47,7 @@ export function AlbumAbout({
   const [replacing, setReplacing] = useState(false);
   const about = useRef<HTMLElement>(null);
   const editorOpen = replacing || onCloseRequestedEditor !== undefined;
-  const art = <Cover size="medium" cover={cover} className="album-art" />;
+  const art = <AdaptiveCover cover={cover} className="album-art" />;
   const framed = (
     <PictureFrame
       className="album-frame"
@@ -62,45 +62,47 @@ export function AlbumAbout({
   );
   const editable = onUse !== undefined && onUpload !== undefined && songs.length > 0;
   return (
-    <section ref={about} tabIndex={-1} className="album-about" aria-label={t("About the album")}>
-      {!editable ? (
-        art
-      ) : cover === null ? (
-        <SuggestedCover
-          album={album}
-          artist={artist}
-          fallback={framed}
-          onUse={(chosen) => onUse(songs, chosen, { album, artist })}
-          onChange={() => {
-            setReplacing(true);
-          }}
-        />
-      ) : (
-        framed
-      )}
-      {children}
-      {editable && editorOpen && (
-        <PictureEditor
-          sources={{
-            kind: "cover",
-            of: album,
-            shown: cover,
-            album: { album, artist },
-            pictured: { kind: "album", album, artist },
-            upload: async (image) => {
-              await onUpload(songs, image, { album, artist });
-            },
-            use: (chosen) => onUse(songs, chosen, { album, artist }),
-          }}
-          onClose={() => {
-            setReplacing(false);
-            if (onCloseRequestedEditor !== undefined) {
-              onCloseRequestedEditor();
-              about.current?.focus();
-            }
-          }}
-        />
-      )}
-    </section>
+    <ArtworkGroup>
+      <section ref={about} tabIndex={-1} className="album-about" aria-label={t("About the album")}>
+        {!editable ? (
+          art
+        ) : cover === null ? (
+          <SuggestedCover
+            album={album}
+            artist={artist}
+            fallback={framed}
+            onUse={(chosen) => onUse(songs, chosen, { album, artist })}
+            onChange={() => {
+              setReplacing(true);
+            }}
+          />
+        ) : (
+          framed
+        )}
+        {children}
+        {editable && editorOpen && (
+          <PictureEditor
+            sources={{
+              kind: "cover",
+              of: album,
+              shown: cover,
+              album: { album, artist },
+              pictured: { kind: "album", album, artist },
+              upload: async (image) => {
+                await onUpload(songs, image, { album, artist });
+              },
+              use: (chosen) => onUse(songs, chosen, { album, artist }),
+            }}
+            onClose={() => {
+              setReplacing(false);
+              if (onCloseRequestedEditor !== undefined) {
+                onCloseRequestedEditor();
+                about.current?.focus();
+              }
+            }}
+          />
+        )}
+      </section>
+    </ArtworkGroup>
   );
 }

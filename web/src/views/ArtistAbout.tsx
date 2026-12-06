@@ -18,7 +18,7 @@ import { artistMosaic, fold } from "../library/views";
 import { hrefOf } from "../routes";
 import { useWords } from "../locale";
 import { ArtistPhotoEditor } from "./ArtistPhotoEditor";
-import { Cover } from "./Cover";
+import { AdaptiveCover, ArtworkGroup } from "./AdaptiveArtwork";
 import { PictureFrame } from "./PictureFrame";
 import { SuggestedPhoto } from "./SuggestedPhoto";
 
@@ -109,9 +109,7 @@ export function ArtistPicture({
       {covers.length === 0 ? (
         <span className="artist-initial">{initialOf(name)}</span>
       ) : (
-        covers.map((cover) => (
-          <Cover size="medium" key={cover} cover={cover} className="artist-tile" />
-        ))
+        covers.map((cover) => <AdaptiveCover key={cover} cover={cover} className="artist-tile" />)
       )}
     </div>
   );
@@ -120,9 +118,9 @@ export function ArtistPicture({
       mosaic
     ) : (
       <div className="artist-art tiles-1" role="img" aria-label={t("Photo of {{name}}", { name })}>
-        <Cover size="medium" cover={photo} className="artist-tile">
+        <AdaptiveCover cover={photo} className="artist-tile">
           <span className="artist-initial">{initialOf(name)}</span>
-        </Cover>
+        </AdaptiveCover>
       </div>
     );
   const framed =
@@ -141,31 +139,33 @@ export function ArtistPicture({
       </PictureFrame>
     );
   return (
-    <div className="artist-picture">
-      {photo === null && artist !== undefined && onPhotoUsed !== undefined ? (
-        <SuggestedPhoto
-          artistId={artist.id}
-          profileId={libraryArtistId ?? artist.id}
-          name={name}
-          fallback={framed}
-          onUsed={onPhotoUsed}
-        />
-      ) : (
-        framed
-      )}
-      {replacing && target !== undefined && onPhotoUsed !== undefined && (
-        <ArtistPhotoEditor
-          artistId={target}
-          providerArtistId={artist?.id ?? null}
-          name={name}
-          shown={photo}
-          onChanged={onPhotoUsed}
-          onClose={() => {
-            setReplacing(false);
-          }}
-        />
-      )}
-    </div>
+    <ArtworkGroup boxSelector=".artist-art">
+      <div className="artist-picture">
+        {photo === null && artist !== undefined && onPhotoUsed !== undefined ? (
+          <SuggestedPhoto
+            artistId={artist.id}
+            profileId={libraryArtistId ?? artist.id}
+            name={name}
+            fallback={framed}
+            onUsed={onPhotoUsed}
+          />
+        ) : (
+          framed
+        )}
+        {replacing && target !== undefined && onPhotoUsed !== undefined && (
+          <ArtistPhotoEditor
+            artistId={target}
+            providerArtistId={artist?.id ?? null}
+            name={name}
+            shown={photo}
+            onChanged={onPhotoUsed}
+            onClose={() => {
+              setReplacing(false);
+            }}
+          />
+        )}
+      </div>
+    </ArtworkGroup>
   );
 }
 

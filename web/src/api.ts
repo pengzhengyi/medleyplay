@@ -89,21 +89,22 @@ export function kindSettled(reason: KindReason): boolean {
 }
 
 /**
- * The number of how the server makes thumbnails: their sizes, quality, and rules. A
- * thumbnail's URL carries it, so a new recipe reaches browsers that kept the old one.
+ * The version of each thumbnail representation. Changing existing bytes requires a
+ * new recipe in their cached URLs.
  */
 export const THUMBNAIL_RECIPE = 2;
 
 /**
  * How large a cover is shown: a `small` thumbnail (128 pixels) in a song row or the
- * player bar, a `medium` one (512 pixels) in a tile, or the `original` image.
+ * player bar, `compact` artwork (256 pixels), a `medium` image (512 pixels),
+ * or the `original` image.
  */
-export type CoverSize = "small" | "medium" | "original";
+export type CoverSize = "small" | "compact" | "medium" | "original";
 
 /**
  * Return where the cover named `cover` is served at `size`.
  *
- * A thumbnail not made yet is sent on to the original, so it always shows.
+ * Missing compact artwork uses an available medium thumbnail; other misses use the original.
  */
 export function coverUrl(cover: string, size: CoverSize): string {
   const original = `/api/covers/${cover}`;

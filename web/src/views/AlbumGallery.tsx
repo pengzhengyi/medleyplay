@@ -20,6 +20,7 @@ import { type FavoriteGroups, isFavoriteAlbum } from "../library/favoriteGroups"
 import type { Album } from "../library/views";
 import { useWords } from "../locale";
 import { AlbumLink, AlbumList } from "./AlbumList";
+import { ArtworkGroup } from "./AdaptiveArtwork";
 import {
   type AlbumAnchor,
   type AlbumPositions,
@@ -230,7 +231,7 @@ export const AlbumGallery = memo(function AlbumGallery({
   }, [geometry, all]);
 
   return (
-    <>
+    <ArtworkGroup>
       <div className="album-reading-mode">
         <button
           type="button"
@@ -261,7 +262,7 @@ export const AlbumGallery = memo(function AlbumGallery({
       <div ref={root} className="groups album-gallery">
         <div ref={probe} className="album-sizing" aria-hidden />
         {all || !supported ? (
-          <AlbumList albums={albums} favorites={favorites} deferOffscreen />
+          <AlbumList albums={albums} favorites={favorites} deferOffscreen adaptive />
         ) : geometry === undefined ? (
           <div className="album-loading" role="status">
             {t("Loading…")}
@@ -277,7 +278,7 @@ export const AlbumGallery = memo(function AlbumGallery({
           />
         )}
       </div>
-    </>
+    </ArtworkGroup>
   );
 });
 
@@ -473,7 +474,7 @@ function WindowedAlbums({
                   data-album-key={key}
                   className={favorite ? "favorite" : ""}
                 >
-                  <AlbumLink album={album} favorite={favorite} t={t} lengthOf={lengthOf} />
+                  <AlbumLink album={album} favorite={favorite} t={t} lengthOf={lengthOf} adaptive />
                 </div>
               );
             })}

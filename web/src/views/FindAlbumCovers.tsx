@@ -13,7 +13,13 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { type MissingCover, type Track, api } from "../api";
 import { coversToUseOf } from "../library/cleanUp";
-import { albumFileOf, albumSongCountOf, songsOf, tracksOfAlbum } from "../library/views";
+import {
+  albumFileOf,
+  albumSongCountOf,
+  albumYearOf,
+  songsOf,
+  tracksOfAlbum,
+} from "../library/views";
 import { hrefOf } from "../routes";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
@@ -38,12 +44,6 @@ const suggestionKey = (album: Suggested) =>
 export interface AlbumCoverActions {
   readonly onUse: (songs: readonly Track[], cover: string, subject: CoverAlbum) => Promise<void>;
   readonly onUpload: (songs: readonly Track[], image: File, subject: CoverAlbum) => Promise<string>;
-}
-
-/** Return what an album's cover is set on: its one file, else its songs. */
-function targetOf(tracks: readonly Track[], songs: readonly Track[]): readonly Track[] {
-  const file = albumFileOf(songs, new Map(tracks.map((track) => [track.id, track])));
-  return file === undefined ? songs : [file];
 }
 
 /** The albums with no cover, each with the one suggested, to use. */
@@ -153,7 +153,11 @@ export function FindAlbumCovers({
   };
   const changingSongs =
     changing === undefined ? [] : tracksOfAlbum(songsOf(tracks), changing.artist, changing.album);
-  const changingTarget = changingSongs.length === 0 ? [] : targetOf(tracks, changingSongs);
+  const changingFile =
+    changingSongs.length === 0
+      ? undefined
+      : albumFileOf(changingSongs, new Map(tracks.map((track) => [track.id, track])));
+  const changingTarget = changingFile === undefined ? changingSongs : [changingFile];
   return (
     <section className="clean-up-section" aria-labelledby="find-covers-title">
       <header className="clean-up-head">
@@ -280,6 +284,7 @@ export function FindAlbumCovers({
             shown: null,
             album: { album: changing.album, artist: changing.artist },
             songCount: albumSongCountOf(changingSongs),
+            albumYear: albumYearOf(changingSongs, changingFile),
             pictured: { kind: "album", album: changing.album, artist: changing.artist },
             upload: async (image) => {
               await actions.onUpload(changingTarget, image, {

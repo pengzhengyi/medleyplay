@@ -96,6 +96,7 @@
   "Add disc number": "添加碟号",
   "Edit disc number": "编辑碟号",
   "Year": "年份",
+  "Release year: {{year}}": "发行年份：{{year}}",
   "Genre": "风格",
   "Cover": "封面",
   "The cover would be removed.": "封面将被移除。",

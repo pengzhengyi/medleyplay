@@ -11,7 +11,7 @@
 import { type SubmitEvent, useRef, useState } from "react";
 
 import { type Detail, type Track, coverUrl } from "../api";
-import { albumArtistOf, albumSongCountOf } from "../library/views";
+import { albumArtistOf, albumSongCountOf, albumYearOf } from "../library/views";
 import { useWords } from "../locale";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
@@ -189,6 +189,7 @@ export function EditAlbum({
                 shown: cover,
                 album: { album: shared.album, artist: shared.album_artist ?? "" },
                 songCount: albumSongCountOf(songs),
+                albumYear: albumYearOf(songs),
                 pictured: { kind: "album", album: shared.album, artist: shared.album_artist ?? "" },
                 upload: async (image) => {
                   setCover(await onUploadCover(image));

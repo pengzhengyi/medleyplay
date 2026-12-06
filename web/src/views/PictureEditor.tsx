@@ -58,6 +58,7 @@ export interface PictureSources {
   /** The album to look up, for a cover; none for a song on no album. */
   readonly album?: CoverAlbum | undefined;
   readonly songCount?: number | undefined;
+  readonly albumYear?: number | null | undefined;
   readonly scopeHelp?: string | undefined;
   /** The artist to find pictures of on Deezer, for a photo. */
   readonly artistId?: string | undefined;
@@ -121,7 +122,7 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
   const [error, setError] = useState<{ readonly cause: unknown }>();
   const [uploadActions, setUploadActions] = useState<HTMLElement | null>(null);
   const t = useWords();
-  const { kind, of, shown, album, artistId, pictured, songCount, scopeHelp } = sources;
+  const { kind, of, shown, album, artistId, pictured, songCount, albumYear, scopeHelp } = sources;
   const hasAlbum = kind === "cover" && album !== undefined;
   const heading = pictureHeading(sources);
   const photoId = kind === "photo" ? artistId : undefined;
@@ -250,6 +251,9 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
             <span>{of}</span>{" "}
             {hasAlbum && songCount !== undefined && (
               <small>{t("song_count", { count: songCount })}</small>
+            )}{" "}
+            {hasAlbum && albumYear != null && (
+              <small>{t("Release year: {{year}}", { year: albumYear })}</small>
             )}
           </p>
           {scopeHelp !== undefined && (

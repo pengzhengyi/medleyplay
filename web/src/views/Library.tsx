@@ -47,6 +47,7 @@ import {
   type CoverPlace,
   albumArtistOf,
   albumSongCountOf,
+  albumYearOf,
   coverPlaceOf,
   sameCoverPlace,
   songsOf as librarySongsOf,
@@ -545,15 +546,17 @@ export function Library({
       album === undefined || unsplitAlbum
         ? []
         : tracksOfAlbum(librarySongsOf(tracks), album.artist, album.album);
+    const namedAlbumMatchesFile =
+      fileId === undefined || namedSongs.some((song) => song.segment_of === fileId);
     let albumSongs = namedSongs.length > 0 ? namedSongs : [owner];
-    if (
-      !unsplitAlbum &&
-      fileId !== undefined &&
-      !namedSongs.some((song) => song.segment_of === fileId)
-    ) {
+    if (!unsplitAlbum && !namedAlbumMatchesFile) {
       albumSongs = tracks.filter(({ segment_of }) => segment_of === fileId);
     }
-    const context = { album, songCount: albumSongCountOf(albumSongs) };
+    const context = {
+      album,
+      songCount: albumSongCountOf(albumSongs),
+      albumYear: (namedAlbumMatchesFile ? albumYearOf(namedSongs) : null) ?? owner.year,
+    };
     if (place.kind === "file") {
       return {
         ...context,

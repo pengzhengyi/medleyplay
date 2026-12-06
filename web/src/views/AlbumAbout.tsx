@@ -10,7 +10,7 @@
 import { type ReactNode, useRef, useState } from "react";
 
 import { type Track, coverUrl } from "../api";
-import { albumSongCountOf } from "../library/views";
+import { albumSongCountOf, albumYearOf } from "../library/views";
 import { useWords } from "../locale";
 import { Cover } from "./Cover";
 import type { CoverAlbum } from "./PictureEditor";
@@ -91,6 +91,7 @@ export function AlbumAbout({
             shown: cover,
             album: { album, artist },
             songCount: albumSongCountOf(songs),
+            albumYear: albumYearOf(songs, file),
             pictured: { kind: "album", album, artist },
             upload: async (image) => {
               await onUpload(target, image, { album, artist });

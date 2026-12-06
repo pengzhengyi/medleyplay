@@ -329,9 +329,10 @@ export function coverPlaceOf(track: Track, tracks: readonly Track[]): CoverPlace
 
 /**
  * Return the year an album came out, as most of its `songs` give it, the earlier year when
- * two are given as often; `null` when none of them gives a year.
+ * two are given as often. If none gives a year, use the source file's year only when it
+ * names the same album and artist.
  */
-export function albumYearOf(songs: readonly Track[]): number | null {
+export function albumYearOf(songs: readonly Track[], file?: Track): number | null {
   const counts = new Map<number, number>();
   for (const { year } of songs) {
     if (year !== null) {
@@ -345,7 +346,13 @@ export function albumYearOf(songs: readonly Track[]): number | null {
       found = year;
     }
   }
-  return found;
+  const first = songs[0];
+  if (found !== null || file === undefined || first === undefined) return found;
+  const fileAlbum = file.album.trim() || file.title;
+  return fold(fileAlbum) === fold(first.album) &&
+    fold(albumArtistOf(file)) === fold(albumArtistOf(first))
+    ? file.year
+    : null;
 }
 
 /**

@@ -14,7 +14,7 @@ beforeAll(async () => {
 
 /** The songs of 范特西 by 周杰伦, with its cover. */
 const FANTASY = [
-  trackOf(1, "爱在西元前", { album: "范特西", artist: "周杰伦", cover: "fantasy.jpg" }),
+  trackOf(1, "爱在西元前", { album: "范特西", artist: "周杰伦", cover: "fantasy.jpg", year: 2001 }),
   trackOf(2, "简单爱", { album: "范特西", artist: "周杰伦", cover: "fantasy.jpg" }),
 ];
 
@@ -72,7 +72,9 @@ describe("an album's cover on its page", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Replace album cover…" }));
 
-    expect(await screen.findByRole("dialog", { name: "Replace album cover" })).toBeVisible();
+    const editor = await screen.findByRole("dialog", { name: "Replace album cover" });
+    expect(editor).toBeVisible();
+    expect(editor).toHaveAccessibleDescription("范特西 2 songs Release year: 2001");
   });
 
   it("does not count an unsplit album file as one song when replacing its cover", async () => {

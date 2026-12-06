@@ -62,6 +62,8 @@ export interface TrackLookup {
 /** The Library as the page sees it. */
 export type LiveUpdates = "connecting" | "connected" | "reconnecting";
 
+export type VideoLookupsStatus = "loading" | "ready" | "unavailable";
+
 export interface Library {
   readonly tracks: ReadonlyMap<number, Track>;
   readonly playlists: readonly Playlist[];
@@ -172,6 +174,8 @@ export interface Library {
   /** Look up the video a link or bare code names; the promise rejects with why it can't. */
   readonly lookUpLink: (link: string) => Promise<SavedVideoLookup>;
   readonly videoLookups: readonly SavedVideoLookup[];
+  readonly videoLookupsStatus: VideoLookupsStatus;
+  readonly reloadVideoLookups: () => void;
   readonly videoLookup: (id: number) => Promise<SavedVideoLookup>;
   readonly retryVideoPart: (id: number, part: number, failedJobId: number) => Promise<void>;
   readonly dismissLookup: (id: number) => Promise<void>;
@@ -276,14 +280,20 @@ export function useLibrary(onSignedOut: () => void): Library {
   const [liveUpdates, setLiveUpdates] = useState<LiveUpdates>("connecting");
   const [downloading, setDownloading] = useState<readonly DownloadUnderWay[]>([]);
   const [videoLookups, setVideoLookups] = useState<readonly SavedVideoLookup[]>([]);
+  const [videoLookupsStatus, setVideoLookupsStatus] = useState<VideoLookupsStatus>("loading");
   const videoReads = useRef(0);
   const loadVideoLookups = useCallback(() => {
     const read = ++videoReads.current;
+    setVideoLookupsStatus((prior) => (prior === "unavailable" ? "loading" : prior));
     api.videoLookups().then(
       (saved) => {
-        if (videoReads.current === read) setVideoLookups(saved);
+        if (videoReads.current !== read) return;
+        setVideoLookups(saved);
+        setVideoLookupsStatus("ready");
       },
-      () => undefined,
+      () => {
+        if (videoReads.current === read) setVideoLookupsStatus("unavailable");
+      },
     );
   }, []);
   const forgetVideo = (id: number) => {
@@ -850,6 +860,8 @@ export function useLibrary(onSignedOut: () => void): Library {
       await changeTracks(api.setDetails(ids, values));
     },
     videoLookups,
+    videoLookupsStatus,
+    reloadVideoLookups: loadVideoLookups,
     videoLookup: (id) => signedOutOn401(api.videoLookup(id)),
     retryVideoPart: async (id, part, failedJobId) => {
       await signedOutOn401(api.retryVideoPart(id, part, failedJobId));

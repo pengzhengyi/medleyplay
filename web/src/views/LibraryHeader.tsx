@@ -17,7 +17,7 @@ import { type Route, hrefOf } from "../routes";
 import { CheckNetwork } from "./CheckNetwork";
 import { Hint } from "./Hint";
 import { type NavAccount, AccountMenu } from "./Nav";
-import { SearchBox } from "./SearchBox";
+import { SearchBox, type SearchBoxHandle } from "./SearchBox";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { WaitingDevices } from "./WaitingDevices";
 import type { LibraryNavigationActions } from "./useLibraryNavigationActions";
@@ -37,6 +37,7 @@ export interface LibraryHeaderProps extends Pick<
   readonly helpKeys: readonly string[];
   readonly account: NavAccount;
   readonly headerRef: Ref<HTMLElement>;
+  readonly searchRef?: Ref<SearchBoxHandle> | undefined;
   readonly devicesButtonRef: Ref<HTMLButtonElement>;
 }
 
@@ -53,6 +54,7 @@ export const LibraryHeader = memo(function LibraryHeader({
   helpKeys,
   account,
   headerRef,
+  searchRef,
   devicesButtonRef,
   onLookUp,
   onModeChecked,
@@ -69,6 +71,7 @@ export const LibraryHeader = memo(function LibraryHeader({
         </a>
       </h1>
       <SearchBox
+        ref={searchRef}
         route={route}
         admin={admin}
         providers={providers}

@@ -1052,7 +1052,7 @@ describe("the views", () => {
     expect(songs()).toEqual(["クジラ"]);
 
     await userEvent.click(screen.getByRole("link", { name: "Downloads" }));
-    await userEvent.click(await screen.findByRole("link", { name: "Saved" }));
+    await userEvent.click(await screen.findByRole("link", { name: "Downloaded" }));
 
     expect(await screen.findByRole("heading", { name: "Downloads" })).toBeInTheDocument();
     expect(songs()).toEqual(["Shiver"]);
@@ -1764,7 +1764,7 @@ describe("search", () => {
     },
   );
 
-  it("resumes a saved result from Find without asking the site or adding a song", async () => {
+  it("resumes a saved result from the old Find bookmark without asking the site or adding a song", async () => {
     const saved = { id: 8, state: "succeeded", label: "Night Drive", message: "", result: null };
     const { calls } = open("#/downloads?section=find", {
       ...signedIn([]),
@@ -3024,22 +3024,137 @@ describe("the Downloads workspace", () => {
     };
   }
 
-  it("opens Activity from the rail and keeps the old bookmark on Saved", async () => {
+  it("jumps from the old Downloaded bookmark to Downloading without hiding other sections", async () => {
     open("#/downloaded", downloading());
-    const workspace = await screen.findByRole("navigation", { name: "Downloads views" });
-    const views = screen.getByRole("navigation", { name: "Views" });
-    expect(within(workspace).getByRole("link", { name: "Saved" })).toHaveAttribute(
-      "aria-current",
-      "page",
+    const workspace = within(
+      await screen.findByRole("navigation", { name: "Downloads shortcuts" }),
     );
-    expect(songs()).toEqual(["Shiver"]);
-    expect(screen.queryByRole("region", { name: "Downloading" })).not.toBeInTheDocument();
+    const saved = screen.getByRole("region", { name: "Downloaded" });
+    expect(within(saved).getByRole("heading", { name: "Downloaded" })).toHaveFocus();
+    expect(within(saved).getByRole("button", { name: "Shiver" })).toBeVisible();
 
-    await userEvent.click(within(views).getByRole("link", { name: /^Downloads/u }));
+    await userEvent.click(workspace.getByRole("link", { name: "Downloading" }));
 
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Downloading" })).toHaveFocus();
+    });
+    expect(location.hash).toBe("#/downloads?section=downloading");
+    expect(within(saved).getByRole("button", { name: "Shiver" })).toBeVisible();
+    expect(workspace.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+  });
+
+  it("focuses global Bilibili search without opening results or submitting a lookup", async () => {
+    const { calls } = open("#/downloads", withBilibili());
+    const workspace = within(
+      await screen.findByRole("navigation", { name: "Downloads shortcuts" }),
+    );
+    const search = workspace.getByRole("button", { name: "Search" });
+    const box = screen.getByRole("combobox", { name: "Search" });
+    vi.useFakeTimers();
+
+    fireEvent.change(box, { target: { value: "Melt" } });
+    fireEvent.click(search);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(screen.getByRole("radio", { name: "Bilibili" })).toBeChecked();
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue("");
     expect(location.hash).toBe("#/downloads");
-    expect(await screen.findByRole("region", { name: "Downloading" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Shiver" })).not.toBeInTheDocument();
+    expect(calls).not.toContain("POST /api/links/lookups");
+  });
+
+  it("uses the regular Downloaded table sorting instead of the activity filter", async () => {
+    open(
+      "#/downloads?section=saved",
+      signedIn([
+        trackOf(1, "Alpha", { downloaded: true, downloaded_at: "2026-11-01T00:00:00Z" }),
+        trackOf(2, "Zebra", { downloaded: true, downloaded_at: "2026-12-01T00:00:00Z" }),
+      ]),
+    );
+    const saved = within(await screen.findByRole("region", { name: "Downloaded" }));
+    expect(saved.getByText("Filter")).toBeVisible();
+    expect(saved.getByText("Columns")).toBeVisible();
+    expect(saved.getByLabelText("Group by")).toBeVisible();
+    expect(saved.getAllByRole("row")[1]).toHaveTextContent("Zebra");
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Filter activity" }), "unrelated");
+    await userEvent.click(saved.getByRole("button", { name: "Title" }));
+
+    expect(saved.getAllByRole("row")[1]).toHaveTextContent("Alpha");
+    expect(saved.getAllByRole("row")[2]).toHaveTextContent("Zebra");
+  });
+
+  it("puts a newly completed download first without reopening the page", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const saved = trackOf(1, "First recording", {
+      downloaded: true,
+      downloaded_at: "2026-11-01T00:00:00Z",
+    });
+    const waiting = trackOf(2, "Second recording");
+    let completed = false;
+    open("#/downloads", {
+      ...signedIn([saved, waiting]),
+      "GET /api/tracks": () => ({
+        body: [
+          saved,
+          completed
+            ? { ...waiting, downloaded: true, downloaded_at: "2026-12-01T00:00:00Z" }
+            : waiting,
+        ],
+      }),
+    });
+    const section = within(await screen.findByRole("region", { name: "Downloaded" }));
+    expect(section.queryByRole("button", { name: "Second recording" })).not.toBeInTheDocument();
+
+    completed = true;
+    act(() => {
+      stream().send("job", { id: 504, kind: "download_source", state: "succeeded" });
+    });
+
+    expect(await section.findByRole("button", { name: "Second recording" })).toBeVisible();
+    expect(section.getAllByRole("row")[1]).toHaveTextContent("Second recording");
+  });
+
+  it("keeps column preferences in sync between Action needed and Downloaded", async () => {
+    open(
+      "#/downloads",
+      signedIn([
+        trackOf(1, "Saved song", { downloaded: true }),
+        trackOf(2, "Failed song", { download_failed: true, download_failure_job_id: 17 }),
+      ]),
+    );
+    const saved = within(await screen.findByRole("region", { name: "Downloaded" }));
+    const attention = within(screen.getByRole("region", { name: "Action needed" }));
+    await userEvent.click(saved.getByText("Columns"));
+    await userEvent.click(attention.getByText("Columns"));
+    const artist = saved.getByRole("checkbox", { name: "Artist" });
+
+    try {
+      await userEvent.click(artist);
+
+      expect(attention.getByRole("checkbox", { name: "Artist" })).not.toBeChecked();
+    } finally {
+      if (!(artist as HTMLInputElement).checked) await userEvent.click(artist);
+    }
+  });
+
+  it("keeps the lookup bookmark in place when results cannot be read and retries in place", async () => {
+    let unavailable = true;
+    open("#/downloads?section=find", {
+      ...signedIn([]),
+      "GET /api/links/lookups": () => (unavailable ? { status: 503 } : { body: [] }),
+    });
+    const choices = within(await screen.findByRole("region", { name: "Awaiting your choice" }));
+    expect(await choices.findByRole("alert")).toHaveTextContent("Could not read video lookups.");
+    expect(choices.queryByText("No unfinished video lookups.")).not.toBeInTheDocument();
+    unavailable = false;
+
+    await userEvent.click(choices.getByRole("button", { name: "Retry" }));
+
+    expect(await choices.findByText("No unfinished video lookups.")).toBeVisible();
+    expect(choices.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("keeps an inspector for a finished job and restores the filter and activity focus", async () => {
@@ -3063,7 +3178,7 @@ describe("the Downloads workspace", () => {
         },
       },
     });
-    const filter = await screen.findByRole("searchbox", { name: "Filter downloads" });
+    const filter = await screen.findByRole("searchbox", { name: "Filter activity" });
     await userEvent.type(filter, "Night");
     const details = await screen.findByRole("button", { name: "Download details for Night Drive" });
     expect(screen.queryByText("Mixtape")).not.toBeInTheDocument();
@@ -3080,34 +3195,37 @@ describe("the Downloads workspace", () => {
 
     expect(inspector.getByText("Job 504")).toBeVisible();
     await userEvent.click(inspector.getByRole("button", { name: "Back to activity" }));
-    expect(screen.getByRole("heading", { name: "Activity" })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Downloading" })).toHaveFocus();
     expect(filter).toHaveValue("Night");
-    expect(screen.getByText("No downloads match this filter.")).toBeVisible();
+    const active = within(screen.getByRole("region", { name: "Downloading" }));
+    expect(active.getByText("No downloads match this filter.")).toBeVisible();
   });
 
-  it("does not request the administrator's storage measurement for a member", async () => {
+  it("opens the old Storage bookmark and keeps the folder available if usage fails for a member", async () => {
     const { calls } = open("#/downloads?section=storage", {
       ...signedIn(LIBRARY),
       "GET /api/me": { body: { ...ALICE, role: "member" } },
       "GET /api/storage/folder": { body: { path: "~/Music/Downloads", can_show: false } },
+      "GET /api/storage": { status: 503, body: { detail: "Could not read usage." } },
     });
 
-    const storage = await screen.findByRole("region", { name: "Storage" });
+    const storage = within(await screen.findByRole("region", { name: "Downloads and storage" }));
 
-    expect(within(storage).getByRole("link", { name: "Storage settings" })).toHaveAttribute(
-      "href",
-      "#/settings?section=storage",
+    expect(storage.getByRole("button", { name: "Downloads and storage" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
     );
-    expect(screen.queryByRole("region", { name: "Server storage" })).not.toBeInTheDocument();
-    expect(
-      within(storage).queryByRole("button", { name: "Show in Finder" }),
-    ).not.toBeInTheDocument();
+    expect(await storage.findByText("~/Music/Downloads")).toBeVisible();
+    expect(storage.getByRole("button", { name: "Copy the folder's path" })).toBeVisible();
+    expect(storage.queryByRole("button", { name: "Show in Finder" })).not.toBeInTheDocument();
+    expect(storage.queryByRole("region", { name: "Server storage" })).not.toBeInTheDocument();
     expect(calls).not.toContain("GET /api/storage/inspection");
   });
 
-  it("shows managed storage measurements for an administrator", async () => {
-    open("#/downloads?section=storage", {
+  it("takes an administrator to the existing storage controls and managed measurements", async () => {
+    open("#/downloads", {
       ...signedIn(LIBRARY),
+      "GET /api/storage/folder": { body: { path: "~/Music/Downloads", can_show: true } },
       "GET /api/storage/inspection": {
         body: {
           downloads: 4096,
@@ -3124,8 +3242,12 @@ describe("the Downloads workspace", () => {
       },
     });
 
-    const measurement = within(await screen.findByRole("region", { name: "Server storage" }));
-    expect(await measurement.findByText(/occupied by managed files/u)).toHaveTextContent("4");
+    await userEvent.click(await screen.findByRole("link", { name: "Inspect storage" }));
+
+    const storage = within(await screen.findByRole("region", { name: "Downloads and storage" }));
+    expect(location.hash).toBe("#/settings?section=storage");
+    expect(await storage.findByRole("button", { name: "Show in Finder" })).toBeVisible();
+    expect(await storage.findByText(/occupied by managed files/u)).toHaveTextContent("4");
   });
 
   it("allows a member to inspect their own failed job, but not another account's", async () => {
@@ -3147,9 +3269,9 @@ describe("the Downloads workspace", () => {
         body: { ...downloadOf(8, "failed", "The download failed."), job_id: 18 },
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
-
-    await userEvent.click(screen.getByRole("button", { name: /^Download failed.*My take/u }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Download failed.*My take/u }),
+    );
     expect(await screen.findByRole("menuitem", { name: "Download details" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: /^Download failed.*Other take/u }));
@@ -3166,27 +3288,31 @@ describe("the Downloads workspace", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("resumes a pasted link from Choose parts later without starting a download", async () => {
+  it("returns to the lookup heading from Choose parts later even at the same address", async () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const queued = { id: 8, state: "queued", label: "Night Drive", message: "", result: null };
     let ready = false;
-    const { calls } = open("#/downloads?section=find", {
+    const { calls } = open("#/downloads?section=lookups", {
       ...withBilibili(),
       "POST /api/links/lookups": { body: queued },
       "GET /api/links/lookups": () => ({
-        body: [ready ? { ...queued, state: "succeeded" } : queued],
+        body: ready ? [{ ...queued, state: "succeeded" }] : [],
       }),
       "GET /api/links/lookups/8": {
         body: { ...queued, state: "succeeded", result: lookupOf(1) },
       },
     });
-    const input = await screen.findByRole("textbox", {
-      name: "Paste a Bilibili link or a BV or av code",
-    });
-    await userEvent.type(input, "BV1Xx41117Tz");
-    await userEvent.click(screen.getByRole("button", { name: "Look up video" }));
+    const heading = await screen.findByRole("heading", { name: "Awaiting your choice" });
+    expect(heading).toHaveFocus();
+    await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+    const input = screen.getByRole("combobox", { name: "Search" });
+    await userEvent.type(input, "BV1Xx41117Tz{Enter}");
     await userEvent.click(await screen.findByRole("link", { name: "choose parts later" }));
-    expect(location.hash).toBe("#/downloads?section=find");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Add from Bilibili" })).not.toBeInTheDocument();
+      expect(heading).toHaveFocus();
+    });
+    expect(location.hash).toBe("#/downloads?section=lookups");
     ready = true;
     act(() => {
       stream().send("job", { id: 8, kind: "lookup_video", state: "succeeded" });
@@ -3221,7 +3347,9 @@ describe("the Downloads workspace", () => {
       const user = userEvent.setup();
       const active = within(await screen.findByRole("region", { name: "Downloading" }));
 
-      await user.click(active.getByRole("button", { name: `Download actions for ${title}` }));
+      await user.click(
+        await active.findByRole("button", { name: `Download actions for ${title}` }),
+      );
       await user.click(screen.getByRole("menuitem", { name: "Cancel download" }));
 
       const cancel = screen.getByRole("menuitem", { name: "Cancel download" });
@@ -3310,7 +3438,7 @@ describe("the Downloads workspace", () => {
     }
   });
 
-  it("shows active downloads with measured progress and leaves saved tracks to Saved", async () => {
+  it("shows active downloads with measured progress and keeps saved tracks in Downloaded", async () => {
     open("#/downloads", downloading());
 
     const under = await screen.findByRole("region", { name: "Downloading" });
@@ -3341,10 +3469,12 @@ describe("the Downloads workspace", () => {
       "title",
       expect.stringContaining("Bilibili refused the request (403)."),
     );
-    expect(screen.queryByRole("button", { name: "Shiver" })).not.toBeInTheDocument();
+    expect(within(under).queryByRole("button", { name: "Shiver" })).not.toBeInTheDocument();
+    const saved = within(screen.getByRole("region", { name: "Downloaded" }));
+    expect(saved.getByRole("button", { name: "Shiver" })).toBeVisible();
   });
 
-  it("keeps unresolved failures in Needs attention instead of Saved", async () => {
+  it("keeps unresolved failures in Action needed instead of Downloaded", async () => {
     open("#/downloaded", {
       ...downloading(),
       ...signedIn([
@@ -3353,12 +3483,12 @@ describe("the Downloads workspace", () => {
       ]),
     });
 
-    expect(await screen.findByRole("button", { name: "Shiver" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Lost Signal" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: "Activity" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
-    expect(await screen.findByRole("button", { name: "Lost Signal" })).toBeVisible();
-    expect(songs()).toEqual(["Lost Signal"]);
+    const saved = within(await screen.findByRole("region", { name: "Downloaded" }));
+    expect(saved.getByRole("button", { name: "Shiver" })).toBeVisible();
+    expect(saved.queryByRole("button", { name: "Lost Signal" })).not.toBeInTheDocument();
+    const attention = within(screen.getByRole("region", { name: "Action needed" }));
+    expect(attention.getByRole("button", { name: "Lost Signal" })).toBeVisible();
+    expect(attention.queryByRole("button", { name: "Shiver" })).not.toBeInTheDocument();
   });
 
   it("hides a dismissed failed download from Needs attention and the Library", async () => {
@@ -3385,7 +3515,6 @@ describe("the Downloads workspace", () => {
       },
     });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Download failed/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Dismiss failed download" }));
 
@@ -3405,7 +3534,6 @@ describe("the Downloads workspace", () => {
       "GET /api/tracks/7/download": { status: 503, body: { detail: "Could not read status." } },
       "POST /api/downloads/failed/dismiss": { status: 503, body: { detail: "Could not dismiss." } },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
     await userEvent.click(await screen.findByRole("button", { name: /^Download failed/u }));
     const menu = within(screen.getByRole("menu"));
     expect(await menu.findByRole("alert")).toHaveTextContent("Could not read status.");
@@ -3443,7 +3571,6 @@ describe("the Downloads workspace", () => {
       },
     });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Dismiss all failed downloads" }),
     );
@@ -3453,7 +3580,6 @@ describe("the Downloads workspace", () => {
     });
     expect(sent).toEqual([{ job_ids: [17, 19] }]);
     expect(screen.queryByRole("button", { name: "Dismiss all failed downloads" })).toBeNull();
-    await userEvent.click(screen.getByRole("link", { name: "Saved" }));
     expect(await screen.findByRole("button", { name: "Shiver" })).toBeVisible();
   });
 
@@ -3487,9 +3613,9 @@ describe("the Downloads workspace", () => {
         return { status: 204 };
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
-    expect(screen.queryByText("Filter", { selector: "summary" })).not.toBeInTheDocument();
-    const filter = screen.getByRole("searchbox", { name: "Filter downloads" });
+    const attention = within(await screen.findByRole("region", { name: "Action needed" }));
+    expect(attention.queryByText("Filter", { selector: "summary" })).not.toBeInTheDocument();
+    const filter = screen.getByRole("searchbox", { name: "Filter activity" });
     await userEvent.type(filter, "First");
     await userEvent.click(screen.getByRole("button", { name: /^Download failed.*First song/u }));
     const retry = await screen.findByRole("menuitem", { name: "Retry download" });
@@ -3511,7 +3637,7 @@ describe("the Downloads workspace", () => {
     });
   });
 
-  it("moves a retried split album to Active without leaving its songs in Needs attention", async () => {
+  it("moves a retried split album to Downloading without leaving its songs in Action needed", async () => {
     const failed = { download_failed: true, download_failure_job_id: 17 };
     const file = trackOf(7, "Sessions", {
       ...failed,
@@ -3535,7 +3661,7 @@ describe("the Downloads workspace", () => {
         return { body: { id: 18, state: "queued", failure_message: "" } };
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
+    await screen.findByRole("region", { name: "Action needed" });
     expect(songs()).toEqual(["First song", "Last song"]);
     await userEvent.click(screen.getByRole("button", { name: /^Download failed.*First song/u }));
     const retry = await screen.findByRole("menuitem", { name: "Retry download" });
@@ -3546,16 +3672,19 @@ describe("the Downloads workspace", () => {
     await userEvent.click(retry);
 
     expect(await screen.findByText("No downloads need attention.")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Active" }));
     expect(await screen.findByRole("progressbar", { name: "Sessions" })).toBeVisible();
   });
 
-  it("shows no Downloading section while nothing downloads", async () => {
+  it("keeps a stable Downloading destination while nothing downloads", async () => {
     open("#/downloads");
 
-    expect(await screen.findByText("No downloads are active.")).toBeVisible();
+    await userEvent.click(await screen.findByRole("link", { name: "Downloading" }));
 
-    expect(screen.queryByRole("region", { name: "Downloading" })).not.toBeInTheDocument();
+    const active = within(screen.getByRole("region", { name: "Downloading" }));
+    expect(active.getByText("No downloads are active.")).toBeVisible();
+    await waitFor(() => {
+      expect(active.getByRole("heading", { name: "Downloading" })).toHaveFocus();
+    });
   });
 });
 

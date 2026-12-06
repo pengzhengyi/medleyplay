@@ -18,7 +18,7 @@ import {
   VinylRecordIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import type { Track } from "../api";
 import { initialOf } from "../format";
@@ -120,12 +120,18 @@ function tokensOf(text: string): { readonly tokens: readonly Token[]; readonly w
   return { tokens: tags.filter((tag) => tag.value !== ""), words };
 }
 
+export interface SearchBoxHandle {
+  /** Focus global search in Bilibili mode without submitting or leaving the view. */
+  readonly openBilibili: () => void;
+}
+
 /**
  * Search the Library as you type, showing what it found and suggesting the artists of
  * `tracks` it names, by any name `links` know; with a site chosen, `onLookUp` hears the
  * link or code typed when Enter is pressed.
  */
 export function SearchBox({
+  ref,
   route,
   admin,
   providers,
@@ -133,6 +139,7 @@ export function SearchBox({
   tracks = [],
   links,
 }: {
+  readonly ref?: Ref<SearchBoxHandle> | undefined;
   readonly route: Route;
   readonly admin: boolean;
   readonly providers: readonly string[];
@@ -306,14 +313,26 @@ export function SearchBox({
   };
 
   /** Search `place`, the Library or a site, with `typed` in the box and no tags. */
-  const searchIn = (place: string, typed = "") => {
+  const searchIn = (place: string, typed = "", { showResults = true } = {}) => {
     setChosen(place);
-    change({ tokens: [], field: undefined, query: typed });
+    setTokens([]);
+    setField(undefined);
+    setQuery(typed);
+    setPicked(false);
+    clearTimeout(settling.current);
+    if (showResults) searchFor(typed.trim());
     close();
     setNotice(
       place === LIBRARY ? { kind: "library" } : { kind: "site", site: SITE_NAMES[place] ?? place },
     );
   };
+  useImperativeHandle(ref, () => ({
+    openBilibili: () => {
+      if (!providers.includes("bilibili")) return;
+      box.current?.focus();
+      searchIn("bilibili", scope === "bilibili" ? query : "", { showResults: false });
+    },
+  }));
 
   /** The option starting `tag`, after the words `before` it. */
   const tagOption = (tag: Field, before?: string): PanelOption => ({

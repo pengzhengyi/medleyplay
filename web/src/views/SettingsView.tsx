@@ -239,6 +239,7 @@ export function SettingsView({
     ratings: <RatingsSettings onChanged={onRatingsChanged} />,
     storage: (
       <>
+        {!folded.has("storage") && <StorageFolderLocation />}
         {admin && !folded.has("storage") && <ServerStorage />}
         <StorageSettings admin={admin} settings={household} onSettings={keepNewest} />
       </>
@@ -548,7 +549,6 @@ function StorageSettings({
         <>
           {admin && <h4 className="download-usage-heading">{words("Download usage")}</h4>}
           <Usage storage={storage} />
-          <StorageFolderLocation />
           {admin ? (
             <form
               className="limit"
@@ -696,7 +696,7 @@ function Usage({ storage }: { readonly storage: Storage }) {
           <dt>
             <span className="swatch downloads" aria-hidden />
             <a
-              href={hrefOf({ view: "downloads", section: "saved" })}
+              href={hrefOf({ view: "downloads", section: "downloaded" })}
               title={t("Show the songs downloaded")}
             >
               {t("Downloads")}
@@ -715,7 +715,10 @@ function Usage({ storage }: { readonly storage: Storage }) {
           <div {...legend.entry("reserved")}>
             <dt>
               <span className="swatch reserved" aria-hidden />
-              <a href={hrefOf({ view: "downloads" })} title={t("Show the songs downloading")}>
+              <a
+                href={hrefOf({ view: "downloads", section: "downloading" })}
+                title={t("Show the songs downloading")}
+              >
                 {t("Downloading")}
               </a>
             </dt>

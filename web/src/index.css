@@ -1720,62 +1720,132 @@ button[aria-disabled="true"] {
 }
 
 .downloads-workspace {
+  --download-shortcut-top: var(--stick-top, var(--top-height, 0px));
+  --download-shortcut-height: 3.75rem;
+
   min-width: 0;
 }
 
-.download-sections,
-.download-activity-tools {
+.download-title {
+  scroll-margin-block-start: calc(var(--download-shortcut-top) + 0.5rem);
+}
+
+.download-shortcuts {
+  position: sticky;
+  top: var(--download-shortcut-top);
+  z-index: 1;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.5rem;
-  margin-bottom: 1rem;
+  block-size: var(--download-shortcut-height);
+  margin-block-end: 1rem;
+  border-block-end: 1px solid var(--pico-muted-border-color);
+  background: var(--page);
+}
+
+.download-sections {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .download-sections a {
-  padding: 0.4rem 0.75rem;
-  border-radius: var(--pico-border-radius);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-block-size: 2.5rem;
+  margin: 0;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 0.85rem;
+  text-decoration: none;
+  white-space: nowrap;
 }
 
-.download-sections a[aria-current="page"],
-.download-activity-tools button[aria-pressed="true"] {
+.download-sections a:where([aria-current="location"], :hover) {
+  border-color: var(--accent);
   background: var(--raised);
-  color: var(--ink);
+  color: var(--accent);
+}
+
+.download-shortcuts .download-utility {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  inline-size: auto;
+  margin: 0;
+  padding-inline: 0.25rem;
+  padding-block: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.download-shortcuts .download-utility:hover {
+  text-decoration: underline;
+}
+
+.download-shortcuts :is(a, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.download-utility-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.download-section {
+  --stick-top: calc(var(--download-shortcut-top) + var(--download-shortcut-height));
+
+  margin-block-end: 1.5rem;
+}
+
+.download-destination {
+  scroll-margin-block-start: calc(var(--stick-top) + 0.5rem);
 }
 
 .download-filter {
-  flex: 1 1 13rem;
-  min-width: 0;
-  margin: 0;
-}
-
-.download-activity-tools :is(input, button),
-.find-downloads input {
-  margin-bottom: 0;
-}
-
-.download-activity-tools [role="group"] {
-  flex: 0 1 auto;
-  width: auto;
-  margin: 0;
-}
-
-.find-downloads {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-block-end: 1rem;
 }
 
-.find-download-field {
-  flex: 1 1 16rem;
-  min-width: 0;
+.download-filter :is(input, label, .hint) {
   margin: 0;
 }
 
-.find-downloads button {
-  width: auto;
-  margin: 0;
+.download-filter input {
+  flex: 0 1 18rem;
+  min-inline-size: 0;
+}
+
+@container (width < 36rem) {
+  .download-utility-label {
+    display: none;
+  }
+
+  .download-filter {
+    display: grid;
+  }
 }
 
 .download-inspector {
@@ -1804,10 +1874,6 @@ button[aria-disabled="true"] {
   .download-activity[data-inspecting] .download-activity-list {
     display: none;
   }
-}
-
-.downloading {
-  margin-bottom: 1.5rem;
 }
 
 .downloading ul {

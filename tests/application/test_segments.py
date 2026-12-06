@@ -336,7 +336,7 @@ def test_an_album_file_change_its_songs_dont_take_leaves_their_values_as_they_we
     assert recorded == {clock() - timedelta(days=1)}
 
 
-def test_a_song_is_downloaded_while_its_album_file_is(
+def test_a_song_inherits_the_download_and_publication_time_of_its_album_file(
     songs: SongsService,
     catalog: CatalogService,
     album: TrackId,
@@ -344,7 +344,8 @@ def test_a_song_is_downloaded_while_its_album_file_is(
     units: sessionmaker[Session],
     clock: FakeClock,
 ) -> None:
-    first = songs.save(album, THREE_SONGS).songs[0]
+    split = songs.save(album, THREE_SONGS).songs
+    saved_ids = [album, *(song.track_id for song in split)]
     with units.begin() as db:
         source = db.scalars(select(SourceRow.id).where(SourceRow.track_id == album)).one()
         db.add(
@@ -358,11 +359,13 @@ def test_a_song_is_downloaded_while_its_album_file_is(
             )
         )
 
-    assert catalog.get_track(alice.id, first.track_id).downloaded
-    assert {track.id for track in catalog.list_tracks(alice.id) if track.downloaded} == {
-        album,
-        *(song.track_id for song in songs.songs(album).songs),
-    }
+    individual = catalog.get_track(alice.id, split[0].track_id)
+    listed = catalog.list_tracks(alice.id)
+
+    assert (individual.downloaded, individual.downloaded_at) == (True, clock.now)
+    assert {track.id: track.downloaded_at for track in listed if track.downloaded} == dict.fromkeys(
+        saved_ids, clock.now
+    )
 
 
 def test_a_pasted_list_reads_as_the_songs_it_names(songs: SongsService, album: TrackId) -> None:

@@ -112,6 +112,24 @@ describe("moving between views", () => {
     expect(downloaded).toHaveTextContent("Downloads 2");
   });
 
+  it("counts downloads and lookups together but keeps Downloading first", () => {
+    const { rerender } = render(
+      <Nav route={{ view: "library" }} downloading={2} openLookups={1} />,
+    );
+    const link = screen.getByRole("link", {
+      name: "Downloads, 2 songs downloading, 1 open video lookup",
+    });
+    expect(link).toHaveTextContent("Downloads 3");
+    expect(link).toHaveAttribute("href", "#/downloads");
+
+    rerender(<Nav route={{ view: "library" }} openLookups={1} />);
+
+    expect(screen.getByRole("link", { name: "Downloads, 1 open video lookup" })).toHaveAttribute(
+      "href",
+      "#/downloads?section=lookups",
+    );
+  });
+
   it("names the minimized menu items with their visible counts", async () => {
     render(
       <Nav route={{ view: "library" }} downloading={1} toDo={2} minimized onMinimize={vi.fn()} />,

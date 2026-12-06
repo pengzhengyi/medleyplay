@@ -17,6 +17,7 @@ import {
   api,
 } from "../api";
 import { preloadWhenIdle } from "../lazyPart";
+import { videoLookupError } from "../library/linkErrors";
 import { LOOKUPS, type Lookup, coverStatusOf } from "../library/lookups";
 import { albumPageOf } from "../library/playingPages";
 import type { CoverAlbum } from "./PictureEditor";
@@ -321,7 +322,21 @@ export function Library({
   const [editingAlbum, setEditingAlbum] = useState<readonly Track[] | undefined>(undefined);
   // The link or code being added from Bilibili, and the Track whose file is being added by hand.
   const [linking, setLinking] = useState<{ page: string; opening: Promise<SavedVideoLookup> }>();
-  if (linking && linking.page !== here) setLinking(undefined);
+  const [lookupSubmission, setLookupSubmission] = useState<{
+    readonly opening: Promise<SavedVideoLookup>;
+    readonly failure?: { readonly cause: unknown };
+  }>();
+  const lookupFailure =
+    lookupSubmission?.opening !== linking?.opening ? lookupSubmission?.failure : undefined;
+  if (linking && linking.page !== here) {
+    if (lookupSubmission?.opening === linking.opening && lookupSubmission.failure !== undefined) {
+      setLookupSubmission(undefined);
+    }
+    setLinking(undefined);
+  }
+  const clearLookupSubmission = useCallback(() => {
+    setLookupSubmission(undefined);
+  }, []);
   const openVideo = (opening: Promise<SavedVideoLookup>) => {
     setLinking({ page: here, opening });
   };
@@ -883,7 +898,14 @@ export function Library({
   };
   const navigationActions = useLibraryNavigationActions({
     onLookUp: (link) => {
-      openVideo(library.lookUpLink(link));
+      const opening = library.lookUpLink(link);
+      setLookupSubmission({ opening });
+      openVideo(opening);
+      void opening.catch((cause: unknown) => {
+        setLookupSubmission((current) =>
+          current?.opening === opening ? { opening, failure: { cause } } : current,
+        );
+      });
     },
     onModeChecked: (mode) => {
       library.modeChecked(mode);
@@ -933,6 +955,10 @@ export function Library({
       <LibraryHeader
         headerRef={top}
         searchRef={searchBox}
+        lookupError={
+          lookupFailure === undefined ? undefined : videoLookupError(lookupFailure.cause, t)
+        }
+        onSearchEdited={clearLookupSubmission}
         devicesButtonRef={devicesButton}
         route={route}
         admin={admin}
@@ -953,6 +979,7 @@ export function Library({
         route={route}
         toDo={toDo}
         downloading={library.downloading.length}
+        openLookups={library.videoLookups.length}
         collapsed={railCollapsed}
         minimized={railMinimized}
         onToggle={navigationActions.onToggleRail}
@@ -1065,6 +1092,8 @@ export function Library({
         <AddLink
           opening={linking.opening}
           listed={library.videoLookups}
+          listReady={library.videoLookupsStatus === "ready"}
+          offline={library.mode?.online === false}
           load={library.videoLookup}
           add={library.addLink}
           retry={library.retryVideoPart}
@@ -1080,7 +1109,15 @@ export function Library({
             setNotice({ kind: "adding", count, offline: library.mode?.online === false });
           }}
           onClose={() => {
+            setLookupSubmission((current) =>
+              current?.opening === linking.opening && current.failure !== undefined
+                ? undefined
+                : current,
+            );
             setLinking(undefined);
+          }}
+          onBackground={() => {
+            searchBox.current?.focus();
           }}
         />
       )}

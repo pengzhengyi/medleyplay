@@ -5,37 +5,31 @@
  * Escape, its ✕, or a click outside close it without adding anything.
  */
 
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { MinusSquareIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import {
   type ReactNode,
   type SubmitEvent,
+  useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { Trans } from "react-i18next";
 
-import {
-  type AddedPart,
-  ApiError,
-  type LinkLookup,
-  type SavedVideoLookup,
-  type VideoChoices,
-} from "../api";
+import { type AddedPart, type LinkLookup, type SavedVideoLookup, type VideoChoices } from "../api";
 import { formatTime } from "../format";
 import { downloadFailureOf } from "../library/downloading";
+import { linkError, videoLookupError } from "../library/linkErrors";
 import { partLink } from "../library/otherWays";
 import { suggestedArtist, suggestedTitle, withoutTags } from "../library/suggest";
-import { type Words, useFormattingLocale, useWords } from "../locale";
-import { type Route, hrefOf, navigate } from "../routes";
+import { useFormattingLocale, useWords } from "../locale";
+import type { Route } from "../routes";
 import { Modal } from "./Modal";
 import { OtherWays } from "./OtherWays";
 
 const MAX_PART_NUMBER = 9999;
 const BEST = "best";
-const LOOKUP_HELP = "Choose parts here or <find>choose parts later</find>.";
-const LOOKUPS = { view: "downloads", section: "lookups" } as const;
 type AlbumDestination =
   Extract<Route, { view: "album" }> | { readonly view: "library"; readonly focus: number };
 const WHY = {
@@ -45,86 +39,51 @@ const WHY = {
   refused: "The site refused to show this video.",
   fault: "Reading the video failed.",
 } satisfies Record<NonNullable<LinkLookup["reason"]>, string>;
-const LINK_REFUSALS = new Map<number, ReadonlySet<string>>([
-  [404, new Set(["There is no such video lookup."])],
-  [
-    409,
-    new Set([
-      "medleyplay is Offline, so links wait until it is Online.",
-      "No downloader is available. Enable one before downloading.",
-      "All parts are already in the Library.",
-      "This download can no longer be retried from this lookup.",
-    ]),
-  ],
-  [
-    422,
-    new Set([
-      "The link doesn't name a video.",
-      "An album needs a name and a video with several parts.",
-      "An album needs a name.",
-      "This video has no readable part list. Enter the parts yourself.",
-      "A part number is 1 to 9999.",
-      "A video that can't be read is added at the quality best.",
-      "Choose one or more different parts.",
-      "A title is 1 to 512 characters, and an artist at most 512.",
-    ]),
-  ],
-]);
 interface LinkFailure {
   readonly cause: unknown;
-}
-
-function linkError(cause: unknown, t: Words): string {
-  const detail = cause instanceof Error ? cause.message : String(cause);
-  if (cause instanceof ApiError) {
-    if (LINK_REFUSALS.get(cause.status)?.has(detail)) return t(detail);
-    if (cause.status === 422) {
-      const source = /^medleyplay can't add music from (.+)\.$/u.exec(detail)?.[1];
-      if (source !== undefined) return t("medleyplay can't add music from {{source}}.", { source });
-      const part = /^The video has no part (\d+)\.$/u.exec(detail)?.[1];
-      if (part !== undefined) return t("The video has no part {{number}}.", { number: part });
-      const quality = /^The video can't be added at the quality (.+)\.$/u.exec(detail)?.[1];
-      if (quality !== undefined)
-        return t("The video can't be added at the quality {{quality}}.", { quality });
-    }
-    if (cause.status === 409) {
-      const part = /^Part (\d+) is already in the Library\. Deselect it\.$/u.exec(detail)?.[1];
-      if (part !== undefined)
-        return t("Part {{number}} is already in the Library. Deselect it.", { number: part });
-    }
-  }
-  return downloadFailureOf(detail, t);
 }
 
 /** Follow one selected lookup; closing the dialog leaves it in Downloads. */
 export function AddLink({
   opening,
   listed,
+  listReady = false,
+  offline = false,
   load,
   add,
   retry,
   onAdded,
   onClose,
+  onBackground,
 }: {
   readonly opening: Promise<SavedVideoLookup>;
   readonly listed: readonly SavedVideoLookup[];
+  readonly listReady?: boolean;
+  readonly offline?: boolean;
   readonly load: (id: number) => Promise<SavedVideoLookup>;
   readonly add: (id: number, quality: string, parts: VideoChoices) => Promise<readonly AddedPart[]>;
   readonly retry: RetryPart;
   readonly onAdded: (count: number, destination?: AlbumDestination) => void;
   readonly onClose: () => void;
+  readonly onBackground?: () => void;
 }) {
   const t = useWords();
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const restoreHeading = useRef(false);
+  const backgroundButton = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null) return;
+    return () => {
+      restoreHeading.current = document.activeElement === button;
+    };
+  }, []);
   const [submitted, setSubmitted] = useState<SavedVideoLookup>();
   const [loaded, setLoaded] = useState<SavedVideoLookup>();
   const [error, setError] = useState<LinkFailure>();
   const loadResult = useEffectEvent(load);
+  const listedLookup = listed.find((row) => row.id === submitted?.id);
   const readyId =
-    submitted?.result === null &&
-    listed.some((row) => row.id === submitted.id && row.state === "succeeded")
-      ? submitted.id
-      : undefined;
+    submitted?.result === null && listedLookup?.state === "succeeded" ? submitted.id : undefined;
   useEffect(() => {
     let current = true;
     opening.then(
@@ -155,18 +114,28 @@ export function AddLink({
     };
   }, [readyId]);
   const opened = loaded ?? submitted;
-  const status = listed.find((row) => row.id === opened?.id) ?? opened;
+  const status = listedLookup ?? opened;
+  const removed = listReady && submitted?.result === null && listedLookup === undefined;
   const failure =
     error !== undefined
-      ? t("Could not open the video lookup: {{detail}}", { detail: linkError(error.cause, t) })
+      ? videoLookupError(error.cause, t)
       : status?.state === "failed"
         ? status.message === ""
           ? t("The lookup failed.")
           : t("The lookup failed: {{detail}}", { detail: downloadFailureOf(status.message, t) })
         : status?.state === "cancelled"
           ? t("The lookup was cancelled.")
-          : "";
+          : removed
+            ? t("This video lookup is no longer available.")
+            : "";
   const lookup = opened?.result;
+  const waiting = failure === "" && status !== undefined && !lookup && status.state !== "succeeded";
+  useLayoutEffect(() => {
+    if (!waiting && restoreHeading.current) {
+      restoreHeading.current = false;
+      heading.current?.focus();
+    }
+  }, [waiting]);
   const close = () => {
     dialog.current?.close();
   };
@@ -179,33 +148,43 @@ export function AddLink({
   return (
     <Modal ref={dialog} className="add-link" labelledBy="add-link-title" onClose={onClose}>
       <div className="card">
-        <h2 id="add-link-title">{t("Add from Bilibili")}</h2>
+        <h2 ref={heading} id="add-link-title" tabIndex={-1}>
+          {t("Add from Bilibili")}
+        </h2>
         {failure === "" && !lookup && (
           <>
+            {waiting && <p className="add-link-video">{status.label}</p>}
             <p className="empty" aria-busy="true">
-              {t("Looking the video up…")}
+              {t(
+                status === undefined
+                  ? "Starting lookup…"
+                  : !waiting
+                    ? "Opening saved lookup…"
+                    : offline
+                      ? "Waiting for Online"
+                      : status.state === "running"
+                        ? "Looking up video…"
+                        : "Waiting for lookup",
+              )}
             </p>
-            <p>
-              <Trans
-                t={t}
-                i18nKey={LOOKUP_HELP}
-                defaults={LOOKUP_HELP}
-                components={{
-                  find: (
-                    <a
-                      href={hrefOf(LOOKUPS)}
-                      onClick={(event) => {
-                        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
-                          return;
-                        event.preventDefault();
-                        close();
-                        navigate(LOOKUPS, { replace: location.hash === hrefOf(LOOKUPS) });
-                      }}
-                    />
-                  ),
-                }}
-              />
-            </p>
+            {waiting && (
+              <>
+                <p>{t("Return to Downloads → Action needed.")}</p>
+                <button
+                  ref={backgroundButton}
+                  type="button"
+                  className="lookup-background"
+                  onClick={() => {
+                    close();
+                    onBackground?.();
+                  }}
+                >
+                  <MinusSquareIcon aria-hidden />
+                  {t("Continue in background")}
+                </button>
+                <p className="hint">{t("This does not start a download.")}</p>
+              </>
+            )}
           </>
         )}
         {failure !== "" && (
@@ -214,6 +193,7 @@ export function AddLink({
           </p>
         )}
         {lookup &&
+          failure === "" &&
           (lookup.readable ? (
             <ReadVideo id={opened.id} lookup={lookup} add={add} onAdded={finish} retry={retry} />
           ) : (

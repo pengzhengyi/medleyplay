@@ -456,6 +456,11 @@ button[aria-disabled="true"] {
   font-size: 0.9rem;
 }
 
+.search-lookup-error {
+  overflow-wrap: anywhere;
+  color: var(--no);
+}
+
 /* Bridges the gap above the panel, so the pointer moving to it stays within the search. */
 .search-panel::before {
   position: absolute;
@@ -6155,6 +6160,15 @@ dialog.modal::backdrop {
   flex-direction: column;
   margin: 0 0 0.75rem;
   overflow-wrap: anywhere;
+}
+
+.lookup-background {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
 }
 
 .add-link-uploader,

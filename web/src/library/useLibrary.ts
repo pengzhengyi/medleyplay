@@ -870,6 +870,11 @@ export function useLibrary(onSignedOut: () => void): Library {
     },
     lookUpLink: async (link) => {
       const saved = await signedOutOn401(api.lookUpLink(link));
+      setVideoLookups((rows) =>
+        rows.some((row) => row.id === saved.id)
+          ? rows
+          : [...rows, { ...saved, result: null }].sort((a, b) => b.id - a.id),
+      );
       loadVideoLookups();
       return saved;
     },

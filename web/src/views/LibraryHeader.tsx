@@ -38,6 +38,8 @@ export interface LibraryHeaderProps extends Pick<
   readonly account: NavAccount;
   readonly headerRef: Ref<HTMLElement>;
   readonly searchRef?: Ref<SearchBoxHandle> | undefined;
+  readonly lookupError?: string | undefined;
+  readonly onSearchEdited?: (() => void) | undefined;
   readonly devicesButtonRef: Ref<HTMLButtonElement>;
 }
 
@@ -55,6 +57,8 @@ export const LibraryHeader = memo(function LibraryHeader({
   account,
   headerRef,
   searchRef,
+  lookupError,
+  onSearchEdited,
   devicesButtonRef,
   onLookUp,
   onModeChecked,
@@ -76,6 +80,8 @@ export const LibraryHeader = memo(function LibraryHeader({
         admin={admin}
         providers={providers}
         onLookUp={onLookUp}
+        lookupError={lookupError}
+        onSearchEdited={onSearchEdited}
         tracks={tracks}
         links={links}
       />

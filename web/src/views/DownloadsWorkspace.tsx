@@ -13,6 +13,7 @@ import { LazyPart } from "./LazyPart";
 import { DownloadDetailsBody } from "./parts";
 import { DownloadFailed } from "./TrackMenu";
 import { type TrackActions, TrackTable } from "./TrackTable";
+import { VoiceQuery } from "./VoiceQuery";
 
 const TABS = [
   ["downloading", "Downloading"],
@@ -220,15 +221,16 @@ export function DownloadsWorkspace({
       <div className="download-activity-list">
         <div className="download-filter">
           <label htmlFor={`download-filter-${tab}`}>{t("Filter activity")}</label>
-          <input
+          <VoiceQuery
             id={`download-filter-${tab}`}
             type="search"
             placeholder={t("Title or artist")}
             aria-describedby={`download-filter-help-${tab}`}
             value={query}
-            onChange={(event) => {
-              setQuery(event.currentTarget.value);
-            }}
+            voiceLabel={t("Filter activity")}
+            voiceVisible={tab === current && details === undefined}
+            voiceScope={route.section}
+            onText={setQuery}
           />
           <p className="hint" id={`download-filter-help-${tab}`}>
             {t("Ongoing and failed downloads only")}

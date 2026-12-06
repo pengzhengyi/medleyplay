@@ -462,8 +462,8 @@ function viewOf(
                         }
                       : undefined
                   }
-                  // A split file's songs share its cover, so the file is what changes.
-                  songs={file === undefined ? songs : [file]}
+                  songs={songs}
+                  file={file}
                   cover={cover}
                   {...(route.name === ""
                     ? {}

@@ -83,7 +83,7 @@ function LookupRow({
             choose(row.id);
           }}
         >
-          {t("Choose parts")}
+          {t("Review", { context: "lookup" })}
         </button>
       )}
       <button
@@ -110,7 +110,7 @@ function LookupRow({
 function statusOf(row: SavedVideoLookup, offline: boolean): string {
   switch (row.state) {
     case "succeeded":
-      return "Ready";
+      return "Ready to review";
     case "failed":
       return "Lookup failed";
     case "cancelled":

@@ -6,6 +6,7 @@
 
 - [Navigation](#navigation)
 - [Activity and recovery](#activity-and-recovery)
+- [Background video lookup](#background-video-lookup)
 - [Downloaded order](#downloaded-order)
 - [Acceptance checks](#acceptance-checks)
 - [Out of scope](#out-of-scope)
@@ -27,8 +28,9 @@ visible **Inspect storage** label.
 | Tabs | Show one panel at a time. Left and Right arrows move between tabs; Home and End select the first and last. Changing tabs closes an open inspector and keeps filters and table sorting. Back and Forward select the tabs named by the address. |
 | **Inspect storage** | Open **Settings → Downloads and storage** in the same browser tab, with the section expanded. The folder path, Copy, and Show in Finder don't depend on the settings or usage reads. Existing local and admin restrictions apply to Finder; only admins can inspect managed files. |
 
-The rail opens `#/downloads` and keeps the stored `downloaded` key for
-reordering preferences. The tabs use `section=downloading`,
+The rail keeps the stored `downloaded` key for reordering preferences.
+See [Background video lookup](#background-video-lookup) for its destination.
+The tabs use `section=downloading`,
 `attention`, and `downloaded`. `#/downloaded` and `#/downloads?section=saved`
 open **Downloaded**. `#/downloads?section=find` opens **Action needed** at
 **Awaiting your choice**. `#/downloads?section=storage` opens the storage settings.
@@ -53,13 +55,7 @@ are not shown in these tabs. Download actions appear where permitted.
   Library and Up next, including siblings outside the filter. It neither
   deletes files nor erases diagnostics.
 - **Awaiting your choice** under **Action needed** lists the signed-in
-  Account's unfinished video lookups, including failures. A ready lookup shows
-  the video title, or the lookup link if no title is available, beside
-  **Choose parts**. If the list cannot be read, it shows an error and a way
-  to retry. Reopening a saved result doesn't contact the provider again.
-  **Choose parts later** closes the picker and focuses the lookup heading
-  even if the address is unchanged or the lookups are still loading. It
-  doesn't switch search scope or submit another lookup.
+  Account's unfinished video lookups, including failures.
 
 An ended Job leaves Downloading. The workspace reuses the Library's
 catalog, private lookups, active Jobs, and event stream. The stream doesn't
@@ -84,6 +80,62 @@ Job ownership instead of inferring it from the Track. See [Manual
 downloads](Manual%20downloads.md) for lookup, diagnostic, and dismissal
 rules and [Download policy](Download%20policy.md#storage-use) for storage
 measurements and eviction.
+
+## Background video lookup
+
+Submitting a Bilibili link or BV code still opens **Add from Bilibili**.
+Show **Starting lookup…** until the server accepts the request. While an
+accepted lookup is still running or waiting, show its label and status.
+Show **Continue in background** with a minimize icon and text at all widths.
+Point to **Downloads → Action needed**
+and say that this does not start a download. The button closes the dialog,
+leaves the current page and playback alone, and returns focus to
+global search. It neither submits another lookup nor queues playback.
+If the result becomes ready first, keep the existing picker flow. If
+the button has focus when the picker or a failure or cancellation message
+replaces it, focus the dialog heading.
+
+Closing the dialog while it is starting does not cancel a submission
+already sent. A later acceptance updates the badge and lookup list
+without reopening the dialog. A later refusal is shown beside global
+search and announced as an alert, only if the submission is still
+current for the signed-in Account. Editing the search or submitting a
+new lookup clears the error and discards later errors from past
+submissions. Neither a result nor an error reopens a closed dialog.
+
+Keep one number capsule beside **Downloads** in navigation. Add the
+current Account's open lookup count to the existing active-download
+count. The count follows saved lookup IDs, not searches typed, browser
+visits, or clicks on the button. Two downloads and one open lookup show
+**3**. Use an accessible name and a pointer tooltip to explain both
+quantities. Don't count failed downloads in this capsule.
+
+With open lookups and no active downloads, **Downloads** opens **Action
+needed** and focuses **Awaiting your choice**. Otherwise, it opens
+**Downloading** (`#/downloads`). The desktop rail, collapsed rail, phone
+bar, and minimized rail menu follow the same rule. The number doesn't add
+a keyboard stop, issue live announcements, or show a banner.
+
+| Lookup state | What the listener sees |
+| --- | --- |
+| Queued, looking up, or waiting for Online | One **Awaiting your choice** row with the lookup's label, current status, and **Cancel lookup**. |
+| Result saved | Show the title or lookup link, **Ready to review**, **Review**, and **Dismiss**. The result stays counted, including a saved unreadable result that needs manual details. **Review** opens the saved result without contacting the provider again. |
+| Lookup failed or stopped | Show the failure or cancellation state and **Dismiss**. Any saved row stays counted until dismissed. **Cancel lookup** stops and removes the active row. The listener can submit another lookup; a refusal does not cause an automatic retry. |
+| Submission refused | Keep the error in the open dialog. Don't promise that a background lookup was saved without a server receipt. A new lookup refused while Offline is not an offline queue entry. |
+
+Use the existing account-owned lookup list and job events for both the
+badge and the rows. An accepted response seeds the list by ID, so the
+badge doesn't wait for the next event. A follow-up request reconciles the
+list; the client ignores any earlier list response. A confirmed add or
+dismissal removes the lookup from the count. Reload and reconnect read
+the same list. If refreshing it
+fails, retain the last known rows and count and keep the existing retry
+control in **Awaiting your choice**. A fresh load never guesses a count.
+Never show another Account's lookups. Keep the legacy lookup bookmark.
+When Downloads opens the lookup section at an unchanged address,
+focus its heading again without adding a history entry. If opened from
+the rail menu, move focus after that menu closes. Localize the new
+controls, statuses, and badge descriptions in English and Simplified Chinese.
 
 ## Downloaded order
 
@@ -110,8 +162,15 @@ timestamp appears after dated rows.
   phone, only the tabs scroll, the actions remain visible, and switching
   tabs closes the inspector without clearing the activity filter.
 - [x] Search chooses Bilibili without submitting and cancels any pending
-  Library navigation. Existing lookups can be reopened, and **Choose
-  parts later** works at the same address.
+  Library navigation. The Downloads link focuses saved lookups even at
+  the same address.
+- [x] Leaving a lookup in the background keeps the page and restores
+  search focus. Its badge survives reload, and the saved result never
+  reopens the dialog. **Review** opens it on request.
+- [x] Acceptance can update the badge after the dialog closes. A late
+  refusal belongs only to the current submission. The badge combines
+  lookup and transfer counts without taking an active transfer off the
+  default tab.
 - [x] The storage settings link opens the right section. The folder
   remains available if the usage read fails; member and admin controls
   follow the existing permissions.

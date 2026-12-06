@@ -2,12 +2,55 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { type AddedPart, ApiError, type LinkLookup, type VideoChoices } from "../api";
+import {
+  type AddedPart,
+  ApiError,
+  type LinkLookup,
+  type SavedVideoLookup,
+  type VideoChoices,
+} from "../api";
 import { lookupOf, unreadableLookupOf } from "../testing/server";
 import { AddLink } from "./AddLink";
 import { LanguageSelect } from "./LanguageSelect";
 
 const FIRST: AddedPart = { part: 1, track_id: 7, source_id: 70, job: null };
+
+it.each(["succeeded", "failed", "cancelled"] as const)(
+  "moves focus to the dialog heading if the background action disappears when the lookup is %s",
+  async (state) => {
+    const running: SavedVideoLookup = {
+      id: 8,
+      state: "running",
+      label: "Night Drive",
+      message: "",
+      result: null,
+    };
+    const opening = Promise.resolve(running);
+    const renderLookup = (listed: readonly SavedVideoLookup[]) => (
+      <AddLink
+        opening={opening}
+        listed={listed}
+        listReady
+        load={() => Promise.resolve({ ...running, state: "succeeded", result: lookupOf(1) })}
+        add={() => Promise.resolve([])}
+        retry={() => Promise.resolve()}
+        onAdded={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const view = render(renderLookup([running]));
+    (await screen.findByRole("button", { name: "Continue in background" })).focus();
+
+    view.rerender(renderLookup(state === "cancelled" ? [] : [{ ...running, state }]));
+
+    expect(screen.getByRole("heading", { name: "Add from Bilibili" })).toHaveFocus();
+    if (state === "succeeded") {
+      expect(await screen.findByRole("button", { name: "Download 1 file" })).toBeVisible();
+    } else {
+      expect(await screen.findByRole("alert")).toBeVisible();
+    }
+  },
+);
 
 function renderDialog(lookup: LinkLookup | Error) {
   const load = vi.fn();

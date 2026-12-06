@@ -1829,7 +1829,7 @@ describe("search", () => {
       "GET /api/links/lookups": { body: [saved] },
       "GET /api/links/lookups/8": { body: { ...saved, result: lookupOf(1) } },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Choose parts" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Review" }));
 
     await userEvent.click(await screen.findByRole("checkbox", { name: "Edit titles and artists" }));
     expect(await screen.findByRole("textbox", { name: "Title of part 1" })).toHaveValue(
@@ -1861,7 +1861,7 @@ describe("search", () => {
     const row = (await screen.findByText("Video B")).closest("li");
     if (!row) throw new Error("Expected the failed lookup in a list item.");
     expect(within(row).getByText("Not a video.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Choose parts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel lookup" })).toBeVisible();
     await userEvent.click(within(row).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => {
@@ -1891,7 +1891,7 @@ describe("search", () => {
     expect(screen.getByRole("combobox", { name: "Search" })).toHaveValue("");
   });
 
-  it("opens the add dialog the moment Enter is pressed, saying it looks the video up", async () => {
+  it("shows the starting state immediately without offering an unconfirmed background lookup", async () => {
     // The site never answers, so all the dialog can show is that it asked.
     open("", {
       ...withBilibili(),
@@ -1902,8 +1902,101 @@ describe("search", () => {
     await userEvent.type(screen.getByRole("combobox", { name: "Search" }), "BV1Xx41117Tz{Enter}");
 
     const dialog = screen.getByRole("dialog", { name: "Add from Bilibili" });
-    expect(within(dialog).getByText("Looking the video up…")).toBeVisible();
+    expect(within(dialog).getByText("Starting lookup…")).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: "Continue in background" }),
+    ).not.toBeInTheDocument();
   });
+
+  it("counts a late acceptance once even if a lookup-list read is still pending", async () => {
+    let accept: () => void = () => undefined;
+    let reconcile: () => void = () => undefined;
+    const acceptance = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    const listRead = new Promise<void>((resolve) => {
+      reconcile = resolve;
+    });
+    const queued = { id: 8, state: "queued", label: "Night Drive", message: "", result: null };
+    const { calls } = open("#/library", {
+      ...withBilibili(),
+      "POST /api/links/lookups": { body: queued, after: acceptance },
+      "GET /api/links/lookups": { body: [queued], after: listRead },
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "Bilibili" }));
+    await userEvent.type(screen.getByRole("combobox", { name: "Search" }), "BV1Xx41117Tz{Enter}");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("link", { name: /open video lookup/u })).not.toBeInTheDocument();
+
+    accept();
+
+    expect(
+      await screen.findByRole("link", { name: "Downloads, 1 open video lookup" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Add from Bilibili" })).not.toBeInTheDocument();
+    await act(async () => {
+      reconcile();
+      await listRead;
+    });
+    expect(screen.getByRole("link", { name: "Downloads, 1 open video lookup" })).toHaveTextContent(
+      "Downloads 1",
+    );
+    expect(calls.filter((call) => call.startsWith("POST /api/links"))).toEqual([
+      "POST /api/links/lookups",
+    ]);
+  });
+
+  it.each(["unchanged", "typed", "scope switched", "scope cleared"] as const)(
+    "reports a late lookup refusal only if search is unchanged: %s",
+    async (change) => {
+      let refuse: () => void = () => undefined;
+      const after = new Promise<void>((resolve) => {
+        refuse = resolve;
+      });
+      open("#/library", {
+        ...withBilibili(),
+        "POST /api/links/lookups": {
+          status: 422,
+          body: { detail: "The link doesn't name a video." },
+          after,
+        },
+      });
+      await userEvent.click(await screen.findByRole("radio", { name: "Bilibili" }));
+      const search = screen.getByRole("combobox", { name: "Search" });
+      await userEvent.type(search, "BV1Xx41117Tz{Enter}");
+      await userEvent.click(
+        within(screen.getByRole("dialog", { name: "Add from Bilibili" })).getByRole("button", {
+          name: "Close",
+        }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      if (change === "typed") await userEvent.type(search, "another video");
+      if (change === "scope switched")
+        await userEvent.click(screen.getByRole("radio", { name: "Library" }));
+      if (change === "scope cleared") {
+        search.focus();
+        await userEvent.keyboard("{Backspace}");
+      }
+
+      await act(async () => {
+        refuse();
+        await after;
+      });
+
+      const alert = screen.queryByText(
+        "Could not open the video lookup: The link doesn't name a video.",
+      );
+      if (change !== "unchanged") expect(alert).not.toBeInTheDocument();
+      else {
+        expect(alert).toHaveAttribute("role", "alert");
+        await userEvent.type(search, "another video");
+        expect(alert).not.toBeInTheDocument();
+      }
+      expect(screen.getByRole("link", { name: "Downloads" })).toHaveTextContent("Downloads");
+    },
+  );
 
   it("adds what is chosen, says so, and asks for the Tracks again", async () => {
     const confirm = vi.fn(() => ({ body: [{ part: 1, track_id: 9, source_id: 90, job: null }] }));
@@ -3174,15 +3267,18 @@ describe("the Downloads workspace", () => {
     const workspace = within(
       await screen.findByRole("navigation", { name: "Downloads shortcuts" }),
     );
-    const search = workspace.getByRole("button", { name: "Search" });
+    const search = await workspace.findByRole("button", { name: "Search" });
     const box = screen.getByRole("combobox", { name: "Search" });
-    vi.useFakeTimers();
-
-    fireEvent.change(box, { target: { value: "Melt" } });
-    fireEvent.click(search);
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(box, { target: { value: "Melt" } });
+      fireEvent.click(search);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(screen.getByRole("radio", { name: "Bilibili" })).toBeChecked();
     expect(box).toHaveFocus();
@@ -3428,37 +3524,48 @@ describe("the Downloads workspace", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("returns to the lookup heading from Choose parts later even at the same address", async () => {
+  it("continues a saved lookup without leaving the page, then reviews its saved result", async () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const queued = { id: 8, state: "queued", label: "Night Drive", message: "", result: null };
-    let ready = false;
-    const { calls } = open("#/downloads?section=lookups", {
+    let saved: (typeof queued | (Omit<typeof queued, "state"> & { state: "succeeded" }))[] = [];
+    const { calls } = open("#/library", {
       ...withBilibili(),
-      "POST /api/links/lookups": { body: queued },
-      "GET /api/links/lookups": () => ({
-        body: ready ? [{ ...queued, state: "succeeded" }] : [],
-      }),
+      "POST /api/links/lookups": () => {
+        saved = [queued];
+        return { body: queued };
+      },
+      "GET /api/links/lookups": () => ({ body: saved }),
       "GET /api/links/lookups/8": {
         body: { ...queued, state: "succeeded", result: lookupOf(1) },
       },
     });
-    const heading = await screen.findByRole("heading", { name: "Awaiting your choice" });
-    expect(heading).toHaveFocus();
-    await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Bilibili" }));
     const input = screen.getByRole("combobox", { name: "Search" });
     await userEvent.type(input, "BV1Xx41117Tz{Enter}");
-    await userEvent.click(await screen.findByRole("link", { name: "choose parts later" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Continue in background" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Add from Bilibili" })).not.toBeInTheDocument();
-      expect(heading).toHaveFocus();
+      expect(input).toHaveFocus();
     });
-    expect(location.hash).toBe("#/downloads?section=lookups");
-    ready = true;
+    expect(location.hash).toBe("#/library");
+    const downloads = await screen.findByRole("link", { name: "Downloads, 1 open video lookup" });
+
+    saved = [{ ...queued, state: "succeeded" }];
     act(() => {
       stream().send("job", { id: 8, kind: "lookup_video", state: "succeeded" });
     });
+    expect(screen.queryByRole("dialog", { name: "Add from Bilibili" })).not.toBeInTheDocument();
+    expect(calls).not.toContain("GET /api/links/lookups/8");
+    await userEvent.click(downloads);
+    const heading = await screen.findByRole("heading", { name: "Awaiting your choice" });
+    expect(heading).toHaveFocus();
+    expect(location.hash).toBe("#/downloads?section=lookups");
+    await userEvent.click(downloads);
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Choose parts" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Review" }));
 
     expect(await screen.findByRole("checkbox", { name: "Edit titles and artists" })).toBeVisible();
     expect(calls.filter((call) => call.startsWith("POST /api/links/"))).toEqual([

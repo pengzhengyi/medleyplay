@@ -3,7 +3,7 @@
  *
  * *Clean up* sits under Insights, with how many names and files wait. A phone's tab bar has no
  * room for it, so there Insights carries the count, and opens with a way to it.
- * *Downloads* says how many songs download now.
+ * *Downloads* counts active downloads and open video lookups.
  *
  * The rail can collapse to its icons, to leave the page more room; each then names its
  * view on hover, as its accessible name always does. Or it minimizes to the view
@@ -32,12 +32,12 @@ import {
   SignOutIcon,
 } from "@phosphor-icons/react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { type ReactNode, memo } from "react";
+import { type ReactNode, memo, useRef, useState } from "react";
 
 import { type RailView, setRailOrder, useRailOrder } from "../railOrder";
 import { type RailEntry, type Top, railAnnouncements, railEntriesIn } from "./railViews";
-import { type Route, hrefOf } from "../routes";
-import { useWords } from "../locale";
+import { type Route, hrefOf, navigate } from "../routes";
+import { type Words, useWords } from "../locale";
 
 /** The top view a route belongs to: an artist's Tracks belong to Artists, and so on. */
 function topOf(route: Route): Top | undefined {
@@ -57,8 +57,31 @@ function topOf(route: Route): Top | undefined {
   }
 }
 
-function hrefOfTop(view: Top): string {
-  return hrefOf({ view: view === "downloaded" ? "downloads" : view });
+const LOOKUPS = { view: "downloads", section: "lookups" } as const;
+
+function downloadEntry(downloading: number, openLookups: number, t: Words) {
+  const count = downloading + openLookups;
+  const note = [
+    ...(downloading > 0 ? [t("downloading", { count: downloading })] : []),
+    ...(openLookups > 0 ? [t("open_video_lookups", { count: openLookups })] : []),
+  ].join(t(", "));
+  const opensLookups = downloading === 0 && openLookups > 0;
+  return {
+    count,
+    note,
+    opensLookups,
+    href: hrefOf(opensLookups ? LOOKUPS : { view: "downloads" }),
+  };
+}
+
+function plainClick(
+  event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+}
+
+function openLookupsHere(): void {
+  navigate(LOOKUPS, { replace: location.hash === hrefOf(LOOKUPS) });
 }
 
 /** Who is signed in, and how to sign out. */
@@ -81,11 +104,13 @@ export const Nav = memo(function Nav({
   onMinimize,
   account,
   downloading = 0,
+  openLookups = 0,
 }: {
   readonly route: Route;
   readonly toDo?: number;
   /** How many songs download now. */
   readonly downloading?: number;
+  readonly openLookups?: number;
   readonly collapsed?: boolean;
   readonly minimized?: boolean;
   readonly onToggle?: () => void;
@@ -95,10 +120,7 @@ export const Nav = memo(function Nav({
   const t = useWords();
   const top = topOf(route);
   const waiting = t("{{count}} to clean up", { count: toDo });
-  const countOf = (view: Top) =>
-    view === "downloaded" ? downloading : view === "clean-up" || view === "insights" ? toDo : 0;
-  const saying = (view: Top) =>
-    view === "downloaded" ? t("downloading", { count: downloading }) : waiting;
+  const downloads = downloadEntry(downloading, openLookups, t);
   const order = useRailOrder();
   const entries = railEntriesIn(order);
   const sensors = useSensors(
@@ -118,17 +140,29 @@ export const Nav = memo(function Nav({
   const linkOf = ({ view, label: english, icon: ViewIcon }: RailEntry, describedBy?: string) => {
     const label = t(english);
     const current = view === top;
-    const count = countOf(view);
+    const count =
+      view === "downloaded"
+        ? downloads.count
+        : view === "clean-up" || view === "insights"
+          ? toDo
+          : 0;
     const counted = count > 0;
-    const named = counted ? `${label}, ${saying(view)}` : label;
+    const note = view === "downloaded" ? downloads.note : waiting;
+    const named = counted ? [label, note].join(t(", ")) : label;
     return (
       <a
         className="view-link"
-        href={hrefOfTop(view)}
+        href={view === "downloaded" ? downloads.href : hrefOf({ view })}
         aria-current={current ? "page" : undefined}
         aria-label={counted ? named : undefined}
         aria-describedby={describedBy}
-        title={collapsed ? named : undefined}
+        title={collapsed || (view === "downloaded" && counted) ? named : undefined}
+        onClick={(event) => {
+          if (view === "downloaded" && downloads.opensLookups && plainClick(event)) {
+            event.preventDefault();
+            openLookupsHere();
+          }
+        }}
       >
         <ViewIcon weight={current ? "fill" : "regular"} aria-hidden />
         <span>{label}</span>
@@ -148,9 +182,7 @@ export const Nav = memo(function Nav({
     <nav className={className} aria-label={t("Views")} id="views">
       {(onToggle !== undefined || onMinimize !== undefined) && (
         <div className="views-bar">
-          {minimized && (
-            <ViewMenu top={top} toDo={toDo} downloading={downloading} account={account} />
-          )}
+          {minimized && <ViewMenu top={top} toDo={toDo} downloads={downloads} account={account} />}
           {onToggle !== undefined && !minimized && (
             <button
               type="button"
@@ -224,21 +256,23 @@ export const Nav = memo(function Nav({
 function ViewMenu({
   top,
   toDo,
-  downloading,
+  downloads,
   account,
 }: {
   readonly top: Top | undefined;
   readonly toDo: number;
-  readonly downloading: number;
+  readonly downloads: ReturnType<typeof downloadEntry>;
   readonly account: NavAccount | undefined;
 }) {
   const t = useWords();
+  const goingToLookups = useRef(false);
+  const [open, setOpen] = useState(false);
   const entries = railEntriesIn(useRailOrder());
   const shown = entries.find(({ view }) => view === top);
   const ShownIcon = shown?.icon ?? MusicNotesSimpleIcon;
   const label = t(shown?.label ?? "Search");
   return (
-    <Menu.Root modal={false}>
+    <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
       <Menu.Trigger asChild>
         <button
           type="button"
@@ -260,19 +294,38 @@ function ViewMenu({
         </button>
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content className="track-menu" align="start" sideOffset={4} collisionPadding={8}>
+        <Menu.Content
+          className="track-menu"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          onCloseAutoFocus={(event) => {
+            if (goingToLookups.current) {
+              event.preventDefault();
+              goingToLookups.current = false;
+              openLookupsHere();
+            }
+          }}
+        >
           {entries.map(({ view, label: name, icon: ViewIcon }) => {
-            const count = view === "clean-up" ? toDo : view === "downloaded" ? downloading : 0;
+            const count = view === "clean-up" ? toDo : view === "downloaded" ? downloads.count : 0;
             const note =
-              view === "downloaded"
-                ? t("downloading", { count })
-                : t("{{count}} to clean up", { count });
+              view === "downloaded" ? downloads.note : t("{{count}} to clean up", { count });
+            const named = count > 0 ? [t(name), note].join(t(", ")) : undefined;
             return (
               <Menu.Item key={view} className="track-menu-item" asChild>
                 <a
-                  href={hrefOfTop(view)}
+                  href={view === "downloaded" ? downloads.href : hrefOf({ view })}
                   aria-current={view === top ? "page" : undefined}
-                  aria-label={count > 0 ? `${t(name)}, ${note}` : undefined}
+                  aria-label={named}
+                  title={view === "downloaded" ? named : undefined}
+                  onClick={(event) => {
+                    if (view === "downloaded" && downloads.opensLookups && plainClick(event)) {
+                      event.preventDefault();
+                      goingToLookups.current = true;
+                      setOpen(false);
+                    }
+                  }}
                 >
                   <ViewIcon className="track-menu-icon" aria-hidden />
                   {t(name)}

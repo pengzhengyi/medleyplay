@@ -13,7 +13,7 @@ from medleyplay.application.segments import SongsService
 from medleyplay.domain.accounts import Account
 from medleyplay.domain.catalog import PlaylistId, TrackId
 from medleyplay.domain.errors import InvalidInputError
-from medleyplay.domain.rules import Favorite, Kind, Match, Rules
+from medleyplay.domain.rules import Added, Favorite, Kind, Match, Rules
 from medleyplay.domain.segments import SongRow
 from medleyplay.domain.video_text import Song
 from medleyplay.persistence.schema import PlaylistRow
@@ -66,6 +66,35 @@ def test_a_smart_playlist_matches_as_its_owner_sees_the_tracks(
     catalog.put_playlist(alice.id, FAVORITES, "Favorites", rules=FAVORITE_RULES)
 
     assert catalog.get_playlist(alice.id, FAVORITES).track_ids == ()
+
+
+def test_listing_playlists_reads_fresh_owner_facts_and_time_on_each_call(
+    catalog: CatalogService, accounts: AccountService, clock: FakeClock
+) -> None:
+    alice, bob = _alice_and_bob(accounts)
+    track = catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song())
+    catalog.put_playlist(
+        alice.id,
+        FAVORITES,
+        "Recent favorites",
+        rules=Rules(Match.ALL, (Favorite(value=True), Added(1))),
+    )
+    catalog.set_favorite(alice.id, track, favorite=True)
+
+    first = catalog.list_playlists(alice.id)
+    other = catalog.list_playlists(bob.id)
+    clock.advance(timedelta(days=1))
+    boundary = catalog.list_playlists(alice.id)
+    clock.advance(timedelta(microseconds=1))
+    expired = catalog.list_playlists(alice.id)
+    catalog.set_favorite(alice.id, track, favorite=False)
+    unfavorited = catalog.list_playlists(alice.id)
+
+    assert [playlist.track_ids for playlist in first] == [(track,), (track,)]
+    assert [playlist.track_ids for playlist in other] == [()]
+    assert [playlist.track_ids for playlist in boundary] == [(track,), (track,)]
+    assert [playlist.track_ids for playlist in expired] == [(track,), ()]
+    assert [playlist.track_ids for playlist in unfavorited] == [(), ()]
 
 
 def test_putting_the_same_smart_playlist_again_changes_nothing(

@@ -92,10 +92,11 @@ def test_a_cover_no_one_kept_is_not_found(client: TestClient) -> None:
     ("method", "path"),
     [
         ("GET", f"/api/covers/{'0' * 64}"),
+        ("GET", f"/api/covers/{'0' * 64}?size=compact&recipe={THUMBNAIL_RECIPE}"),
         ("PUT", "/api/tracks/1/cover"),
         ("DELETE", "/api/tracks/1/cover"),
     ],
-    ids=["serving", "uploading", "removing"],
+    ids=["serving", "compact", "uploading", "removing"],
 )
 def test_covers_need_a_signed_in_account(client: TestClient, method: str, path: str) -> None:
     assert client.request(method, path, content=PNG).status_code == 401
@@ -105,29 +106,74 @@ SMALL_JPEG = b"\xff\xd8\xff\xe0" + b"small Bremen"
 """A small thumbnail's bytes, as far as serving it needs them."""
 
 
-def _kept_with_thumbnail(client: TestClient, catalog: CatalogService, tmp_path: Path) -> str:
-    """Upload *PNG* as a Track's cover, give it a small thumbnail, and return its name."""
+def _kept_with_thumbnail(
+    client: TestClient, catalog: CatalogService, tmp_path: Path, *, size: str = "small"
+) -> str:
+    """Upload *PNG* as a Track's cover with a JPEG thumbnail of `size`, and return its name."""
     client.put(f"/api/tracks/{_one_track(catalog)}/cover", content=PNG)
     name = cover_id(PNG)
     made = tmp_path / "data" / "thumbnails" / str(THUMBNAIL_RECIPE)
     made.mkdir(parents=True)
-    (made / f"{name}-small").write_bytes(SMALL_JPEG)
+    (made / f"{name}-{size}").write_bytes(SMALL_JPEG)
     return name
 
 
+@pytest.mark.parametrize("size", ["small", "compact"])
 def test_a_thumbnail_made_is_served_and_kept_by_the_browser_for_good(
-    client: TestClient, catalog: CatalogService, tmp_path: Path
+    client: TestClient, catalog: CatalogService, tmp_path: Path, size: str
 ) -> None:
     set_up_as_alice(client)
-    name = _kept_with_thumbnail(client, catalog, tmp_path)
+    name = _kept_with_thumbnail(client, catalog, tmp_path, size=size)
 
-    response = client.get(f"/api/covers/{name}?size=small&recipe={THUMBNAIL_RECIPE}")
+    response = client.get(f"/api/covers/{name}?size={size}&recipe={THUMBNAIL_RECIPE}")
 
     assert response.status_code == 200
     assert response.content == SMALL_JPEG
     assert response.headers["content-type"] == "image/jpeg"
     assert response.headers.get_list("x-content-type-options") == ["nosniff"]
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+
+@pytest.mark.parametrize("has_medium", [False, True], ids=["original", "medium"])
+@pytest.mark.parametrize(
+    ("mark", "cached"),
+    [
+        (None, False),
+        ("made", False),
+        ("compact-made", True),
+        ("compact-unreadable", True),
+        ("unreadable", True),
+    ],
+)
+def test_a_missing_compact_thumbnail_prefers_medium_and_caches_only_a_final_redirect(
+    client: TestClient,
+    catalog: CatalogService,
+    tmp_path: Path,
+    *,
+    has_medium: bool,
+    mark: str | None,
+    cached: bool,
+) -> None:
+    set_up_as_alice(client)
+    name = _kept_with_thumbnail(client, catalog, tmp_path, size="medium" if has_medium else "small")
+    if mark is not None:
+        (tmp_path / "data" / "thumbnails" / str(THUMBNAIL_RECIPE) / f"{name}.{mark}").touch()
+
+    response = client.get(
+        f"/api/covers/{name}?size=compact&recipe={THUMBNAIL_RECIPE}", follow_redirects=False
+    )
+
+    destination = f"/api/covers/{name}"
+    if has_medium:
+        destination += f"?size=medium&recipe={THUMBNAIL_RECIPE}"
+    assert response.status_code == 307
+    assert response.headers["location"] == destination
+    assert response.headers["cache-control"] == (
+        "private, max-age=31536000, immutable" if cached else "no-store"
+    )
+    fallback = client.get(destination)
+    assert fallback.status_code == 200
+    assert fallback.content == (SMALL_JPEG if has_medium else PNG)
 
 
 @pytest.mark.parametrize(

@@ -1,19 +1,23 @@
 """Thumbnails of kept images: made ahead by a Job, found by size, tidied with their images.
 
-Each kept image gets a *small* (128-pixel) and a *medium* (512-pixel) thumbnail, as
-the domain's `ThumbnailSize` says, in `thumbnails/<recipe>/` beside `covers/`:
+Small (128-pixel), compact (256-pixel), and medium (512-pixel) thumbnails share
+`thumbnails/<recipe>/` beside `covers/`. Completion of compact work is recorded
+separately, so images with small and medium thumbnails can receive only compact:
 
 ```text
 thumbnails/2/3f9a…-small     a JPEG, or a PNG for an image with transparency
+thumbnails/2/3f9a…-compact
 thumbnails/2/3f9a…-medium
-thumbnails/2/3f9a….made      the image is done, even with no thumbnail of a size
+thumbnails/2/3f9a….made      small and medium are done, even with no file of a size
+thumbnails/2/3f9a….compact-made     compact is done, even with no compact file
 thumbnails/2/7c01….unreadable    the thumbnailer couldn't read it
+thumbnails/2/8a02….compact-unreadable    compact work couldn't produce a valid image
 thumbnails/2/no-tool         the thumbnailer had no program to run, and when
 ```
 
 Reconcile, called `sweep` as the enrichment sweeper calls it, asks one Job of the
-kind `make_thumbnails` for up to 500 images with neither mark. It runs at startup,
-after an upload, and after Jobs end, so every place an image is kept is covered.
+kind `make_thumbnails` for up to 500 images. Fresh images precede compact-only
+backfill. It runs at startup, after an upload, and after Jobs end.
 """
 
 import contextlib
@@ -31,8 +35,10 @@ from medleyplay.application.jobs import JobKind, JobService
 from medleyplay.application.plugins import PluginService
 from medleyplay.domain.covers import THUMBNAIL_RECIPE, CoverType, ThumbnailSize, cover_type
 from medleyplay.domain.covers import is_cover_id as _is_cover_id
+from medleyplay.domain.errors import NotFoundError
 from medleyplay.domain.jobs import Job
 from medleyplay.host_os.files import remove, replace
+from medleyplay.persistence.schema import JobRow
 from medleyplay.plugin_api import THUMBNAILER, ThumbnailStatus
 from medleyplay.plugin_api import ThumbnailSize as SizeAsked
 from medleyplay.programs.make_thumbnails import (
@@ -59,7 +65,10 @@ TARGET: Final = "thumbnails"
 
 _MADE: Final = ".made"
 _UNREADABLE: Final = ".unreadable"
+_COMPACT_MADE: Final = ".compact-made"
+_COMPACT_UNREADABLE: Final = ".compact-unreadable"
 _NO_TOOL: Final = "no-tool"
+_LEGACY_SIZES: Final = frozenset({ThumbnailSize.SMALL.value, ThumbnailSize.MEDIUM.value})
 
 type MakeThumbnailsKind = JobKind[MakeThumbnailsJob, MadeThumbnailsResult]
 
@@ -119,14 +128,18 @@ class ThumbnailService:
             return None
         return None if kind is None or path.is_symlink() else (path, kind)
 
-    def done(self, name: str) -> bool:
-        """Return whether the image `name` is done: thumbnailed, or found unreadable.
+    def done(self, name: str, size: ThumbnailSize = ThumbnailSize.MEDIUM) -> bool:
+        """Return whether thumbnail work for `name` at `size` is complete.
 
-        A done image's thumbnails won't change under this recipe, so a size it lacks
-        never will be made.
+        A completed size has its final file or fallback under this recipe.
         """
+        marks = (
+            (_COMPACT_MADE, _COMPACT_UNREADABLE, _UNREADABLE)
+            if size is ThumbnailSize.COMPACT
+            else (_MADE, _UNREADABLE)
+        )
         return _is_cover_id(name) and any(
-            (self._folder / f"{name}{mark}").exists() for mark in (_MADE, _UNREADABLE)
+            (self._folder / f"{name}{mark}").exists() for mark in marks
         )
 
     def sweep(self) -> int:
@@ -139,13 +152,14 @@ class ThumbnailService:
             return 0
         if self._waiting_for_a_program() or self._jobs.active(MAKE_THUMBNAILS_KIND, TARGET):
             return 0
-        names = self._missing()[:MAX_BATCH]
+        missing, sizes = self._missing()
+        names = missing[:MAX_BATCH]
         if not names:
             return 0
         request = MakeThumbnailsJob(
             covers_folder=str(self._covers),
             names=tuple(names),
-            sizes=tuple(SizeAsked(label=size.value, pixels=size.pixels) for size in ThumbnailSize),
+            sizes=tuple(SizeAsked(label=size.value, pixels=size.pixels) for size in sizes),
             quality=QUALITY,
             thumbnailer=self._thumbnailer,
         )
@@ -166,13 +180,26 @@ class ThumbnailService:
             if entry.name != _NO_TOOL and image not in kept:
                 _remove(entry)
 
-    def _missing(self) -> list[str]:
-        done = {
-            entry.name.removesuffix(_MADE).removesuffix(_UNREADABLE)
-            for entry in _entries(self._folder)
-            if entry.name.endswith((_MADE, _UNREADABLE))
-        }
-        return sorted(name for name in _names_in(self._covers) if name not in done)
+    def _missing(self) -> tuple[list[str], tuple[ThumbnailSize, ...]]:
+        marks = {entry.name for entry in _entries(self._folder)}
+        kept = sorted(_names_in(self._covers))
+        fresh = [
+            name
+            for name in kept
+            if f"{name}{_MADE}" not in marks and f"{name}{_UNREADABLE}" not in marks
+        ]
+        if fresh:
+            return fresh, tuple(ThumbnailSize)
+        return (
+            [
+                name
+                for name in kept
+                if f"{name}{_UNREADABLE}" not in marks
+                and f"{name}{_COMPACT_MADE}" not in marks
+                and f"{name}{_COMPACT_UNREADABLE}" not in marks
+            ],
+            (ThumbnailSize.COMPACT,),
+        )
 
     def _waiting_for_a_program(self) -> bool:
         mark = self._folder / _NO_TOOL
@@ -189,31 +216,58 @@ class ThumbnailService:
 def _complete(
     db: Session, job: Job, result: MadeThumbnailsResult, *, folder: Path, jobs_folder: Path
 ) -> None:
-    """Move each thumbnail made into place, and mark each image the thumbnailer answered for.
+    """Publish requested sizes, preserving valid files already published.
 
-    No database work: the Job's row is all the transaction changes. Run again after its
-    transaction failed, it keeps the thumbnails the first run already moved.
+    The persisted request determines which sizes are complete, including sizes
+    whose original was too small to need a thumbnail.
     """
-    del db
+    row = db.get(JobRow, job.id)
+    if row is None:
+        message = f"There is no Job {job.id}."
+        raise NotFoundError(message)
+    requested = {size.label for size in MakeThumbnailsJob.model_validate(row.request).sizes}
+    groups = _completion_groups(requested)
     work = jobs_folder / str(job.id)
     folder.mkdir(parents=True, exist_ok=True)
     for image in result.images:
         match image.status:
             case ThumbnailStatus.OK:
-                made = [work / f"{image.name}-{label}" for label in image.made]
-                if all(_is_thumbnail(path) or _moved(path, folder) for path in made):
-                    for path in made:
-                        if path.exists():
-                            replace(path, folder / path.name)
-                    _mark(folder / f"{image.name}{_MADE}")
-                else:
-                    _mark(folder / f"{image.name}{_UNREADABLE}")
+                completed_marks: list[str] = []
+                for sizes, made_mark, unreadable_mark in groups:
+                    made = [
+                        work / f"{image.name}-{label}" for label in image.made if label in sizes
+                    ]
+                    valid = set(image.made) <= requested and _publish(made, folder)
+                    completed_marks.append(made_mark if valid else unreadable_mark)
+                # The global unreadable marker also ends compact retries.
+                for mark in completed_marks:
+                    _mark(folder / f"{image.name}{mark}")
             case ThumbnailStatus.UNREADABLE:
-                _mark(folder / f"{image.name}{_UNREADABLE}")
+                for _, _, unreadable_mark in groups:
+                    _mark(folder / f"{image.name}{unreadable_mark}")
             case ThumbnailStatus.NO_TOOL:
                 (folder / _NO_TOOL).write_text(job_ended_at(job).isoformat(), encoding="utf-8")
             case ThumbnailStatus.TIMED_OUT:
                 pass
+
+
+def _completion_groups(requested: set[str]) -> list[tuple[frozenset[str], str, str]]:
+    groups = [(_LEGACY_SIZES, _MADE, _UNREADABLE)] if requested >= _LEGACY_SIZES else []
+    if ThumbnailSize.COMPACT.value in requested:
+        groups.append(
+            (frozenset({ThumbnailSize.COMPACT.value}), _COMPACT_MADE, _COMPACT_UNREADABLE)
+        )
+    return groups
+
+
+def _publish(made: list[Path], folder: Path) -> bool:
+    if not all(_is_thumbnail(folder / path.name) or _is_thumbnail(path) for path in made):
+        return False
+    for path in made:
+        destination = folder / path.name
+        if not _is_thumbnail(destination):
+            replace(path, destination)
+    return True
 
 
 def job_ended_at(job: Job) -> datetime:
@@ -229,11 +283,6 @@ def _is_thumbnail(path: Path) -> bool:
             return cover_type(file.read(12)) in {CoverType.JPEG, CoverType.PNG}
     except OSError:
         return False
-
-
-def _moved(made: Path, folder: Path) -> bool:
-    """Whether the thumbnail `made` is gone from the Job's folder because it is in `folder`."""
-    return not made.exists() and _is_thumbnail(folder / made.name)
 
 
 def _mark(path: Path) -> None:

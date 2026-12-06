@@ -135,6 +135,7 @@ def test_reconcile_asks_one_job_for_every_image_without_thumbnails(
     assert request.covers_folder == str(thumbnails.covers)
     assert [(size.label, size.pixels) for size in request.sizes] == [
         ("small", 128),
+        ("compact", 256),
         ("medium", 512),
     ]
     assert (request.quality, request.thumbnailer) == (4, "sketcher")
@@ -146,6 +147,7 @@ def test_an_image_already_thumbnailed_or_unreadable_is_not_asked_again(
     done, unreadable = thumbnails.keep(jpeg_image("done")), thumbnails.keep(jpeg_image("bad"))
     thumbnails.made.mkdir(parents=True)
     (thumbnails.made / f"{done}.made").touch()
+    (thumbnails.made / f"{done}.compact-made").touch()
     (thumbnails.made / f"{unreadable}.unreadable").touch()
 
     assert thumbnails.service.sweep() == 0
@@ -183,6 +185,123 @@ def test_nothing_is_asked_without_kept_images(thumbnails: Thumbnails) -> None:
     assert thumbnails.service.sweep() == 0
 
 
+def test_a_completed_legacy_image_gets_only_compact_work_and_keeps_its_published_bytes(
+    thumbnails: Thumbnails,
+) -> None:
+    name = thumbnails.keep(jpeg_image("Bremen"))
+    thumbnails.made.mkdir(parents=True)
+    medium = thumbnails.made / f"{name}-medium"
+    published = jpeg_image("published medium")
+    medium.write_bytes(published)
+    (thumbnails.made / f"{name}.made").touch()
+
+    count = thumbnails.service.sweep()
+
+    assert count == 1
+    assert [(size.label, size.pixels) for size in thumbnails.asked().sizes] == [("compact", 256)]
+    thumbnails.run_until_done()
+    assert medium.read_bytes() == published
+    assert (thumbnails.made / f"{name}-compact").read_bytes().endswith(b"Bremen compact image/jpeg")
+    assert (thumbnails.made / f"{name}.made").exists()
+    assert (thumbnails.made / f"{name}.compact-made").exists()
+    assert thumbnails.service.sweep() == 0
+
+
+def test_fresh_images_are_thumbnailed_before_compact_only_backfill(
+    thumbnails: Thumbnails,
+) -> None:
+    legacy = thumbnails.keep(jpeg_image("legacy"))
+    fresh = thumbnails.keep(jpeg_image("fresh"))
+    thumbnails.made.mkdir(parents=True)
+    (thumbnails.made / f"{legacy}.made").touch()
+
+    count = thumbnails.service.sweep()
+
+    assert count == 1
+    assert thumbnails.asked().names == (fresh,)
+    assert [(size.label, size.pixels) for size in thumbnails.asked().sizes] == [
+        ("small", 128),
+        ("compact", 256),
+        ("medium", 512),
+    ]
+
+
+@pytest.mark.parametrize("label", ["tiny", "unreadable", "timed-out", "no-tool"])
+def test_compact_only_outcomes_preserve_legacy_success(thumbnails: Thumbnails, label: str) -> None:
+    name = thumbnails.keep(jpeg_image(label))
+    thumbnails.made.mkdir(parents=True)
+    (thumbnails.made / f"{name}.made").touch()
+    thumbnails.service.sweep()
+
+    thumbnails.run_until_done()
+
+    expected = {f"{name}.made"}
+    if label == "tiny":
+        expected.add(f"{name}.compact-made")
+    elif label == "unreadable":
+        expected.add(f"{name}.compact-unreadable")
+    elif label == "no-tool":
+        expected.add("no-tool")
+    assert {path.name for path in thumbnails.made.iterdir()} == expected
+
+
+def test_a_queued_legacy_job_does_not_complete_compact_work(
+    thumbnails: Thumbnails,
+) -> None:
+    name = thumbnails.keep(jpeg_image("Bremen"))
+    thumbnails.service.sweep()
+    job = thumbnails.active()
+    assert job is not None
+    request = thumbnails.asked()
+    legacy = request.model_copy(
+        update={"sizes": tuple(size for size in request.sizes if size.label != "compact")}
+    )
+    with thumbnails.units.begin() as db:
+        row = db.get(JobRow, job.id)
+        assert row is not None
+        row.request = legacy.model_dump(mode="json")
+
+    thumbnails.run_until_done()
+
+    assert (thumbnails.made / f"{name}.made").exists()
+    assert not (thumbnails.made / f"{name}.compact-made").exists()
+    assert thumbnails.service.sweep() == 1
+    assert thumbnails.asked().names == (name,)
+    assert [size.label for size in thumbnails.asked().sizes] == ["compact"]
+
+
+def test_compact_completion_rejects_an_unrequested_size_without_changing_legacy_files(
+    thumbnails: Thumbnails,
+) -> None:
+    name = thumbnails.keep(jpeg_image("Bremen"))
+    thumbnails.made.mkdir(parents=True)
+    (thumbnails.made / f"{name}.made").touch()
+    published = jpeg_image("published medium")
+    medium = thumbnails.made / f"{name}-medium"
+    medium.write_bytes(published)
+    thumbnails.service.sweep()
+    job = thumbnails.active()
+    assert job is not None
+    work = thumbnails.data / "jobs" / str(job.id)
+    work.mkdir(parents=True)
+    (work / f"{name}-medium").write_bytes(jpeg_image("unexpected replacement"))
+    result = MadeThumbnailsResult(
+        images=(Thumbnailed(name=name, status=ThumbnailStatus.OK, made=("medium",)),)
+    )
+
+    with thumbnails.units.begin() as db:
+        make_thumbnails_kind(thumbnails.data / "thumbnails", thumbnails.data / "jobs").complete(
+            db, job, result
+        )
+
+    assert medium.read_bytes() == published
+    assert {path.name for path in thumbnails.made.iterdir()} == {
+        f"{name}-medium",
+        f"{name}.made",
+        f"{name}.compact-unreadable",
+    }
+
+
 def test_the_job_puts_each_size_made_in_place_and_marks_the_image(
     thumbnails: Thumbnails,
 ) -> None:
@@ -194,10 +313,13 @@ def test_the_job_puts_each_size_made_in_place_and_marks_the_image(
     assert sorted(path.name for path in thumbnails.made.iterdir()) == sorted(
         [
             f"{large}-small",
+            f"{large}-compact",
             f"{large}-medium",
             f"{large}.made",
+            f"{large}.compact-made",
             f"{between}-small",
             f"{between}.made",
+            f"{between}.compact-made",
         ]
     )
     assert (thumbnails.made / f"{large}-medium").read_bytes().endswith(b"Bremen medium image/jpeg")
@@ -212,7 +334,10 @@ def test_an_image_the_thumbnailer_cannot_read_is_marked_and_one_that_timed_out_i
 
     thumbnails.run_until_done()
 
-    assert [path.name for path in thumbnails.made.iterdir()] == [f"{unreadable}.unreadable"]
+    assert {path.name for path in thumbnails.made.iterdir()} == {
+        f"{unreadable}.unreadable",
+        f"{unreadable}.compact-unreadable",
+    }
 
 
 def test_a_found_thumbnail_is_served_with_the_kind_its_bytes_say(thumbnails: Thumbnails) -> None:
@@ -303,7 +428,10 @@ def test_a_thumbnail_written_wrong_is_dropped_and_the_image_marked_unreadable(
             db, job, result
         )
 
-    assert [path.name for path in thumbnails.made.iterdir()] == [f"{name}.unreadable"]
+    assert {path.name for path in thumbnails.made.iterdir()} == {
+        f"{name}.unreadable",
+        f"{name}.compact-made",
+    }
 
 
 def test_a_completion_run_again_keeps_the_thumbnails_it_put_in_place(
@@ -325,8 +453,79 @@ def test_a_completion_run_again_keeps_the_thumbnails_it_put_in_place(
 
     assert sorted(path.name for path in thumbnails.made.iterdir()) == [
         f"{name}-small",
+        f"{name}.compact-made",
         f"{name}.made",
     ]
+
+
+def test_repeated_compact_completion_never_replaces_published_bytes(
+    thumbnails: Thumbnails,
+) -> None:
+    name = thumbnails.keep(jpeg_image("Bremen"))
+    thumbnails.made.mkdir(parents=True)
+    (thumbnails.made / f"{name}.made").touch()
+    thumbnails.service.sweep()
+    job = thumbnails.active()
+    assert job is not None
+    work = thumbnails.data / "jobs" / str(job.id)
+    work.mkdir(parents=True)
+    generated = work / f"{name}-compact"
+    published = jpeg_image("first compact")
+    generated.write_bytes(published)
+    result = MadeThumbnailsResult(
+        images=(Thumbnailed(name=name, status=ThumbnailStatus.OK, made=("compact",)),)
+    )
+    kind = make_thumbnails_kind(thumbnails.data / "thumbnails", thumbnails.data / "jobs")
+
+    with thumbnails.units.begin() as db:
+        kind.complete(db, job, result)
+    generated.write_bytes(jpeg_image("a later encoding"))
+    with thumbnails.units.begin() as db:
+        kind.complete(db, job, result)
+
+    assert (thumbnails.made / f"{name}-compact").read_bytes() == published
+    assert (thumbnails.made / f"{name}.compact-made").exists()
+    assert (thumbnails.made / f"{name}.made").exists()
+
+
+def test_interrupted_compact_publication_after_legacy_validation_failure_stays_retryable(
+    thumbnails: Thumbnails, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = thumbnails.keep(jpeg_image("Bremen"))
+    thumbnails.service.sweep()
+    job = thumbnails.active()
+    assert job is not None
+    work = thumbnails.data / "jobs" / str(job.id)
+    work.mkdir(parents=True)
+    (work / f"{name}-small").write_bytes(jpeg_image("small"))
+    (work / f"{name}-medium").write_bytes(b"invalid medium")
+    (work / f"{name}-compact").write_bytes(jpeg_image("compact"))
+    result = MadeThumbnailsResult(
+        images=(
+            Thumbnailed(name=name, status=ThumbnailStatus.OK, made=("small", "medium", "compact")),
+        )
+    )
+
+    def interrupted_replace(source: Path, destination: Path) -> None:
+        assert source.name == f"{name}-compact"
+        message = "Compact publication interrupted"
+        raise OSError(message)
+
+    monkeypatch.setattr("medleyplay.application.thumbnails.replace", interrupted_replace)
+
+    with thumbnails.units.begin() as db, pytest.raises(OSError, match="publication interrupted"):
+        make_thumbnails_kind(thumbnails.data / "thumbnails", thumbnails.data / "jobs").complete(
+            db, job, result
+        )
+    with thumbnails.units.begin() as db:
+        row = db.get(JobRow, job.id)
+        assert row is not None
+        row.state = JobState.FAILED
+
+    assert not thumbnails.service.done(name, ThumbnailSize.COMPACT)
+    assert not (thumbnails.made / f"{name}.unreadable").exists()
+    assert thumbnails.service.sweep() == 1
+    assert thumbnails.asked().names == (name,)
 
 
 def test_tidying_removes_the_thumbnails_and_marks_of_images_no_longer_kept(
@@ -336,13 +535,18 @@ def test_tidying_removes_the_thumbnails_and_marks_of_images_no_longer_kept(
     thumbnails.made.mkdir(parents=True)
     for name in (kept, gone):
         (thumbnails.made / f"{name}-small").write_bytes(jpeg_image())
+        (thumbnails.made / f"{name}-compact").write_bytes(jpeg_image())
         (thumbnails.made / f"{name}.made").touch()
+        (thumbnails.made / f"{name}.compact-made").touch()
     (thumbnails.made / f"{gone}.unreadable").touch()
+    (thumbnails.made / f"{gone}.compact-unreadable").touch()
 
     thumbnails.service.tidy()
 
     assert sorted(path.name for path in thumbnails.made.iterdir()) == [
+        f"{kept}-compact",
         f"{kept}-small",
+        f"{kept}.compact-made",
         f"{kept}.made",
     ]
 

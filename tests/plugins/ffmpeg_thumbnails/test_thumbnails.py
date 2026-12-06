@@ -262,6 +262,41 @@ def test_the_real_programs_scale_the_shorter_side_and_keep_the_aspect(tmp_path: 
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("kind", [ImageKind.JPEG, ImageKind.PNG])
+def test_adding_compact_preserves_existing_encodings_and_the_shorter_side(
+    tmp_path: Path, kind: ImageKind
+) -> None:
+    source = (
+        "testsrc=size=1500x1000"
+        if kind is ImageKind.JPEG
+        else "color=c=red@0.5:s=1500x1000,format=rgba"
+    )
+    image = make_image(tmp_path / ("wide.jpg" if kind is ImageKind.JPEG else "clear.png"), source)
+    legacy, expanded = tmp_path / "legacy", tmp_path / "expanded"
+    legacy.mkdir()
+    expanded.mkdir()
+    compact = ThumbnailSize(label="compact", pixels=256)
+    original = asked(image, kind, folder=legacy)
+    candidate = asked(image, kind, folder=expanded).model_copy(
+        update={"sizes": (SMALL, compact, MEDIUM)}
+    )
+
+    FfmpegThumbnails().make_thumbnails(original)
+    made = FfmpegThumbnails().make_thumbnails(candidate)
+
+    assert made == MadeThumbnails(made=("small", "compact", "medium"))
+    assert probe(expanded / f"{NAME}-compact") == (
+        384,
+        256,
+        "mjpeg" if kind is ImageKind.JPEG else "png",
+    )
+    for label in ("small", "medium"):
+        assert (expanded / f"{NAME}-{label}").read_bytes() == (
+            legacy / f"{NAME}-{label}"
+        ).read_bytes()
+
+
+@needs_ffmpeg
 def test_the_real_programs_cut_a_banner_to_four_times_the_size(tmp_path: Path) -> None:
     image = make_image(tmp_path / "banner.png", "testsrc=size=3000x200", "-pix_fmt", "rgb24")
 

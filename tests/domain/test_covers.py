@@ -46,8 +46,9 @@ def test_a_name_other_than_a_sha256_names_no_cover(name: str) -> None:
     assert not is_cover_id(name)
 
 
-def test_a_small_thumbnail_fits_a_song_row_and_a_medium_one_a_tile() -> None:
+def test_thumbnail_sizes_cover_song_rows_and_two_artwork_resolutions() -> None:
     assert [(size.value, size.pixels) for size in ThumbnailSize] == [
         ("small", 128),
+        ("compact", 256),
         ("medium", 512),
     ]

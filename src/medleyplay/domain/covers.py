@@ -45,9 +45,9 @@ def is_cover_id(name: str) -> bool:
 
 
 THUMBNAIL_RECIPE: Final = 2
-"""The number of how thumbnails are made: their sizes, their quality, and their rules.
+"""The version of the encoding and dimensions associated with each size label.
 
-A thumbnail's URL carries it, so a new recipe reaches browsers that kept the old one.
+A change to an existing representation needs a new recipe in its cached URL.
 """
 
 
@@ -56,6 +56,8 @@ class ThumbnailSize(StrEnum):
 
     SMALL = "small"
     """For song rows, Up next, and the player bar: 128 pixels."""
+    COMPACT = "compact"
+    """For artwork whose displayed box needs at most 256 physical pixels."""
     MEDIUM = "medium"
     """For album and artist tiles: 512 pixels."""
 
@@ -65,4 +67,8 @@ class ThumbnailSize(StrEnum):
         return _PIXELS[self]
 
 
-_PIXELS: Final = {ThumbnailSize.SMALL: 128, ThumbnailSize.MEDIUM: 512}
+_PIXELS: Final = {
+    ThumbnailSize.SMALL: 128,
+    ThumbnailSize.COMPACT: 256,
+    ThumbnailSize.MEDIUM: 512,
+}

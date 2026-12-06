@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from medleyplay.application.covers import CoverService
 from medleyplay.application.details import DetailsService
+from medleyplay.application.thumbnails import ThumbnailService
 from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.covers import MAX_COVER_BYTES, THUMBNAIL_RECIPE, ThumbnailSize
 from medleyplay.host_os.files import open_read
@@ -23,7 +24,7 @@ router = APIRouter(prefix="/api", tags=["covers"])
 _CACHED: Final = "private, max-age=31536000, immutable"
 _COVER_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}}},
-    307: {"description": "The thumbnail isn't made: the original instead"},
+    307: {"description": "Redirect to an available image"},
 }
 
 
@@ -38,9 +39,8 @@ def cover(
 ) -> Response:
     """Serve a cover as its bytes say, or its thumbnail of `size` made by `recipe`.
 
-    Its name is its content, so a browser keeps it. A thumbnail not made yet, or made
-    by another recipe, sends the browser to the original, without keeping that answer;
-    a size a done image has no thumbnail of sends it there for good.
+    A missing compact thumbnail uses an available medium thumbnail; other misses
+    use the original. The redirect is cached only once work for that size is complete.
     """
     if (size is None) != (recipe is None):
         message = "Ask for a thumbnail with both a size and a recipe."
@@ -52,13 +52,7 @@ def cover(
         current = recipe == THUMBNAIL_RECIPE
         thumbnail = thumbnails.found(name, size) if current else None
         if thumbnail is None:
-            # A done image's missing size is never made, so that answer is kept too.
-            final = current and thumbnails.done(name)
-            return RedirectResponse(
-                f"/api/covers/{name}",
-                status.HTTP_307_TEMPORARY_REDIRECT,
-                headers={"Cache-Control": _CACHED if final else "no-store"},
-            )
+            return _thumbnail_redirect(name, size, thumbnails, current=current)
         found = thumbnail
     path, kind = found
     data = _read_whole(path)
@@ -68,6 +62,24 @@ def cover(
         data,
         media_type=kind.value,
         headers={"Cache-Control": _CACHED, "X-Content-Type-Options": "nosniff"},
+    )
+
+
+def _thumbnail_redirect(
+    name: str, size: ThumbnailSize, thumbnails: ThumbnailService, *, current: bool
+) -> RedirectResponse:
+    destination = f"/api/covers/{name}"
+    if (
+        current
+        and size is ThumbnailSize.COMPACT
+        and thumbnails.found(name, ThumbnailSize.MEDIUM) is not None
+    ):
+        destination += f"?size=medium&recipe={THUMBNAIL_RECIPE}"
+    final = current and thumbnails.done(name, size)
+    return RedirectResponse(
+        destination,
+        status.HTTP_307_TEMPORARY_REDIRECT,
+        headers={"Cache-Control": _CACHED if final else "no-store"},
     )
 
 

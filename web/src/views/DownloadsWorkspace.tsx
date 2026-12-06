@@ -1,43 +1,47 @@
-/** @file Downloading, recovery, and saved audio in one view. */
+/** @file Downloads tabs for active transfers, recovery, and saved audio. */
 
 import { ArrowSquareOutIcon, HardDriveIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Activity, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { DownloadUnderWay, Track } from "../api";
 import { downloadedOf, fold } from "../library/views";
 import { useWords } from "../locale";
 import { type DownloadSection, type Route, hrefOf, navigate } from "../routes";
+import { DownloadRow } from "./DownloadRow";
 import { Downloading } from "./Downloading";
 import { LazyPart } from "./LazyPart";
 import { DownloadDetailsBody } from "./parts";
 import { DownloadFailed } from "./TrackMenu";
 import { type TrackActions, TrackTable } from "./TrackTable";
 
-const SECTIONS = [
+const TABS = [
   ["downloading", "Downloading"],
   ["attention", "Action needed"],
   ["downloaded", "Downloaded"],
 ] as const;
+type DownloadTab = (typeof TABS)[number][0];
 
-function sectionHeading(section?: DownloadSection): string {
-  return `downloads-${section ?? "title"}`;
+function tabOf(section: DownloadSection | undefined): DownloadTab {
+  return section === "lookups" ? "attention" : (section ?? "downloading");
 }
 
-function focusSection(section?: DownloadSection): void {
-  const heading = document.getElementById(sectionHeading(section));
-  heading?.focus({ preventScroll: true });
-  heading?.scrollIntoView({ block: "start" });
+function tabId(tab: DownloadTab): string {
+  return `downloads-${tab}-tab`;
 }
 
-function DownloadShortcuts({
-  section,
+function selectTab(tab: DownloadTab): void {
+  const route = { view: "downloads", section: tab } as const;
+  if (location.hash !== hrefOf(route)) navigate(route);
+}
+
+function DownloadTabs({
+  current,
   onSearchBilibili,
 }: {
-  readonly section: DownloadSection | undefined;
+  readonly current: DownloadTab;
   readonly onSearchBilibili: (() => void) | undefined;
 }) {
   const t = useWords();
-  const current = section === "lookups" ? "attention" : (section ?? "downloading");
   return (
     <nav className="download-shortcuts" aria-label={t("Downloads shortcuts")}>
       {onSearchBilibili !== undefined && (
@@ -52,35 +56,40 @@ function DownloadShortcuts({
           <span className="download-utility-label">{t("Search")}</span>
         </button>
       )}
-      <div className="download-sections">
-        {SECTIONS.map(([name, label]) => {
-          const to = { view: "downloads", section: name } as const;
-          const href = hrefOf(to);
-          return (
-            <a
-              key={name}
-              href={href}
-              aria-current={current === name ? "location" : undefined}
-              onFocus={(event) => {
-                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-              }}
-              onClick={(event) => {
-                if (
-                  location.hash === href &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.altKey &&
-                  !event.shiftKey
-                ) {
-                  event.preventDefault();
-                  navigate(to, { replace: true });
-                }
-              }}
-            >
-              {t(label)}
-            </a>
-          );
-        })}
+      <div className="download-tabs" role="tablist" aria-label={t("Downloads")}>
+        {TABS.map(([tab, label], index) => (
+          <button
+            key={tab}
+            id={tabId(tab)}
+            type="button"
+            role="tab"
+            aria-selected={current === tab}
+            aria-controls={`downloads-${tab}-panel`}
+            tabIndex={current === tab ? 0 : -1}
+            onFocus={(event) => {
+              event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}
+            onClick={() => {
+              if (current !== tab) selectTab(tab);
+            }}
+            onKeyDown={(event) => {
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              const count = TABS.length;
+              const next = {
+                ArrowLeft: (index + count - 1) % count,
+                ArrowRight: (index + 1) % count,
+                Home: 0,
+                End: count - 1,
+              }[event.key];
+              const target = next === undefined ? undefined : TABS[next]?.[0];
+              if (target === undefined) return;
+              event.preventDefault();
+              if (target !== current) selectTab(target);
+            }}
+          >
+            {t(label)}
+          </button>
+        ))}
       </div>
       <a
         className="download-utility"
@@ -95,6 +104,29 @@ function DownloadShortcuts({
         </span>
       </a>
     </nav>
+  );
+}
+
+function DownloadPanel({
+  tab,
+  selected,
+  children,
+}: {
+  readonly tab: DownloadTab;
+  readonly selected: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      id={`downloads-${tab}-panel`}
+      className="download-panel"
+      role="tabpanel"
+      aria-labelledby={tabId(tab)}
+      hidden={!selected}
+      tabIndex={selected ? 0 : undefined}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -130,14 +162,16 @@ export function DownloadsWorkspace({
   const t = useWords();
   const [query, setQuery] = useState("");
   const [details, setDetails] = useState<number>();
+  const current = tabOf(route.section);
   const [visit, setVisit] = useState(route);
   if (visit !== route) {
     setVisit(route);
     setDetails(undefined);
   }
   const opener = useRef<HTMLButtonElement | null>(null);
-  const fallback = useRef<DownloadSection>("downloading");
-  const returning = useRef(false);
+  const returningTo = useRef<HTMLButtonElement | string | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const lookups = useRef<HTMLHeadingElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const filter = fold(query.trim());
   const catalogById = useMemo(() => new Map(catalog.map((track) => [track.id, track])), [catalog]);
@@ -150,66 +184,88 @@ export function DownloadsWorkspace({
       !activeSources.has(track.segment_of ?? track.id) &&
       matches(track),
   );
-  const openDetails = (
-    job: number,
-    from: HTMLButtonElement | null,
-    section: DownloadSection = "downloading",
-  ) => {
+  const openDetails = (job: number, from: HTMLButtonElement | null) => {
     opener.current = from;
-    fallback.current = section;
     setDetails(job);
   };
   const closeDetails = () => {
-    returning.current = true;
+    returningTo.current = opener.current?.isConnected ? opener.current : tabId(current);
     setDetails(undefined);
   };
   useLayoutEffect(() => {
     if (details !== undefined) {
       detailsHeading.current?.focus();
-    } else if (returning.current) {
-      returning.current = false;
-      const target = opener.current;
-      if (target?.isConnected) target.focus();
-      else focusSection(fallback.current);
-      opener.current = null;
+    } else if (returningTo.current !== null) {
+      const target = returningTo.current;
+      returningTo.current = null;
+      (typeof target === "string" ? document.getElementById(target) : target)?.focus();
     }
   }, [details]);
   useLayoutEffect(() => {
-    focusSection(route.section);
+    opener.current = null;
+    if (route.section === "lookups") {
+      lookups.current?.focus({ preventScroll: true });
+      lookups.current?.scrollIntoView({ block: "start" });
+    } else {
+      title.current?.scrollIntoView({ block: "start" });
+      document.getElementById(tabId(tabOf(route.section)))?.focus({ preventScroll: true });
+    }
   }, [route]);
+
+  const activity = (tab: DownloadTab, children: ReactNode) => (
+    <div
+      className="download-activity"
+      data-inspecting={(tab === current && details !== undefined) || undefined}
+    >
+      <div className="download-activity-list">
+        <div className="download-filter">
+          <label htmlFor={`download-filter-${tab}`}>{t("Filter activity")}</label>
+          <input
+            id={`download-filter-${tab}`}
+            type="search"
+            placeholder={t("Title or artist")}
+            aria-describedby={`download-filter-help-${tab}`}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+            }}
+          />
+          <p className="hint" id={`download-filter-help-${tab}`}>
+            {t("Ongoing and failed downloads only")}
+          </p>
+        </div>
+        {children}
+      </div>
+      {tab === current && details !== undefined && (
+        <section className="card download-inspector" aria-label={t("Download details")}>
+          <header>
+            <h3 ref={detailsHeading} tabIndex={-1}>
+              {t("Download details")}
+            </h3>
+            <button type="button" className="text" onClick={closeDetails}>
+              {t("Back to activity")}
+            </button>
+          </header>
+          <LazyPart doing="Loading download details…">
+            <DownloadDetailsBody.Component target={{ job: details }} />
+          </LazyPart>
+        </section>
+      )}
+    </div>
+  );
 
   return (
     <div className="downloads-workspace">
-      <h2 id={sectionHeading()} className="download-title" tabIndex={-1}>
+      <h2 ref={title} className="download-title">
         {t("Downloads")}
       </h2>
-      <DownloadShortcuts section={route.section} onSearchBilibili={onSearchBilibili} />
-      <div className="download-activity" data-inspecting={details !== undefined || undefined}>
-        <div className="download-activity-list">
-          <div className="download-filter">
-            <label htmlFor="download-activity-filter">{t("Filter activity")}</label>
-            <input
-              id="download-activity-filter"
-              type="search"
-              placeholder={t("Title or artist")}
-              aria-describedby="download-activity-filter-description"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.currentTarget.value);
-              }}
-            />
-            <p className="hint" id="download-activity-filter-description">
-              {t("Ongoing and failed downloads only")}
-            </p>
-          </div>
-          <section
-            className="download-section downloading"
-            aria-labelledby={sectionHeading("downloading")}
-          >
-            <h3 id={sectionHeading("downloading")} className="download-destination" tabIndex={-1}>
-              {t("Downloading")}
-            </h3>
+      <DownloadTabs current={current} onSearchBilibili={onSearchBilibili} />
+      <DownloadPanel tab="downloading" selected={current === "downloading"}>
+        <Activity mode={current === "downloading" ? "visible" : "hidden"}>
+          {activity(
+            "downloading",
             <Downloading
+              visible={current === "downloading"}
               downloads={downloads}
               tracks={catalogById}
               admin={admin}
@@ -217,37 +273,45 @@ export function DownloadsWorkspace({
               cancelDownload={cancelDownload}
               openDetails={openDetails}
               {...(filter === "" ? {} : { matches })}
-            />
-          </section>
-          <section className="download-section" aria-labelledby={sectionHeading("attention")}>
-            <h3 id={sectionHeading("attention")} className="download-destination" tabIndex={-1}>
-              {t("Action needed")}
-            </h3>
-            {dismiss !== undefined && failures.length > 0 && (
-              <DismissFailures tracks={failures} dismiss={dismiss} filtering={filter !== ""} />
-            )}
-            <TrackTable
-              tracks={failures}
-              playingId={playingId}
-              actions={actions}
-              filtering={false}
-              downloadFailure={(track) => (
-                <DownloadFailed
-                  track={track}
-                  onAddFile={actions.onAddFile}
-                  dismiss={dismiss}
-                  workspace={{
-                    source: catalogById.get(track.segment_of ?? track.id),
-                    admin,
-                    accountId,
-                    openDetails: (job, from) => {
-                      openDetails(job, from, "attention");
-                    },
-                    retry: retryDownload,
-                  }}
-                />
+            />,
+          )}
+        </Activity>
+      </DownloadPanel>
+      <DownloadPanel tab="attention" selected={current === "attention"}>
+        <Activity mode={current === "attention" ? "visible" : "hidden"}>
+          {activity(
+            "attention",
+            <>
+              {dismiss !== undefined && failures.length > 0 && (
+                <DismissFailures tracks={failures} dismiss={dismiss} filtering={filter !== ""} />
               )}
-              empty={
+              {failures.length > 0 ? (
+                <ul className="download-rows">
+                  {failures.map((track) => (
+                    <DownloadRow
+                      key={track.id}
+                      track={track}
+                      status={t("Download failed")}
+                      action={
+                        <DownloadFailed
+                          key={track.download_failure_job_id}
+                          track={track}
+                          onAddFile={actions.onAddFile}
+                          dismiss={dismiss}
+                          workspace={{
+                            visible: current === "attention",
+                            source: catalogById.get(track.segment_of ?? track.id),
+                            admin,
+                            accountId,
+                            openDetails,
+                            retry: retryDownload,
+                          }}
+                        />
+                      }
+                    />
+                  ))}
+                </ul>
+              ) : (
                 <p className="empty">
                   {t(
                     filter === ""
@@ -255,43 +319,32 @@ export function DownloadsWorkspace({
                       : "No downloads match this filter.",
                   )}
                 </p>
-              }
-            />
-            <section aria-labelledby={sectionHeading("lookups")}>
-              <h4 id={sectionHeading("lookups")} className="download-destination" tabIndex={-1}>
-                {t("Awaiting your choice")}
-              </h4>
-              {videoLookups}
-            </section>
-          </section>
-        </div>
-        {details !== undefined && (
-          <section className="card download-inspector" aria-label={t("Download details")}>
-            <header>
-              <h3 ref={detailsHeading} tabIndex={-1}>
-                {t("Download details")}
-              </h3>
-              <button type="button" className="text" onClick={closeDetails}>
-                {t("Back to activity")}
-              </button>
-            </header>
-            <LazyPart doing="Loading download details…">
-              <DownloadDetailsBody.Component target={{ job: details }} />
-            </LazyPart>
-          </section>
-        )}
-      </div>
-      <section className="download-section" aria-labelledby={sectionHeading("downloaded")}>
-        <h3 id={sectionHeading("downloaded")} className="download-destination" tabIndex={-1}>
-          {t("Downloaded")}
-        </h3>
-        <TrackTable
-          tracks={saved}
-          playingId={playingId}
-          actions={actions}
-          empty={<p className="empty">{t("Nothing is downloaded yet.")}</p>}
-        />
-      </section>
+              )}
+              <section aria-labelledby="downloads-lookups">
+                <h3
+                  ref={lookups}
+                  id="downloads-lookups"
+                  className="download-destination"
+                  tabIndex={-1}
+                >
+                  {t("Awaiting your choice")}
+                </h3>
+                {videoLookups}
+              </section>
+            </>,
+          )}
+        </Activity>
+      </DownloadPanel>
+      <DownloadPanel tab="downloaded" selected={current === "downloaded"}>
+        <Activity mode={current === "downloaded" ? "visible" : "hidden"}>
+          <TrackTable
+            tracks={saved}
+            playingId={playingId}
+            actions={actions}
+            empty={<p className="empty">{t("Nothing is downloaded yet.")}</p>}
+          />
+        </Activity>
+      </DownloadPanel>
     </div>
   );
 }

@@ -28,7 +28,7 @@ for (const width of [390, 1280]) {
       }),
     );
     await page.goto("/#/downloads");
-    const downloading = page.getByRole("region", { name: "Downloading" });
+    const downloading = page.getByRole("tabpanel", { name: "Downloading" });
     const actions = downloading.getByRole("button", { name: "Download actions for Alpha" });
     const storage = page.getByRole("link", { name: "Inspect storage" });
 
@@ -91,12 +91,12 @@ test("on a phone, Back from download details restores the activity filter and it
     }),
   );
   await page.goto("/#/downloaded");
-  const views = page.getByRole("navigation", { name: "Downloads shortcuts" });
-  const savedHeading = page.getByRole("heading", { name: "Downloaded", exact: true });
-  const activeHeading = page.getByRole("heading", { name: "Downloading", exact: true });
-  await expect(savedHeading).toBeFocused();
-  await views.getByRole("link", { name: "Downloading" }).click();
-  await expect(activeHeading).toBeFocused();
+  const tabs = page.getByRole("tablist", { name: "Downloads" });
+  const savedTab = tabs.getByRole("tab", { name: "Downloaded", exact: true });
+  const activeTab = tabs.getByRole("tab", { name: "Downloading", exact: true });
+  await expect(savedTab).toBeFocused();
+  await activeTab.click();
+  await expect(activeTab).toBeFocused();
   const filter = page.getByRole("searchbox", { name: "Filter activity" });
   await filter.fill("Alpha");
   const opener = page.getByRole("button", { name: "Download details for Alpha" });
@@ -112,25 +112,23 @@ test("on a phone, Back from download details restores the activity filter and it
   await expect(opener).toBeFocused();
 
   await opener.press("Enter");
-  const attention = page.getByRole("heading", { name: "Action needed" });
-  await views.getByRole("link", { name: "Action needed" }).click();
+  const attention = tabs.getByRole("tab", { name: "Action needed" });
+  await attention.click();
   await expect(inspector).toHaveCount(0);
   await expect(attention).toBeFocused();
-  const shortcuts = await views.boundingBox();
-  const heading = await attention.boundingBox();
-  if (shortcuts === null || heading === null) throw new Error("Expected visible section controls.");
-  expect(heading.y).toBeGreaterThanOrEqual(shortcuts.y + shortcuts.height);
+  await expect(attention).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByRole("tabpanel", { name: "Downloading" })).toHaveCount(0);
   await expect(filter).toHaveValue("Alpha");
 
   await page.goBack();
-  await expect(activeHeading).toBeFocused();
+  await expect(activeTab).toBeFocused();
   await page.goBack();
-  await expect(savedHeading).toBeFocused();
+  await expect(savedTab).toBeFocused();
   await page.goForward();
-  await expect(activeHeading).toBeFocused();
+  await expect(activeTab).toBeFocused();
 });
 
-test("the Downloaded table renders its first rows when downloads arrive below a long activity list", async ({
+test("the Downloaded tab shows its first rows when audio finishes while Downloading is open", async ({
   page,
 }) => {
   const response = await page.request.get("/api/tracks");
@@ -165,16 +163,19 @@ test("the Downloaded table renders its first rows when downloads arrive below a 
     }),
   );
   await page.goto("/#/downloads");
-  const saved = page.getByRole("region", { name: "Downloaded" });
+  const saved = page.getByRole("tabpanel", { name: "Downloaded" });
+  const tabs = page.getByRole("tablist", { name: "Downloads" });
+  await tabs.getByRole("tab", { name: "Downloaded" }).click();
   await expect(saved.getByText("Nothing is downloaded yet.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Downloading" }).getByRole("listitem")).toHaveCount(
-    40,
-  );
+  await tabs.getByRole("tab", { name: "Downloading" }).click();
+  await expect(
+    page.getByRole("tabpanel", { name: "Downloading" }).getByRole("listitem"),
+  ).toHaveCount(40);
 
   finished = true;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await tabs.getByRole("tab", { name: "Downloaded" }).click();
   await expect(saved.getByRole("table")).toBeVisible();
-  await page.getByRole("link", { name: "Downloaded", exact: true }).click();
 
   await expect(saved.getByRole("button", { name: "Saved song 1", exact: true })).toBeInViewport();
 });

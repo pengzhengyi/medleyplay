@@ -73,7 +73,7 @@ test("a cover chosen in a song's Edit details goes on its album's other songs, a
   await details.getByRole("button", { name: "Add album cover…" }).click();
   const editor = page.getByRole("dialog", { name: "Add album cover" });
   await expect(editor).toHaveAccessibleDescription(
-    `${ALBUM} Cover changes apply immediately to the 2 songs of “${ALBUM}”.`,
+    `${ALBUM} 2 songs Cover changes apply immediately to the 2 songs of “${ALBUM}”.`,
   );
   await editor.getByLabel("Choose a cover file").setInputFiles({
     name: "cover.png",

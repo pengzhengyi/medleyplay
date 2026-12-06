@@ -57,6 +57,7 @@ export interface PictureSources {
   readonly shown: string | null | undefined;
   /** The album to look up, for a cover; none for a song on no album. */
   readonly album?: CoverAlbum | undefined;
+  readonly songCount?: number | undefined;
   readonly scopeHelp?: string | undefined;
   /** The artist to find pictures of on Deezer, for a photo. */
   readonly artistId?: string | undefined;
@@ -120,7 +121,7 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
   const [error, setError] = useState<{ readonly cause: unknown }>();
   const [uploadActions, setUploadActions] = useState<HTMLElement | null>(null);
   const t = useWords();
-  const { kind, of, shown, album, artistId, pictured, scopeHelp } = sources;
+  const { kind, of, shown, album, artistId, pictured, songCount, scopeHelp } = sources;
   const hasAlbum = kind === "cover" && album !== undefined;
   const heading = pictureHeading(sources);
   const photoId = kind === "photo" ? artistId : undefined;
@@ -246,7 +247,10 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
         <div className="dialog-body">
           <h2 id={`${id}-title`}>{t(heading)}</h2>
           <p id={`${id}-of`} className="picture-editor-of">
-            {of}
+            <span>{of}</span>{" "}
+            {hasAlbum && songCount !== undefined && (
+              <small>{t("song_count", { count: songCount })}</small>
+            )}
           </p>
           {scopeHelp !== undefined && (
             <p id={`${id}-scope`} className="hint">

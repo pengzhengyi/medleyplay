@@ -71,6 +71,11 @@ export function songsOf(tracks: readonly Track[]): Track[] {
   return tracks.filter((track) => !track.split);
 }
 
+/** Count the album's songs, or leave the count unknown if it includes an unsplit album file. */
+export function albumSongCountOf(songs: readonly Track[]): number | undefined {
+  return songs.some((song) => song.kind === "album") ? undefined : songs.length;
+}
+
 /**
  * Return each artist once, sorted by name as people read them, a blank name first,
  * and then by the name its Tracks write.

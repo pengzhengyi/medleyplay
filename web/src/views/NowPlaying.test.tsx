@@ -620,7 +620,7 @@ describe("Now Playing", () => {
     await userEvent.keyboard("{Enter}");
 
     const editor = await screen.findByRole("dialog", { name: "Replace album cover" });
-    expect(editor).toHaveAccessibleDescription("Blue");
+    expect(editor).toHaveAccessibleDescription("Blue 1 song");
     expect(editor.contains(document.activeElement)).toBe(true);
     expect(nowPlaying).not.toBeInTheDocument();
     await userEvent.click(within(editor).getByRole("button", { name: "Close" }));

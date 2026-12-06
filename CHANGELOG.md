@@ -1101,6 +1101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The album cover editor shows the known song count in your Library, so you
+  can compare it with releases found on MusicBrainz.
+
 - Palette Glow starts moving visibly sooner in Now Playing, including on
   phones and tablets. It stays still when reduced motion is enabled.
 

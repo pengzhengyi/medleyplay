@@ -2789,7 +2789,7 @@ describe("editing an album from its page", () => {
     await user.click(details.getByRole("button", { name: "Replace album cover…" }));
     const coverEditor = await screen.findByRole("dialog", { name: "Replace album cover" });
     expect(coverEditor).toHaveAccessibleDescription(
-      "New Album Cover changes apply immediately to the 2 songs of “New Album”.",
+      "New Album 2 songs Cover changes apply immediately to the 2 songs of “New Album”.",
     );
     const picture = within(coverEditor);
     await user.upload(
@@ -2806,34 +2806,70 @@ describe("editing an album from its page", () => {
     });
   });
 
-  it("names the parent album file instead of the selected song when editing its cover", async () => {
-    const file = trackOf(9, "Live at Home", {
-      artist: "Trio",
-      album: "",
-      kind: "album",
-      split: true,
-    });
-    const song = trackOf(11, "Opening", {
-      artist: "Trio",
-      album: "Individual title",
-      segment_of: 9,
-    });
+  it.each([
+    { parentAlbum: "", songAlbum: "Individual title", shownAlbum: "Live at Home", count: 2 },
+    { parentAlbum: "", songAlbum: "Live at Home", shownAlbum: "Live at Home", count: 3 },
+    { parentAlbum: "Home", songAlbum: "Home", shownAlbum: "Home", count: 3 },
+  ])(
+    "shows $shownAlbum and its $count songs when editing a segment cover",
+    async ({ parentAlbum, songAlbum, shownAlbum, count }) => {
+      const file = trackOf(9, "Live at Home", {
+        artist: "Trio",
+        album: parentAlbum,
+        kind: "album",
+        split: true,
+      });
+      const song = trackOf(11, "Opening", {
+        artist: "Trio",
+        album: songAlbum,
+        segment_of: 9,
+      });
+      const next = trackOf(12, "Finale", { artist: "Trio", album: songAlbum, segment_of: 9 });
+      const separate = trackOf(13, "Encore", { artist: "Trio", album: shownAlbum });
+      open("#/library", {
+        ...signedIn([file, song, next, separate]),
+        "GET /api/tracks/11/details": {
+          body: detailsOf(11, { title: song.title, album: song.album, artist: song.artist }),
+        },
+      });
+      const user = userEvent.setup();
+      await user.click(
+        await screen.findByRole("button", { name: "Show the songs of Live at Home" }),
+      );
+      await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+      const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+      await user.click(await details.findByRole("button", { name: "Add album cover…" }));
+
+      const coverEditor = await screen.findByRole("dialog", { name: "Add album cover" });
+      expect(coverEditor).toHaveAccessibleDescription(
+        `${shownAlbum} ${String(count)} songs Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.`,
+      );
+    },
+  );
+
+  it("does not borrow a count from songs matching the title of an unsplit album file", async () => {
+    const file = trackOf(9, "Live at Home", { artist: "Trio", album: "", kind: "album" });
+    const songs = [
+      trackOf(11, "Opening", { artist: "Trio", album: "Live at Home" }),
+      trackOf(12, "Finale", { artist: "Trio", album: "Live at Home" }),
+    ];
     open("#/library", {
-      ...signedIn([file, song]),
-      "GET /api/tracks/11/details": {
-        body: detailsOf(11, { title: song.title, album: song.album, artist: song.artist }),
+      ...signedIn([file, ...songs]),
+      "GET /api/tracks/9/details": {
+        body: detailsOf(9, { title: file.title, artist: file.artist }),
       },
     });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Show the songs of Live at Home" }));
-    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("button", { name: "More actions for Live at Home" }));
     await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
     const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
     await user.click(await details.findByRole("button", { name: "Add album cover…" }));
 
-    const coverEditor = await screen.findByRole("dialog", { name: "Add album cover" });
-    expect(coverEditor).toHaveAccessibleDescription(
-      "Live at Home Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.",
+    expect(
+      await screen.findByRole("dialog", { name: "Add album cover" }),
+    ).toHaveAccessibleDescription(
+      "Live at Home Cover changes apply to this album immediately, without pressing Save.",
     );
   });
 
@@ -2972,6 +3008,7 @@ describe("editing an album from its page", () => {
     await userEvent.click(about.getByRole("button", { name: "Add album cover…" }));
     const editor = within(await screen.findByRole("dialog", { name: "Add album cover" }));
 
+    expect(editor.getByText("2 songs")).toBeVisible();
     await userEvent.upload(
       editor.getByLabelText("Choose a cover file"),
       new File(["png"], "Jay.png", { type: "image/png" }),

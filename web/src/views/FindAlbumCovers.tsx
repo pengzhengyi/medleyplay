@@ -13,7 +13,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { type MissingCover, type Track, api } from "../api";
 import { coversToUseOf } from "../library/cleanUp";
-import { albumFileOf, songsOf, tracksOfAlbum } from "../library/views";
+import { albumFileOf, albumSongCountOf, songsOf, tracksOfAlbum } from "../library/views";
 import { hrefOf } from "../routes";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
@@ -41,8 +41,7 @@ export interface AlbumCoverActions {
 }
 
 /** Return what an album's cover is set on: its one file, else its songs. */
-function targetOf(tracks: readonly Track[], album: MissingCover): readonly Track[] {
-  const songs = tracksOfAlbum(songsOf(tracks), album.artist, album.album);
+function targetOf(tracks: readonly Track[], songs: readonly Track[]): readonly Track[] {
   const file = albumFileOf(songs, new Map(tracks.map((track) => [track.id, track])));
   return file === undefined ? songs : [file];
 }
@@ -152,7 +151,9 @@ export function FindAlbumCovers({
     await take(batch);
     setUsingAll(undefined);
   };
-  const changingTarget = changing === undefined ? [] : targetOf(tracks, changing);
+  const changingSongs =
+    changing === undefined ? [] : tracksOfAlbum(songsOf(tracks), changing.artist, changing.album);
+  const changingTarget = changingSongs.length === 0 ? [] : targetOf(tracks, changingSongs);
   return (
     <section className="clean-up-section" aria-labelledby="find-covers-title">
       <header className="clean-up-head">
@@ -278,6 +279,7 @@ export function FindAlbumCovers({
             of: changing.album,
             shown: null,
             album: { album: changing.album, artist: changing.artist },
+            songCount: albumSongCountOf(changingSongs),
             pictured: { kind: "album", album: changing.album, artist: changing.artist },
             upload: async (image) => {
               await actions.onUpload(changingTarget, image, {

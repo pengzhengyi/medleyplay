@@ -130,13 +130,13 @@ describe("History", () => {
     expect(select).toHaveValue("queue");
     expect(upNext()).toEqual(["Long Road"]);
     expect(panel.getByRole("button", { name: "Sleep timer" })).toBeVisible();
-    expect(panel.getByRole("button", { name: "Clear Up next" })).toBeEnabled();
+    expect(panel.queryByRole("button", { name: "More queue actions" })).not.toBeInTheDocument();
 
     await user.selectOptions(select, "history");
     expect(await panel.findByRole("button", { name: /^Play Outro,/u })).toBeVisible();
     expect(titlesIn(queue)).toEqual(["Outro"]);
     expect(panel.getByRole("button", { name: "Add Outro to Up next" })).toBeVisible();
-    expect(panel.queryByRole("button", { name: "Clear Up next" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "More History actions" })).not.toBeInTheDocument();
 
     await user.click(panel.getByRole("button", { name: "Expand queue" }));
 
@@ -165,19 +165,21 @@ describe("History", () => {
     expect(queue.queryByRole("button", { name: "Expand queue" })).not.toBeInTheDocument();
   });
 
-  it("clears upcoming songs from compact Up next and keeps the current song selected", async () => {
+  it("keeps the next song when minimizing and clears it only from the expanded queue", async () => {
     await playingIntroWithHistory([]);
     const queue = within(screen.getByRole("region", { name: "Up next" }));
     const user = userEvent.setup();
 
     await user.click(queue.getByRole("button", { name: "Minimize queue" }));
-    const clear = queue.getByRole("button", { name: "Clear Up next" });
-    clear.focus();
-    await user.keyboard("{Enter}");
+    expect(upNext()).toEqual(["Long Road"]);
+    expect(queue.queryByRole("button", { name: "More queue actions" })).not.toBeInTheDocument();
+    await user.click(queue.getByRole("button", { name: "Expand queue" }));
+    await user.click(queue.getByRole("button", { name: "More queue actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Clear Up next" }));
 
-    expect(queue.getByText("Nothing queued.")).toBeVisible();
-    expect(clear).toBeDisabled();
-    expect(queue.getByRole("combobox", { name: "Up next or History" })).toHaveFocus();
+    expect(queue.getByText(/^Nothing queued/u)).toBeVisible();
+    expect(queue.queryByRole("button", { name: "More queue actions" })).not.toBeInTheDocument();
+    expect(queue.getByRole("tab", { name: "Up next" })).toHaveFocus();
     expect(
       within(screen.getByRole("region", { name: "Player" })).getByText("Intro", { exact: true }),
     ).toBeVisible();
@@ -287,7 +289,8 @@ describe("History", () => {
       document.dispatchEvent(new Event("visibilitychange"));
       expect(read).toHaveBeenCalledOnce();
       const queue = screen.getByRole("region", { name: "Up next" });
-      await userEvent.click(within(queue).getByRole("button", { name: "Clear" }));
+      await userEvent.click(within(queue).getByRole("button", { name: "More History actions" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Clear History" }));
       const question = within(queue).getByRole("group", { name: "Clear History" });
       await userEvent.click(within(question).getByRole("button", { name: "Clear" }));
       await within(panel).findByRole("alert");
@@ -313,7 +316,8 @@ describe("History", () => {
     const panel = await openHistory();
     const queue = screen.getByRole("region", { name: "Up next" });
 
-    await userEvent.click(within(queue).getByRole("button", { name: "Clear" }));
+    await userEvent.click(within(queue).getByRole("button", { name: "More History actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Clear History" }));
     const asking = within(queue).getByRole("group", { name: "Clear History" });
     expect(within(asking).getByText("Clear on every device?")).toBeInTheDocument();
     expect(calls).not.toContain("DELETE /api/plays");

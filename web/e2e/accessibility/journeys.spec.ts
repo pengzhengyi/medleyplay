@@ -284,23 +284,21 @@ test.describe("coarse pointer", () => {
 
       for (const width of [320, 820]) {
         await page.setViewportSize({ width, height: 665 });
-        const [viewBox, expandBox, timerBox, clearBox, actionsBox] = await Promise.all([
+        const [viewBox, expandBox, timerBox, actionsBox] = await Promise.all([
           queue.getByRole("combobox", { name: "Up next or History" }).boundingBox(),
           expand.boundingBox(),
           queue.getByRole("button", { name: "Sleep timer" }).boundingBox(),
-          queue.getByRole("button", { name: "Clear Up next" }).boundingBox(),
           actions.boundingBox(),
         ]);
-        if (!viewBox || !expandBox || !timerBox || !clearBox || !actionsBox) {
+        if (!viewBox || !expandBox || !timerBox || !actionsBox) {
           throw new Error("Missing compact controls.");
         }
         const headerCenter = expandBox.y + expandBox.height / 2;
         expect(viewBox.y + viewBox.height / 2).toBeCloseTo(headerCenter, 0);
         expect(timerBox.y + timerBox.height / 2).toBeCloseTo(headerCenter, 0);
-        expect(clearBox.y + clearBox.height / 2).toBeCloseTo(headerCenter, 0);
         expect(viewBox.x + viewBox.width).toBeLessThanOrEqual(timerBox.x);
-        expect(timerBox.x + timerBox.width).toBeLessThanOrEqual(clearBox.x);
-        expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(expandBox.x);
+        expect(timerBox.x + timerBox.width).toBeLessThanOrEqual(expandBox.x);
+        await expect(queue.getByRole("button", { name: "More queue actions" })).toHaveCount(0);
         expect(actionsBox.y).toBeGreaterThanOrEqual(expandBox.y + expandBox.height);
       }
       await scan(page, "Minimized Up next, touch tablet", info);
@@ -320,11 +318,12 @@ test.describe("coarse pointer", () => {
       await expect(next).toBeInViewport({ ratio: 1 });
 
       await page.setViewportSize({ width: 820, height: 665 });
-      const clear = queue.getByRole("button", { name: "Clear Up next" });
-      await clear.press("Enter");
-      await expect(queue.getByText("Nothing queued.")).toBeVisible();
-      await expect(clear).toBeDisabled();
-      await expect(queue.getByRole("combobox", { name: "Up next or History" })).toBeFocused();
+      await expand.press("Enter");
+      await queue.getByRole("button", { name: "More queue actions" }).press("Enter");
+      await page.getByRole("menuitem", { name: "Clear Up next" }).press("Enter");
+      await expect(queue.getByText(/^Nothing queued/u)).toBeVisible();
+      await expect(queue.getByRole("button", { name: "More queue actions" })).toHaveCount(0);
+      await expect(queue.getByRole("tab", { name: "Up next" })).toBeFocused();
     },
   );
 });

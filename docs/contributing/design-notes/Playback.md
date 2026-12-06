@@ -168,7 +168,9 @@ sequenceDiagram
 
 - **History lists the songs an Account played,** newest first. The expanded
   queue shows *Up next* and *History* as tabs when they fit, or as options
-  in a selector when they don't. A song is there once it counts as played, by
+  in a selector on phones or when the tabs don't fit. Its second row holds the
+  limit selector and **More**, where **Clear History** asks for confirmation.
+  A song is there once it counts as played, by
   the rule above, so a skipped song isn't; a song played twice is there twice.
   A play a device sends late, after being away, sorts by when it was played.
   Each row shows the cover, the title and artist, and when: *just now*, *12 min ago*,
@@ -820,6 +822,14 @@ before changing the mounted list.
 > detailed screen-reader test record.
 
 #### Scope and activation
+
+The first row switches between **Up next** and **History** and holds the
+panel action: minimize or expand in the Library, and close in Now Playing.
+The expanded **Up next** row shows the queue length next to the sleep timer,
+album folding, **Display**, and **More**. At narrow widths, **More** also holds
+album folding so the direct controls stay on one row. **Clear Up next** is
+always a named menu action, never the close button. The minimized Library
+view keeps the timer in **Up next** and shows a single list item.
 
 The complete queue remains the source of truth for playback, shuffle, repeat,
 duration, persistence, and move destinations. Only rendered rows are windowed.

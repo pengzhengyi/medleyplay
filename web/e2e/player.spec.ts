@@ -303,7 +303,7 @@ const queueHeaderWords = {
     history: "History",
     fold: "Collapse all",
     timer: "Sleep timer",
-    clear: "Clear Up next",
+    more: "More queue actions",
     minimize: "Minimize queue",
   },
   "zh-Hans": {
@@ -311,13 +311,13 @@ const queueHeaderWords = {
     history: "历史",
     fold: "全部折叠",
     timer: "睡眠定时器",
-    clear: "清空接下来播放的队列",
+    more: "更多队列操作",
     minimize: "最小化队列",
   },
 };
 
 for (const language of ["en", "zh-Hans"] as const) {
-  test(`the Up next tabs and album queue controls fit on one line in ${language}`, async ({
+  test(`navigation and queue controls fit in two rows in ${language}`, async ({
     page,
     request,
   }) => {
@@ -369,9 +369,10 @@ for (const language of ["en", "zh-Hans"] as const) {
     });
     const tab = queue.getByRole("tab", { name: words.next });
     const history = queue.getByRole("tab", { name: words.history, exact: true });
+    const selector = queue.getByRole("combobox").first();
     const fold = queue.getByRole("button", { name: words.fold });
     const timer = queue.getByRole("button", { name: words.timer });
-    const clear = queue.getByRole("button", { name: words.clear, exact: true });
+    const more = queue.getByRole("button", { name: words.more, exact: true });
     const minimize = queue.getByRole("button", { name: words.minimize, exact: true });
 
     for (const width of [1280, 390]) {
@@ -379,33 +380,45 @@ for (const language of ["en", "zh-Hans"] as const) {
       if (width === 390) {
         await page.getByRole("button", { name: words.next, exact: true }).click();
       }
-      await expect(clear).toBeEnabled();
+      const navigation = width === 390 ? selector : tab;
+      await expect(navigation).toBeVisible();
+      await queue.evaluate((panel) => {
+        panel.scrollTop = 0;
+      });
+      await expect
+        .poll(() =>
+          queue.evaluate((panel) => {
+            const tools = panel.querySelector(".queue-tools")?.getBoundingClientRect();
+            const header = panel.querySelector("header")?.getBoundingClientRect();
+            return panel.scrollTop === 0 && !!tools && !!header && tools.top >= header.bottom;
+          }),
+        )
+        .toBe(true);
+      await expect(more).toBeEnabled();
       expect(await queue.evaluate((panel) => panel.scrollHeight > panel.clientHeight)).toBe(true);
-      const tabBox = await tab.boundingBox();
-      const historyBox = await history.boundingBox();
+      const navigationBox = await navigation.boundingBox();
       const foldBox = await fold.boundingBox();
       const timerBox = await timer.boundingBox();
-      const clearBox = await clear.boundingBox();
+      const moreBox = await more.boundingBox();
       const minimizeBox = await minimize.boundingBox();
       const queueBox = await queue.boundingBox();
-      if (
-        !tabBox ||
-        !historyBox ||
-        !foldBox ||
-        !timerBox ||
-        !clearBox ||
-        !minimizeBox ||
-        !queueBox
-      ) {
+      if (!navigationBox || !foldBox || !timerBox || !moreBox || !minimizeBox || !queueBox) {
         throw new Error("Queue header is not visible.");
       }
-      expect(clearBox.y + clearBox.height / 2).toBeCloseTo(tabBox.y + tabBox.height / 2, 0);
-      expect(historyBox.y).toBeCloseTo(tabBox.y, 0);
-      expect(clearBox.width).toBe(foldBox.width);
-      expect(clearBox.width).toBe(timerBox.width);
-      expect(minimizeBox.width).toBe(clearBox.width);
-      expect(clearBox.width).toBeGreaterThanOrEqual(24);
-      expect(tabBox.x - queueBox.x).toBeGreaterThanOrEqual(10);
+      expect(navigationBox.y + navigationBox.height / 2).toBeCloseTo(
+        minimizeBox.y + minimizeBox.height / 2,
+        0,
+      );
+      expect(moreBox.y).toBeGreaterThanOrEqual(minimizeBox.y + minimizeBox.height);
+      expect(moreBox.y + moreBox.height / 2).toBeCloseTo(foldBox.y + foldBox.height / 2, 0);
+      expect(moreBox.y + moreBox.height / 2).toBeCloseTo(timerBox.y + timerBox.height / 2, 0);
+      expect(moreBox.width).toBe(foldBox.width);
+      expect(moreBox.width).toBe(timerBox.width);
+      expect(moreBox.width).toBeGreaterThanOrEqual(24);
+      expect(navigationBox.x - queueBox.x).toBeGreaterThanOrEqual(10);
+      if (width === 1280) {
+        await expect(history).toBeVisible();
+      }
       expect(
         queueBox.x + queueBox.width - (minimizeBox.x + minimizeBox.width),
       ).toBeGreaterThanOrEqual(10);
@@ -426,8 +439,8 @@ for (const language of ["en", "zh-Hans"] as const) {
         .toBe(true);
     }
 
-    await clear.hover();
-    await expect(page.getByRole("tooltip", { name: words.clear })).toBeVisible();
+    await more.hover();
+    await expect(page.getByRole("tooltip", { name: words.more })).toBeVisible();
   });
 }
 

@@ -6,6 +6,7 @@
  */
 
 import { ListPlusIcon } from "@phosphor-icons/react";
+import type { Ref } from "react";
 
 import { HISTORY_LENGTHS, type HistoryLength, type Track } from "../api";
 import { formatPlayed } from "../format";
@@ -17,7 +18,7 @@ import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
 import { WHY } from "./unplayable";
 
-/** History's songs, and how many it keeps. */
+/** History's songs, newest first. */
 export function HistoryList({
   history,
   player,
@@ -102,62 +103,47 @@ export function HistoryList({
           })}
         </ol>
       )}
-      {!compact && (
-        <p className="history-length">
-          <label>
-            {t("Show the latest")}{" "}
-            <select
-              value={history.length}
-              onChange={(event) => {
-                history.setLength(Number(event.target.value) as HistoryLength);
-              }}
-            >
-              {HISTORY_LENGTHS.map((length) => (
-                <option key={length} value={length}>
-                  {length}
-                </option>
-              ))}
-            </select>{" "}
-            {t("plays", { context: "history" })}
-          </label>
-          {history.lengthFailure !== "" && (
-            <span className="error" role="alert">
-              {t("The length wasn't saved: {{detail}}", { detail: history.lengthFailure })}
-            </span>
-          )}
-        </p>
-      )}
     </>
   );
 }
 
-/** History's Clear button; `onAsk` asks once more before anything is cleared. */
-export function HistoryClear({
-  history,
-  onAsk,
-}: {
-  readonly history: History;
-  readonly onAsk: () => void;
-}) {
+/** Selects how many recent plays to keep. */
+export function HistoryLengthControl({ history }: { readonly history: History }) {
   const t = useWords();
+  const locale = useFormattingLocale();
+  const number = new Intl.NumberFormat(locale);
   return (
-    <button
-      type="button"
-      className="text"
-      disabled={history.plays === undefined || history.plays.length === 0}
-      onClick={onAsk}
-    >
-      {t("Clear")}
-    </button>
+    <div className="history-length">
+      <select
+        aria-label={t("Show the latest")}
+        value={history.length}
+        onChange={(event) => {
+          history.setLength(Number(event.target.value) as HistoryLength);
+        }}
+      >
+        {HISTORY_LENGTHS.map((length) => (
+          <option key={length} value={length}>
+            {t("Latest {{count}} plays", { count: number.format(length) })}
+          </option>
+        ))}
+      </select>
+      {history.lengthFailure !== "" && (
+        <span className="error" role="alert">
+          {t("The length wasn't saved: {{detail}}", { detail: history.lengthFailure })}
+        </span>
+      )}
+    </div>
   );
 }
 
 /** The question Clear asks, across the panel: clear every device's History, or keep it. */
 export function ClearQuestion({
   history,
+  keepRef,
   onDone,
 }: {
   readonly history: History;
+  readonly keepRef: Ref<HTMLButtonElement>;
   readonly onDone: () => void;
 }) {
   const t = useWords();
@@ -174,7 +160,7 @@ export function ClearQuestion({
       >
         {t("Clear")}
       </button>
-      <button type="button" className="text" onClick={onDone}>
+      <button ref={keepRef} type="button" className="text" onClick={onDone}>
         {t("Keep")}
       </button>
     </p>

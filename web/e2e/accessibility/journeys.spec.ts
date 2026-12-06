@@ -4,6 +4,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test";
 import type { Result } from "axe-core";
 
 import type { Track } from "../../src/api";
+import { chooseListDisplay, displayTrigger } from "../list-display";
 import { requireAccessible, scan } from "./scan";
 
 const main = (page: Page) => page.getByRole("main");
@@ -244,7 +245,7 @@ test(
       .focus();
     await expect(page.locator('.control-hint[data-state="closed"]')).toHaveCount(0);
     await scan(page, "Windowed queue in Now Playing", info);
-    await modalQueue.getByRole("button", { name: "Reading mode", exact: true }).press("Enter");
+    await chooseListDisplay(page, displayTrigger(modalQueue), "All", "keyboard");
     await expect(modalQueue.getByRole("listitem")).toHaveCount(500);
   },
 );

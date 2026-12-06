@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import type { Queue } from "../../src/player/queue";
+import { chooseListDisplay, displayTrigger } from "../list-display";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => {
@@ -10,7 +11,7 @@ test.beforeEach(async ({ page }) => {
     (route) => route.abort(),
   );
   await page.goto("/queue-windowing.html");
-  await expect(page.getByRole("button", { name: "Reading mode", exact: true })).toBeVisible();
+  await expect(displayTrigger(page)).toBeVisible();
 });
 
 async function scrollTo(queue: Locator, offset: number) {
@@ -71,10 +72,10 @@ test("sticky queue headers leave keyboard destinations and restored anchors visi
   await expect
     .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
     .toBeLessThan(3);
-  const toggle = queue.getByRole("button", { name: "Reading mode", exact: true });
-  for (const pressed of ["true", "false"]) {
-    await clickWithoutFocus(toggle);
-    await expect(toggle).toHaveAttribute("aria-pressed", pressed);
+  const toggle = displayTrigger(queue);
+  for (const mode of ["All", "Partial"] as const) {
+    await chooseListDisplay(page, toggle, mode, "without-scroll");
+    await expect(displayTrigger(queue, mode)).toBeAttached();
     await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
     await expect
       .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
@@ -119,7 +120,7 @@ test("sticky queue headers leave keyboard destinations and restored anchors visi
   await expect(queue).toHaveCSS("scroll-padding-block-start", "0px");
 });
 
-test("Reading mode records sticky-header anchors after scrolling without a resize", async ({
+test("Display: All records sticky-header anchors after scrolling without a resize", async ({
   page,
 }) => {
   const queue = page.locator("#queue");
@@ -127,9 +128,9 @@ test("Reading mode records sticky-header anchors after scrolling without a resiz
     Object.assign(header.style, { position: "sticky", top: "0" });
     window.dispatchEvent(new Event("resize"));
   });
-  const toggle = queue.getByRole("button", { name: "Reading mode", exact: true });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const toggle = displayTrigger(queue);
+  await chooseListDisplay(page, toggle, "All");
+  await expect(displayTrigger(queue, "All")).toBeVisible();
   await scrollTo(queue, 3000);
   const before = await anchorOf(queue);
 
@@ -139,8 +140,8 @@ test("Reading mode records sticky-header anchors after scrolling without a resiz
   await expect
     .poll(async () => Math.abs((await anchorOf(queue)).offset - before.offset))
     .toBeLessThan(3);
-  await clickWithoutFocus(toggle);
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await chooseListDisplay(page, toggle, "Partial", "without-scroll");
+  await expect(displayTrigger(queue, "Partial")).toBeAttached();
   await expect.poll(async () => (await anchorOf(queue)).key).toBe(before.key);
 });
 
@@ -158,14 +159,12 @@ test("minimizing a windowed queue preserves fallback mode and compact menu actio
   await queue.getByRole("button", { name: "Expand queue", exact: true }).click();
   await expect.poll(() => queue.getByRole("listitem").count()).toBeLessThan(40);
   await expect(queue.getByRole("button", { name: "Minimize queue", exact: true })).toBeFocused();
-  await queue.getByRole("button", { name: "Reading mode", exact: true }).click();
+  await chooseListDisplay(page, displayTrigger(queue), "All");
   await expect(queue.getByRole("listitem")).toHaveCount(500);
   await queue.getByRole("button", { name: "Minimize queue", exact: true }).click();
   await expect(queue.getByRole("listitem")).toHaveCount(1);
   await queue.getByRole("button", { name: "Expand queue", exact: true }).click();
-  await expect(
-    queue.getByRole("button", { name: "Reading mode", pressed: true, exact: true }),
-  ).toBeVisible();
+  await expect(displayTrigger(queue, "All")).toBeVisible();
   await expect(queue.getByRole("listitem")).toHaveCount(500);
 });
 
@@ -189,15 +188,16 @@ test("a narrow expanded queue switches to a selector without collapsing its cont
   await expect(select).toBeFocused();
   await expect(select).toHaveValue("queue");
   await expect(queue.getByRole("tablist")).toHaveCount(0);
-  const toggle = queue.getByRole("button", { name: "Reading mode", exact: true });
+  const toggle = displayTrigger(queue);
   await expect(toggle).toBeVisible();
   const panel = await queue.boundingBox();
   const button = await toggle.boundingBox();
   const count = await queue.locator(".queue-length").boundingBox();
   if (!panel || !button || !count) throw new Error("Missing queue summary");
-  expect(button.height).toBeGreaterThanOrEqual(44);
   expect(button.x + button.width).toBeLessThanOrEqual(panel.x + panel.width);
-  expect(button.x >= count.x + count.width || button.y >= count.y + count.height).toBe(true);
+  expect(button.x).toBeGreaterThanOrEqual(count.x + count.width);
+  expect(button.y).toBeLessThan(count.y + count.height);
+  expect(button.y + button.height).toBeGreaterThan(count.y);
   const aligned = await queue.locator("header").evaluate((header) => {
     const selectBox = header.querySelector("select")?.getBoundingClientRect();
     const next = header.querySelector(".queue-actions")?.getBoundingClientRect();
@@ -241,13 +241,18 @@ test.describe("the queue on a touch screen", () => {
     });
 
     const select = queue.getByRole("combobox", { name: "选择接下来播放或历史记录" });
-    const toggle = queue.getByRole("button", { name: "阅读模式", exact: true });
+    const toggle = queue.getByRole("button", { name: "显示：部分", exact: true });
     await expect(select).toHaveValue("queue");
     await expect(queue.getByRole("button", { name: "最小化队列" })).toBeInViewport();
     await expect(toggle).toBeVisible();
-    await queue.getByRole("button", { name: "关于阅读模式" }).tap();
-    await expect(page.getByRole("tooltip")).toContainText("完整列表");
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect((await toggle.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+    await toggle.tap();
+    await expect(page.getByRole("menuitemradio", { name: "部分", exact: true })).toBeChecked();
+    await expect(page.getByRole("menu")).toContainText("完整列表");
+    await expect(toggle).toBeVisible();
+    await page.getByRole("menuitemradio", { name: "全部", exact: true }).tap();
+    await expect(queue.getByRole("button", { name: "显示：全部", exact: true })).toBeFocused();
+    await expect(queue.getByRole("listitem")).toHaveCount(500);
     await expect.poll(async () => (await select.boundingBox())?.width ?? 0).toBeGreaterThan(140);
     await expect
       .poll(() => queue.locator("header").evaluate((head) => head.scrollWidth - head.clientWidth))
@@ -266,7 +271,7 @@ async function openModalQueue(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Now Playing" });
   await expect(dialog).toBeVisible();
   const queue = dialog.locator("#now-playing-queue");
-  await expect(queue.getByRole("button", { name: "Reading mode", exact: true })).toBeVisible();
+  await expect(displayTrigger(queue)).toBeVisible();
   return { dialog, queue };
 }
 
@@ -329,15 +334,13 @@ test("closing and reopening the modal resets only that panel's full-list choice"
   page,
 }) => {
   const { dialog, queue } = await openModalQueue(page);
-  await queue.getByRole("button", { name: "Reading mode", exact: true }).click();
+  await chooseListDisplay(page, displayTrigger(queue), "All");
   await expect(queue.locator("ol > li")).toHaveCount(500);
   await expect.poll(() => page.locator("#queue ol > li").count()).toBeLessThan(40);
   await page.keyboard.press("Escape");
   await expect(queue).toHaveCount(0);
   await dialog.getByRole("button", { name: "Up next", exact: true }).click();
-  await expect(
-    dialog.locator("#now-playing-queue").getByRole("button", { name: "Reading mode", exact: true }),
-  ).toBeVisible();
+  await expect(displayTrigger(dialog.locator("#now-playing-queue"), "Partial")).toBeVisible();
   await expect.poll(() => dialog.locator("#now-playing-queue ol > li").count()).toBeLessThan(40);
 });
 
@@ -440,21 +443,17 @@ test("the full-list choice survives an empty queue without affecting another pan
   page,
 }) => {
   const queue = page.locator("#queue");
-  await queue.getByRole("button", { name: "Reading mode", exact: true }).click();
+  await chooseListDisplay(page, displayTrigger(queue), "All");
   await queue.getByRole("button", { name: "Clear Up next", exact: true }).click();
   await expect(
     queue.getByText("Nothing queued. Add a Track from the list to play it later."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Reset queue" }).click();
 
-  await expect(
-    queue.getByRole("button", { name: "Reading mode", pressed: true, exact: true }),
-  ).toBeVisible();
+  await expect(displayTrigger(queue, "All")).toBeVisible();
   await expect(queue.locator("ol > li")).toHaveCount(500);
   const modal = await openModalQueue(page);
-  await expect(
-    modal.queue.getByRole("button", { name: "Reading mode", pressed: false, exact: true }),
-  ).toBeVisible();
+  await expect(displayTrigger(modal.queue, "Partial")).toBeVisible();
   await expect.poll(() => modal.queue.locator("ol > li").count()).toBeLessThan(40);
 });
 

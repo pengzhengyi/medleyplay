@@ -19,7 +19,7 @@ import { type FavoriteGroups, isFavoriteAlbum } from "../library/favoriteGroups"
 import type { Album } from "../library/views";
 import { useWords } from "../locale";
 import { AlbumLink, AlbumList } from "./AlbumList";
-import { ListReadingToggle } from "./ListReadingToggle";
+import { ListDisplay } from "./ListDisplay";
 import {
   type AlbumAnchor,
   type AlbumPositions,
@@ -230,13 +230,12 @@ export const AlbumGallery = memo(function AlbumGallery({
 
   return (
     <>
-      <div className="list-reading-summary">
+      <div className="list-display-summary">
         <p className="album-count">{t("{{count}} albums", { count: albums.length })}</p>
         {supported && (
-          <ListReadingToggle
-            pressed={all}
-            onToggle={() => {
-              const next = !all;
+          <ListDisplay
+            all={all}
+            onChange={(next) => {
               restoring.current = false;
               setRestore(undefined);
               setAll(next);

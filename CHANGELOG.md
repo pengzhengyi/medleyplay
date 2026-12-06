@@ -859,9 +859,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Reading mode** sits beside the count in Albums and Up next. Scrolling
-  still reaches every item without it; turn it on to use browser Find or a
-  screen reader to browse the entire list.
+- Albums shows **Display: Partial** or **Display: All** beside its count.
+  Up next uses a compact display icon beside the duration. Both modes scroll
+  through every item; choose **All** for browser Find and screen reader
+  browsing across the whole list.
 
 - Listing several smart playlists, rebuilding a large catalog, and searching
   without filters are faster. Catalog gains are strongest when songs have no

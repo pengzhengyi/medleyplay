@@ -1,6 +1,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import type { Track } from "../src/api";
+import { chooseListDisplay, displayTrigger } from "./list-display";
 
 /** Wait for the server to answer a save of a Track's `what`. */
 const saved = (page: Page, what: "favorite" | "rating") =>
@@ -157,7 +158,7 @@ for (const all of [false, true]) {
     await page.getByRole("button", { name: "Song 1", exact: true }).click();
     const queue = page.getByRole("region", { name: "Up next" });
     if (all) {
-      await queue.getByRole("button", { name: "Reading mode", exact: true }).click();
+      await chooseListDisplay(page, displayTrigger(queue), "All");
       await expect(queue.getByRole("listitem")).toHaveCount(199);
     } else {
       await expect(queue.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "199");

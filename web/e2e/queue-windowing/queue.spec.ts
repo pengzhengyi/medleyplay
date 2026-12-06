@@ -1,5 +1,7 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
+import { chooseListDisplay, displayTrigger } from "../list-display";
+
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => {
     throw error;
@@ -9,7 +11,7 @@ test.beforeEach(async ({ page }) => {
     (route) => route.abort(),
   );
   await page.goto("/queue-windowing.html");
-  await expect(page.getByRole("button", { name: "Reading mode", exact: true })).toBeVisible();
+  await expect(displayTrigger(page)).toBeVisible();
 });
 
 async function firstVisible(page: Page) {
@@ -36,19 +38,17 @@ test("bounds mounted rows and restores the complete queue without changing its d
   const queue = page.getByTestId("queue");
   const before = await queue.textContent();
   const rows = page.locator("#queue ol > li");
-  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
+  const toggle = displayTrigger(page);
   await expect.poll(() => rows.count()).toBeLessThan(30);
   await expect(page.getByRole("button", { name: "Play Song 0002 now" })).toBeVisible();
 
-  await toggle.press("Enter");
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await chooseListDisplay(page, toggle, "All", "keyboard");
+  await expect(displayTrigger(page, "All")).toBeFocused();
   await expect(rows).toHaveCount(500);
   expect(await queue.textContent()).toBe(before);
-  await toggle.press("Enter");
+  await chooseListDisplay(page, toggle, "Partial", "keyboard");
 
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(displayTrigger(page, "Partial")).toBeFocused();
   await expect.poll(() => rows.count()).toBeLessThan(30);
   expect(await queue.textContent()).toBe(before);
 });
@@ -84,7 +84,7 @@ test("keyboard dragging crosses the initial window and commits only once", async
   await page.getByRole("button", { name: "Reorder Song 0002", exact: true }).focus();
   await page.keyboard.press("Space");
   await expect(page.getByText("Picked up Song 0002.", { exact: true })).toBeAttached();
-  await expect(page.getByRole("button", { name: "Reading mode", exact: true })).toBeDisabled();
+  await expect(displayTrigger(page)).toBeDisabled();
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   for (let index = 0; index < 35; index++) {
     await page.keyboard.press("ArrowDown");
@@ -159,19 +159,14 @@ test("preserves a visible row across Next, fallback mode, and larger text", asyn
   expect(afterNext.key).toBe(anchor.key);
   expect(Math.abs(afterNext.offset - anchor.offset)).toBeLessThan(3);
 
-  // Programmatic activation avoids scrolling the top-of-panel toggle into view.
-  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
-  await toggle.evaluate((button) => {
-    (button as HTMLButtonElement).click();
-  });
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const toggle = displayTrigger(page);
+  await chooseListDisplay(page, toggle, "All", "without-scroll");
+  await expect(displayTrigger(page, "All")).toBeAttached();
   const afterAll = await firstVisible(page);
   expect(afterAll.key).toBe(anchor.key);
   expect(Math.abs(afterAll.offset - anchor.offset)).toBeLessThan(3);
-  await toggle.evaluate((button) => {
-    (button as HTMLButtonElement).click();
-  });
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await chooseListDisplay(page, toggle, "Partial", "without-scroll");
+  await expect(displayTrigger(page, "Partial")).toBeAttached();
   await page.getByRole("button", { name: "Change text size" }).click();
   await page.waitForTimeout(200);
   const afterText = await firstVisible(page);
@@ -299,7 +294,7 @@ test("Escape cancels without propagating to the enclosing page and restores the 
   await expect(page.getByTestId("moves")).toHaveText("0");
   expect(await page.getByTestId("queue").textContent()).toBe(original);
   expect(await page.locator("body").getAttribute("data-escape-received")).toBeNull();
-  await expect(page.getByRole("button", { name: "Reading mode", exact: true })).toBeEnabled();
+  await expect(displayTrigger(page)).toBeEnabled();
 });
 
 for (const key of ["Tab", "Shift+Tab"]) {
@@ -316,7 +311,7 @@ for (const key of ["Tab", "Shift+Tab"]) {
     await expect(source).not.toBeFocused();
     await expect(
       page.getByRole("button", {
-        name: key === "Tab" ? "Play Song 0002 now" : "Reading mode",
+        name: key === "Tab" ? "Play Song 0002 now" : "Display: Partial",
         exact: true,
       }),
     ).toBeFocused();
@@ -368,8 +363,8 @@ test("title and menu keyboard activation remain separate from dragging", async (
   await expect(page.getByTestId("moves")).toHaveText("0");
 });
 
-test("Reading mode keeps the same logical keyboard behavior", async ({ page }) => {
-  await page.getByRole("button", { name: "Reading mode", exact: true }).click();
+test("Display: All keeps the same logical keyboard behavior", async ({ page }) => {
+  await chooseListDisplay(page, displayTrigger(page), "All");
   await page.getByRole("button", { name: "Reorder Song 0002", exact: true }).focus();
   await page.keyboard.press("Space");
   for (let index = 0; index < 40; index++) await page.keyboard.press("ArrowDown");

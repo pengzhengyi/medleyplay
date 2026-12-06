@@ -829,23 +829,25 @@ tests, measurements, and human review exercise the same code. No hidden URL
 flag, saved preference, schema, or dependency is added.
 
 Small queues with at most fifty display rows render in full without an extra
-toggle. A selected **Reading mode** remains available if the queue shrinks. The
+control. **Display: All** remains selected if the queue shrinks. The
 panel owns that choice, so an empty queue does not reset it; closing and
 reopening the Now Playing panel does. Unmeasured or hidden large panels use
 a bounded initial range until their real dimensions arrive.
 Minimizing the Library queue keeps that choice. Expanding restores either
-windowing or **Reading mode**; the compact view renders only the next song.
+windowing or **Display: All**; the compact view renders only the next song.
 Crossing the fifty-row threshold does not remount surviving rows or close their
 menus; only an explicit rendering-mode toggle resets row-local state.
 
-The **Reading mode** toggle beside the queue length switches between windowing
-and the complete rendered list. Its label and focus stay the same in both
-modes; a checkmark and `aria-pressed="true"` mark the complete list. The choice
-is local to the panel and never changes the queue. The help button explains
-the mode without switching it. The toggle is disabled during a pointer or
-keyboard move. Switching modes cancels pending focus work and closes row menus.
-Browser Find and screen reader browsing reach only mounted rows while windowed;
-**Reading mode** makes the complete list available.
+The **Display** menu sits beside the queue length, on the same row. The
+button shows a strip inside a square for **Partial** and a filled square for
+**All**; its accessible name includes the current choice. The menu gives
+both options by name, marks the current choice, and explains the difference.
+The same help appears on hover and keyboard focus. Selecting an option
+returns focus without scrolling the button into view. The choice is local to
+the panel and never changes the queue. The control is disabled during a
+pointer or keyboard move. Switching modes cancels pending focus work and
+closes row menus. Browser Find and screen reader browsing reach only mounted
+rows while windowed; **All** makes the complete list available.
 
 #### Rendering and identity
 
@@ -925,7 +927,7 @@ or actual cancellation. An invalid gesture remains inert until that happens.
 
 #### Validation
 
-- [x] A large queue mounts a bounded number of rows, and **Reading mode** restores
+- [x] A large queue mounts a bounded number of rows, and **Display: All** restores
   every unfolded row without changing playback or queue order.
 - [x] Native Tab and Shift+Tab reach each control across virtual boundaries
   and leave the list at its true ends.
@@ -965,7 +967,7 @@ it on loopback port 4498. It runs the real row components and queue reducer
 against synthetic data, with headless, muted Chromium. The default application
 entry does not include the harness. No audio server is started.
 
-The proof covers bounded rendering with 500 and 7,000 songs, **Reading mode**, forward
+The proof covers bounded rendering with 500 and 7,000 songs, **Display: All**, forward
 and backward Tab, native list exit, open-menu pinning, move-to-end focus,
 mutation during a drag, and mouse/touch scrolling beyond the initial window.
 It also checks preserving an entry's viewport offset through Next, switching
@@ -1033,7 +1035,7 @@ after it is handed to the window; it does not retain the source forever.
 
 An entry-order change, a fold change, focus leaving the source handle, or pointer
 interaction inside the queue cancels the keyboard session. Starting a pointer
-drag also cancels it; **Reading mode** is disabled during either kind of drag.
+drag also cancels it; **Display** is disabled during either kind of drag.
 Drop checks the latest committed queue revision again, independently of the
 last painted target. The session closes before dispatching a move, so
 re-entrant input cannot send a second command. Cancellation uses the source
@@ -1061,7 +1063,7 @@ Neon reviews this design before implementation and the evidence afterward.
 Windowing is enabled explicitly in Library and Now Playing.
 There is no private build-only switch: browser tests,
 measurements, and human review must exercise the same candidate. Small queues
-stay fully rendered, and **Reading mode** remains an immediate compatibility option.
+stay fully rendered, and **Display: All** remains available for complete-list browsing.
 
 Run the existing application unit, browser, compatibility, and accessibility
 gates on that candidate. Keep the synthetic interaction harness as additional
@@ -1105,7 +1107,7 @@ screen reader, pass/fail results, and defects for both VoiceOver with Safari
 and NVDA with Chrome or Edge. Use a queue with more than two hundred songs,
 a split-file album, and duplicate Tracks in Library and Now Playing. Check
 list and song positions, Tab entry and exit across virtual gaps, logical
-reordering, Escape and Tab cancellation, focus return, row menus, **Reading mode**
+reordering, Escape and Tab cancellation, focus return, row menus, **Display: All**
 with browse mode and browser Find, and 200% zoom with reduced motion.
 The expected limitation of windowed browse mode must be acknowledged.
 Follow [Manual checks](Accessibility.md#manual-checks); automated role

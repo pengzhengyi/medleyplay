@@ -70,6 +70,7 @@ export function Hint({
   keys,
   showOnFocus = true,
   openOnPress = false,
+  hideContent,
   children,
 }: {
   readonly name: string;
@@ -77,6 +78,7 @@ export function Hint({
   /** Whether it shows when the control is reached with the keyboard, not only on hover. */
   readonly showOnFocus?: boolean;
   readonly openOnPress?: boolean;
+  readonly hideContent?: boolean;
   readonly children: ReactElement;
 }) {
   const t = useWords();
@@ -84,12 +86,15 @@ export function Hint({
   const trigger = useRef<HTMLButtonElement>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
+  if (hideContent && open) setOpen(false);
+  const controlled = openOnPress || hideContent !== undefined;
   const onOpenChange = (next: boolean) => {
+    if (next && hideContent) return;
     if (next) setContainer(trigger.current?.closest("dialog") ?? null);
-    if (openOnPress) setOpen(next);
+    if (controlled) setOpen(next);
   };
   const hint = (
-    <Tooltip.Root open={openOnPress ? open : undefined} onOpenChange={onOpenChange}>
+    <Tooltip.Root open={controlled ? open && !hideContent : undefined} onOpenChange={onOpenChange}>
       <Tooltip.Trigger
         ref={trigger}
         asChild

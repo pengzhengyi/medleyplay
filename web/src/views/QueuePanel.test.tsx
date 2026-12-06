@@ -52,7 +52,7 @@ describe("queue updates during playback", () => {
     render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} windowed />);
 
     expect(upNext()).toEqual(["Long Road"]);
-    expect(screen.queryByRole("button", { name: "Reading mode" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Display:/u })).not.toBeInTheDocument();
   });
 
   it("renders the initial range of a large queue before scroll geometry is observed", () => {
@@ -71,9 +71,9 @@ describe("queue updates during playback", () => {
     render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} windowed />);
 
     expect(screen.getByRole("button", { name: "Play Song 1 now" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Reading mode", pressed: false }),
-    ).toHaveAccessibleDescription(/browser Find and screen readers/);
+    expect(screen.getByRole("button", { name: "Display: Partial" })).toHaveAccessibleDescription(
+      /browser Find and screen readers/,
+    );
     expect(upNext().length).toBeLessThan(40);
   });
 

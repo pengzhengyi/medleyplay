@@ -39,6 +39,44 @@ describe("a control's hint", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Next song (Shift + →)");
   });
 
+  it("does not describe a focused menu button with a hidden tooltip", async () => {
+    render(
+      <Hint name="Choose how much of the list is rendered" keys={[]} hideContent>
+        <button type="button">Display</button>
+      </Hint>,
+    );
+    const trigger = screen.getByRole("button", { name: "Display" });
+
+    await userEvent.tab();
+
+    expect(trigger).toHaveFocus();
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("does not reopen a hidden tooltip when the menu closes with focus elsewhere", async () => {
+    const view = (hideContent: boolean) => (
+      <>
+        <Hint name="Choose how much of the list is rendered" keys={[]} hideContent={hideContent}>
+          <button type="button">Display</button>
+        </Hint>
+        <button type="button">Other control</button>
+      </>
+    );
+    const { rerender } = render(view(false));
+    const user = userEvent.setup();
+    await user.tab();
+    expect(await screen.findByRole("tooltip")).toBeVisible();
+    rerender(view(true));
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Other control" })).toHaveFocus();
+
+    rerender(view(false));
+
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Display" })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("shows a text box's on hover alone, so it never covers what is typed", async () => {
     render(
       <Hint name="Search" keys={["slash"]} showOnFocus={false}>

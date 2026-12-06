@@ -352,41 +352,33 @@ describe("album contents stay current", () => {
     );
   });
 
-  it("remembers reading mode independently for an artist-filtered Albums route", () => {
+  it("remembers the display mode independently for an artist-filtered Albums route", async () => {
     enableAlbumWindowing();
     const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY });
     const { rerender } = render(<CurrentView {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reading mode" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display: Partial" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "All" }));
 
     rerender(<CurrentView {...props} route={{ view: "albums", artist: "ryo" }} />);
-    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    expect(screen.getByRole("button", { name: "Display: Partial" })).toBeVisible();
     rerender(<CurrentView {...props} />);
 
-    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "Display: All" })).toBeVisible();
   });
 
-  it("resets the full-list reading mode when the Account changes on the same route", () => {
+  it("resets the full-list display mode when the Account changes on the same route", async () => {
     enableAlbumWindowing();
     const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY, accountId: 1 });
     const { rerender } = render(<CurrentView {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reading mode" }));
-    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display: Partial" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "All" }));
+    expect(screen.getByRole("button", { name: "Display: All" })).toBeVisible();
 
     rerender(<CurrentView {...props} accountId={2} />);
 
-    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    expect(screen.getByRole("button", { name: "Display: Partial" })).toBeVisible();
   });
 
   it("focuses the Albums heading when the focused final album disappears", async () => {

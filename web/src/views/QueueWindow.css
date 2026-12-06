@@ -1,8 +1,7 @@
-.queue .list-reading-summary .queue-length {
-  flex: 1 1 7rem;
-  min-inline-size: 0;
+.queue .list-display-summary .queue-length {
   margin: 0;
   padding: 0;
+  overflow-wrap: anywhere;
 }
 
 .queue ol.queue-window {

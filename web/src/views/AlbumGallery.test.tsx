@@ -1,5 +1,6 @@
 // cspell:ignore posinset
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { albumsOf } from "../library/views";
@@ -86,7 +87,7 @@ describe("album gallery reading mode", () => {
       "#/album?artist=A&name=First",
       "#/album?artist=B&name=Last",
     ]);
-    expect(screen.queryByRole("button", { name: "Reading mode" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Display:/u })).not.toBeInTheDocument();
   });
 
   describe("album gallery pending keyboard navigation", () => {
@@ -179,7 +180,7 @@ describe("album gallery reading mode", () => {
     });
   });
 
-  it("keeps the reading toggle stable and saves its mode for the same route", () => {
+  it("keeps the display button focused and saves the selected mode for the same route", async () => {
     measureSixColumnGallery();
     const positions = new AlbumPositions(1);
     const albums = albumsOf([trackOf(1, "Song", { artist: "A", album: "First" })]);
@@ -190,20 +191,22 @@ describe("album gallery reading mode", () => {
       route: "#/albums",
     };
     const view = render(<AlbumGallery {...props} />);
-    const toggle = screen.getByRole("button", { name: "Reading mode", pressed: false });
+    const toggle = screen.getByRole("button", { name: "Display: Partial" });
     expect(toggle).toHaveAccessibleDescription(/browser Find and screen readers/);
     toggle.focus();
+    const user = userEvent.setup();
 
-    fireEvent.click(toggle);
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menuitemradio", { name: "Partial", checked: true })).toBeVisible();
+    await user.click(screen.getByRole("menuitemradio", { name: "All" }));
 
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(toggle).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Display: All" })).toBe(toggle);
+    await waitFor(() => {
+      expect(toggle).toHaveFocus();
+    });
     expect(positions.read("#/albums")?.all).toBe(true);
     view.unmount();
     render(<AlbumGallery {...props} />);
-    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "Display: All" })).toBeVisible();
   });
 });

@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **Implemented; performance retention approved.** Albums uses windowed rows,
-> with **Reading mode** for complete-list reading.
+> with **Display: All** for complete-list reading.
 > The Artists list stays complete. Both reuse unchanged cards during playback.
 > The first Library startup sequence is unchanged.
 > Gallery renders also reuse repeated count-and-duration labels.
@@ -29,7 +29,7 @@
 Reduce unnecessary card construction, layout, and painting while keeping
 complete catalog data, ordering, links, favorites, and playback actions.
 The containment sections describe the full-list Albums renderer, available
-through **Reading mode**. The [windowed renderer](#windowed-albums) owns
+through **Display: All**. The [windowed renderer](#windowed-albums) owns
 default Albums mounting; Artists and Search keep complete lists.
 Neither approach paginates catalog data or changes its API.
 
@@ -40,7 +40,7 @@ Those behaviors are not changed by this component.
 
 ## Album rendering
 
-**Reading mode** opts its full-list component into deferred rendering.
+**Display: All** opts its full-list component into deferred rendering.
 Search-result album lists do not opt in. Artists, artist-name choosers,
 Playlists, Radio, and the virtualized Songs table do not use this containment.
 The opt-in uses a CSS class, not translated labels.
@@ -822,13 +822,13 @@ is a counter changed when the ordered album identities change.
 Route or Account changes replace the gallery and discard its pending work;
 content-only updates do not discard a valid request.
 
-The **Reading mode** toggle sits beside the album count above the grid. It
-stays available regardless of scroll position but is omitted when the browser
-already renders the full list because it cannot measure a window. A checkmark
-and `aria-pressed="true"` mark the full-list mode; pressing again restores
-windowing. The label and button stay the same. The help button explains the
-mode for browser Find and screen readers and notes that large lists may be
-slower. Activation keeps focus on the toggle rather than restoring a distant
+The **Display** button beside the album count shows the current choice:
+**Partial** mounts nearby rows, and **All** mounts the full list. Both scroll
+through every album. The menu marks the selected choice and explains when to
+choose **All** for browser Find and screen readers. The same help appears when
+the button is hovered or receives keyboard focus. The button is omitted when
+the browser cannot measure a window and already renders the full list.
+Selecting a mode returns focus to the button rather than restoring a distant
 album anchor.
 Passive revisits restore the saved mode and anchor. Do not detect assistive
 technology or change modes automatically.

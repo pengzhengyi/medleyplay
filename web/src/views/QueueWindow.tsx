@@ -17,7 +17,7 @@ import {
 import { createPortal } from "react-dom";
 
 import "./QueueWindow.css";
-import { ListReadingToggle } from "./ListReadingToggle";
+import { ListDisplay } from "./ListDisplay";
 import {
   indexQueueRows,
   queueDragRows,
@@ -503,18 +503,19 @@ export function QueueWindow({
         }}
       />
       {!renderAll || all ? (
-        <div className="list-reading-summary">
+        <div className="list-display-summary">
           {length}
-          <ListReadingToggle
-            pressed={all}
+          <ListDisplay
+            all={all}
+            iconOnly
             disabled={active !== null || keyboard.destination !== undefined}
-            onToggle={() => {
+            onChange={(next) => {
               recordAnchor();
               anchorPending.current = true;
               setPending(undefined);
               setMenus([]);
               setFocused(undefined);
-              onAllChange(!all);
+              onAllChange(next);
             }}
           />
         </div>

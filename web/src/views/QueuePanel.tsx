@@ -95,6 +95,11 @@ type RowLabels = ReturnType<typeof rowLabels>;
 type PlaceOf = (key: string) => { readonly place: number; readonly last: number } | undefined;
 const QueuePlacesContext = createContext<PlaceOf>(() => undefined);
 const QueuePanelIdContext = createContext("queue");
+const QueueLengthContext = createContext("");
+
+function QueueLength() {
+  return <p className="queue-length">{useContext(QueueLengthContext)}</p>;
+}
 
 function useQueueViewFit(minimized: boolean) {
   const switcher = useRef<HTMLDivElement>(null);
@@ -399,30 +404,32 @@ export function QueuePanel({
               id={`${id}-queue`}
               aria-labelledby={usesSelect ? undefined : `${id}-queue-tab`}
             >
-              {entries.length > 0 && (
-                <p className="queue-length">
-                  {formatQueueLength(entries.length, lengthMs, ending, { locale, t: words })}
-                </p>
-              )}
               {entries.length === 0 ? (
                 <p className="empty">
                   {words("Nothing queued. Add a Track from the list to play it later.")}
                 </p>
               ) : (
-                <QueueContents
-                  entries={entries}
-                  rows={rows}
-                  tracks={tracks}
-                  folded={folded}
-                  onFold={fold}
-                  playAt={player.playAt}
-                  move={player.move}
-                  remove={player.remove}
-                  announceIn={announceIn}
-                  windowed={windowed}
-                  showAll={showAll}
-                  onShowAllChange={setShowAll}
-                />
+                <QueueLengthContext
+                  value={formatQueueLength(entries.length, lengthMs, ending, {
+                    locale,
+                    t: words,
+                  })}
+                >
+                  <QueueContents
+                    entries={entries}
+                    rows={rows}
+                    tracks={tracks}
+                    folded={folded}
+                    onFold={fold}
+                    playAt={player.playAt}
+                    move={player.move}
+                    remove={player.remove}
+                    announceIn={announceIn}
+                    windowed={windowed}
+                    showAll={showAll}
+                    onShowAllChange={setShowAll}
+                  />
+                </QueueLengthContext>
               )}
             </div>
           )}
@@ -751,6 +758,7 @@ const QueueContents = memo(function QueueContents({
           {windowed ? (
             <QueueWindow
               rows={displayRows}
+              length={<QueueLength />}
               renderRow={renderRow}
               listRef={list}
               focusRequest={finishedMove}
@@ -777,7 +785,10 @@ const QueueContents = memo(function QueueContents({
               onAllChange={onShowAllChange}
             />
           ) : (
-            <ol ref={list}>{displayRows.map((_, index) => renderRow(index))}</ol>
+            <>
+              <QueueLength />
+              <ol ref={list}>{displayRows.map((_, index) => renderRow(index))}</ol>
+            </>
           )}
           <span className="visually-hidden" role="status">
             {finishedMove?.arrived !== undefined &&

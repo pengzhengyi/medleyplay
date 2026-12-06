@@ -17,7 +17,7 @@ import {
 import { createPortal } from "react-dom";
 
 import "./QueueWindow.css";
-import { useWords } from "../locale";
+import { ListReadingToggle } from "./ListReadingToggle";
 import {
   indexQueueRows,
   queueDragRows,
@@ -74,9 +74,18 @@ function showRow(pane: HTMLElement, row: HTMLElement, inset: number): void {
   else if (box.bottom > bounds.bottom) pane.scrollTop += box.bottom - bounds.bottom;
 }
 
+function queueRowHeight(element: Element): number {
+  const style = getComputedStyle(element);
+  const height = element.getBoundingClientRect().height;
+  return height > 0
+    ? height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
+    : 64;
+}
+
 /** Render selected queue rows inside their existing scroll panel, with a complete-list fallback. */
 export function QueueWindow({
   rows,
+  length,
   renderRow,
   listRef,
   focusRequest,
@@ -90,6 +99,7 @@ export function QueueWindow({
   onAllChange,
 }: {
   readonly rows: readonly QueueWindowRow[];
+  readonly length: ReactNode;
   readonly renderRow: (index: number, props: QueueWindowItemProps) => ReactNode;
   readonly listRef: RefObject<HTMLOListElement | null>;
   readonly focusRequest: { readonly key: string } | undefined;
@@ -102,7 +112,6 @@ export function QueueWindow({
   readonly all: boolean;
   readonly onAllChange: (all: boolean) => void;
 }) {
-  const words = useWords();
   const { active, over } = useDndContext();
   const renderAll = all || rows.length <= 50;
   const [pane, setPane] = useState<HTMLElement | null>(null);
@@ -122,7 +131,6 @@ export function QueueWindow({
   const consumedFocus = useRef(focusRequest);
   const consumedKeyboardFocus = useRef<object | undefined>(undefined);
   const selfKeyboardDrop = useRef<readonly string[] | undefined>(undefined);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const activeKey = typeof active?.id === "string" ? active.id : undefined;
   const overKey = typeof over?.id === "string" ? over.id : activeKey;
   const dragKeys = invalidated
@@ -185,13 +193,7 @@ export function QueueWindow({
     enabled: !renderAll,
     rangeExtractor: (range) =>
       retainedQueueRows(rows, defaultRangeExtractor(range), pins, dragKeys, indexed),
-    measureElement: (element) => {
-      const style = getComputedStyle(element);
-      const height = element.getBoundingClientRect().height;
-      return height > 0
-        ? height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
-        : 64;
-    },
+    measureElement: queueRowHeight,
   });
   const onMenuOpenChange = useCallback((key: string, open: boolean) => {
     setMenus((was) =>
@@ -263,7 +265,16 @@ export function QueueWindow({
         anchorPending.current = true;
         setRestoreKey(anchor.current?.key);
         setGeometryRevision((revision) => revision + 1);
-        virtualizer.measure();
+        if (!renderAll) {
+          // A mounted row may have reported its new height before the reset.
+          const sizes = [...list.querySelectorAll<HTMLLIElement>(":scope > li[data-index]")].map(
+            (row) => [Number(row.dataset.index), queueRowHeight(row)] as const,
+          );
+          virtualizer.measure();
+          // Rebuild the estimates before resizeItem compares them with the mounted heights.
+          virtualizer.getTotalSize();
+          for (const [index, size] of sizes) virtualizer.resizeItem(index, size);
+        }
       }
     };
     update();
@@ -491,24 +502,24 @@ export function QueueWindow({
           pointerEvents: "none",
         }}
       />
-      {(rows.length > 50 || all) && (
-        <button
-          ref={toggleRef}
-          type="button"
-          className="queue-window-toggle"
-          aria-pressed={all}
-          disabled={active !== null || keyboard.destination !== undefined}
-          onClick={() => {
-            recordAnchor();
-            anchorPending.current = true;
-            setPending(undefined);
-            setMenus([]);
-            setFocused(undefined);
-            onAllChange(!all);
-          }}
-        >
-          {words(all ? "Show fewer" : "Show all")}
-        </button>
+      {!renderAll || all ? (
+        <div className="list-reading-summary">
+          {length}
+          <ListReadingToggle
+            pressed={all}
+            disabled={active !== null || keyboard.destination !== undefined}
+            onToggle={() => {
+              recordAnchor();
+              anchorPending.current = true;
+              setPending(undefined);
+              setMenus([]);
+              setFocused(undefined);
+              onAllChange(!all);
+            }}
+          />
+        </div>
+      ) : (
+        length
       )}
       <ol
         role="list"

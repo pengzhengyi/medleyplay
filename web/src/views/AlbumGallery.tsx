@@ -8,7 +8,6 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,6 +19,7 @@ import { type FavoriteGroups, isFavoriteAlbum } from "../library/favoriteGroups"
 import type { Album } from "../library/views";
 import { useWords } from "../locale";
 import { AlbumLink, AlbumList } from "./AlbumList";
+import { ListReadingToggle } from "./ListReadingToggle";
 import {
   type AlbumAnchor,
   type AlbumPositions,
@@ -64,7 +64,6 @@ export const AlbumGallery = memo(function AlbumGallery({
   readonly heading?: RefObject<HTMLHeadingElement | null>;
 }) {
   const t = useWords();
-  const help = useId();
   const [saved] = useState(() => positions.read(route));
   const [all, setAll] = useState(saved?.all ?? false);
   const [restore, setRestore] = useState<AlbumAnchor | undefined>(saved?.anchor);
@@ -231,32 +230,29 @@ export const AlbumGallery = memo(function AlbumGallery({
 
   return (
     <>
-      <div className="album-reading-mode">
-        <button
-          type="button"
-          className="secondary"
-          aria-pressed={all}
-          aria-describedby={help}
-          onClick={() => {
-            const next = !all;
-            restoring.current = false;
-            setRestore(undefined);
-            setAll(next);
-            if (root.current !== null && geometry !== undefined) {
-              anchor.current = visibleAlbum(root.current, keys, geometry.before);
-            }
-            const first = keys[0];
-            if (first !== undefined) {
-              positions.save(route, {
-                all: next,
-                anchor: anchor.current ?? { key: first, index: 0, offset: 0 },
-              });
-            }
-          }}
-        >
-          {t("Show all albums")}
-        </button>
-        <small id={help}>{t("Full list for reading tools; slower for large libraries.")}</small>
+      <div className="list-reading-summary">
+        <p className="album-count">{t("{{count}} albums", { count: albums.length })}</p>
+        {supported && (
+          <ListReadingToggle
+            pressed={all}
+            onToggle={() => {
+              const next = !all;
+              restoring.current = false;
+              setRestore(undefined);
+              setAll(next);
+              if (root.current !== null && geometry !== undefined) {
+                anchor.current = visibleAlbum(root.current, keys, geometry.before);
+              }
+              const first = keys[0];
+              if (first !== undefined) {
+                positions.save(route, {
+                  all: next,
+                  anchor: anchor.current ?? { key: first, index: 0, offset: 0 },
+                });
+              }
+            }}
+          />
+        )}
       </div>
       <div ref={root} className="groups album-gallery">
         <div ref={probe} className="album-sizing" aria-hidden />

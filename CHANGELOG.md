@@ -856,6 +856,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Reading mode** sits beside the count in Albums and Up next. Scrolling
+  still reaches every item without it; turn it on to use browser Find or a
+  screen reader to browse the entire list.
+
 - Listing several smart playlists, rebuilding a large catalog, and searching
   without filters are faster. Catalog gains are strongest when songs have no
   lyrics; matching rules and lyrics availability are unchanged.
@@ -889,9 +893,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wait less behind background data requests. Browsers may ignore the hint, and
   supporting data can arrive later.
 - Large album galleries open faster while keeping full-catalog Search, playback,
-  and keyboard navigation. **Show all albums** restores the complete list
-  for reading tools and browser Find; otherwise Find covers mounted cards.
-  Kind, lyrics, and duration labels remain current.
+  and keyboard navigation. Kind, lyrics, and duration labels remain current.
 - Lazy-loaded editors and views show useful controls sooner after their code
   loads, whether preloaded or opened while loading. Drafts and load recovery
   remain intact.

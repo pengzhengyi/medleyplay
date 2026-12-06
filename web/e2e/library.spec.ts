@@ -157,7 +157,7 @@ for (const all of [false, true]) {
     await page.getByRole("button", { name: "Song 1", exact: true }).click();
     const queue = page.getByRole("region", { name: "Up next" });
     if (all) {
-      await queue.getByRole("button", { name: "Show all", exact: true }).click();
+      await queue.getByRole("button", { name: "Reading mode", exact: true }).click();
       await expect(queue.getByRole("listitem")).toHaveCount(199);
     } else {
       await expect(queue.getByRole("listitem").first()).toHaveAttribute("aria-setsize", "199");

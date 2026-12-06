@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **Implemented; performance retention approved.** Albums uses windowed rows,
-> with **Show all albums** for complete-list reading.
+> with **Reading mode** for complete-list reading.
 > The Artists list stays complete. Both reuse unchanged cards during playback.
 > The first Library startup sequence is unchanged.
 > Gallery renders also reuse repeated count-and-duration labels.
@@ -29,7 +29,7 @@
 Reduce unnecessary card construction, layout, and painting while keeping
 complete catalog data, ordering, links, favorites, and playback actions.
 The containment sections describe the full-list Albums renderer, available
-through **Show all albums**. The [windowed renderer](#windowed-albums) owns
+through **Reading mode**. The [windowed renderer](#windowed-albums) owns
 default Albums mounting; Artists and Search keep complete lists.
 Neither approach paginates catalog data or changes its API.
 
@@ -40,7 +40,7 @@ Those behaviors are not changed by this component.
 
 ## Album rendering
 
-The **Show all albums** mode opts its full-list component into deferred rendering.
+**Reading mode** opts its full-list component into deferred rendering.
 Search-result album lists do not opt in. Artists, artist-name choosers,
 Playlists, Radio, and the virtualized Songs table do not use this containment.
 The opt-in uses a CSS class, not translated labels.
@@ -822,14 +822,16 @@ is a counter changed when the ordered album identities change.
 Route or Account changes replace the gallery and discard its pending work;
 content-only updates do not discard a valid request.
 
-Provide a visible **Show all albums** toggle before every nonempty Albums
-list. Its visibility never depends on the current scroll range. When pressed,
-it selects the existing full list and exposes `aria-pressed="true"`; pressing
-it again restores windowing. Keep its label and DOM element stable.
-Associate short help: "Full list for reading tools; slower for large libraries."
-Activation keeps the toggle focused and visible; it does not restore a distant
-album anchor behind that control. Passive revisits still restore the saved
-mode and anchor. Do not detect assistive technology or change modes automatically.
+The **Reading mode** toggle sits beside the album count above the grid. It
+stays available regardless of scroll position but is omitted when the browser
+already renders the full list because it cannot measure a window. A checkmark
+and `aria-pressed="true"` mark the full-list mode; pressing again restores
+windowing. The label and button stay the same. The help button explains the
+mode for browser Find and screen readers and notes that large lists may be
+slower. Activation keeps focus on the toggle rather than restoring a distant
+album anchor.
+Passive revisits restore the saved mode and anchor. Do not detect assistive
+technology or change modes automatically.
 
 Full-list mode is both an accessible reading option and a reversible
 fallback, not the default for large catalogs. Its selection follows the

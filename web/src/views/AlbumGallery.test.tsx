@@ -86,6 +86,7 @@ describe("album gallery reading mode", () => {
       "#/album?artist=A&name=First",
       "#/album?artist=B&name=Last",
     ]);
+    expect(screen.queryByRole("button", { name: "Reading mode" })).not.toBeInTheDocument();
   });
 
   describe("album gallery pending keyboard navigation", () => {
@@ -179,6 +180,7 @@ describe("album gallery reading mode", () => {
   });
 
   it("keeps the reading toggle stable and saves its mode for the same route", () => {
+    measureSixColumnGallery();
     const positions = new AlbumPositions(1);
     const albums = albumsOf([trackOf(1, "Song", { artist: "A", album: "First" })]);
     const props = {
@@ -188,7 +190,8 @@ describe("album gallery reading mode", () => {
       route: "#/albums",
     };
     const view = render(<AlbumGallery {...props} />);
-    const toggle = screen.getByRole("button", { name: "Show all albums" });
+    const toggle = screen.getByRole("button", { name: "Reading mode", pressed: false });
+    expect(toggle).toHaveAccessibleDescription(/browser Find and screen readers/);
     toggle.focus();
 
     fireEvent.click(toggle);
@@ -198,7 +201,7 @@ describe("album gallery reading mode", () => {
     expect(positions.read("#/albums")?.all).toBe(true);
     view.unmount();
     render(<AlbumGallery {...props} />);
-    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

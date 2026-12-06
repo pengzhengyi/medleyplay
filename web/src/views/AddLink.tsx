@@ -350,236 +350,241 @@ function ReadVideo({ id, lookup, add, onAdded, retry }: FormProps & { readonly r
   const commandPart = chosen[0]?.part;
 
   return (
-    <form onSubmit={submit}>
-      <p className="add-link-video">
-        <strong>{lookup.title}</strong>
-        {lookup.uploader && (
-          <span className="add-link-uploader">
-            {t("Uploaded by {{name}}", { name: lookup.uploader })}
-          </span>
-        )}
-      </p>
-      {canJoin ? (
-        <VideoFileLayout layout={layout} change={setLayout} saving={saving} />
-      ) : (
-        <p className="add-link-explain">
-          {multiple
-            ? t("Save one audio file per selected part.")
-            : t("Keep the whole file without splitting it into songs.")}
-        </p>
-      )}
-      <fieldset className="video-part-picker">
-        <legend>{t("Parts to download")}</legend>
-        <div className="video-part-picker-heading">
-          <span role="status">
-            {t("{{selected}} of {{available}} selected", {
-              selected: number.format(chosen.length),
-              available: number.format(eligible.length),
-            })}
-          </span>
-          {eligible.length > 0 && (
-            <button
-              type="button"
-              className="secondary outline video-part-toggle"
-              disabled={saving}
-              onClick={toggleAll}
-            >
-              {allChosen ? t("Deselect all") : t("Select all")}
-            </button>
+    <form className="dialog-layout" onSubmit={submit}>
+      <div className="dialog-body">
+        <p className="add-link-video">
+          <strong>{lookup.title}</strong>
+          {lookup.uploader && (
+            <span className="add-link-uploader">
+              {t("Uploaded by {{name}}", { name: lookup.uploader })}
+            </span>
           )}
-        </div>
-        <ul className={manual ? "parts" : "parts video-parts-list"}>
-          {rows.map((row) => (
-            <li key={row.part} className="part">
-              <label className={manual ? "part-choice" : "part-choice video-part-choice"}>
-                <input
-                  type="checkbox"
-                  className="part-box"
-                  checked={(joined || !row.taken) && row.chosen}
-                  disabled={(!joined && row.taken) || saving}
-                  aria-label={
-                    manual
-                      ? undefined
-                      : t("Part {{number}}: {{title}}", {
+        </p>
+        {canJoin ? (
+          <VideoFileLayout layout={layout} change={setLayout} saving={saving} />
+        ) : (
+          <p className="add-link-explain">
+            {multiple
+              ? t("Save one audio file per selected part.")
+              : t("Keep the whole file without splitting it into songs.")}
+          </p>
+        )}
+        <fieldset className="video-part-picker">
+          <legend>{t("Parts to download")}</legend>
+          <div className="video-part-picker-heading">
+            <span role="status">
+              {t("{{selected}} of {{available}} selected", {
+                selected: number.format(chosen.length),
+                available: number.format(eligible.length),
+              })}
+            </span>
+            {eligible.length > 0 && (
+              <button
+                type="button"
+                className="secondary outline video-part-toggle"
+                disabled={saving}
+                onClick={toggleAll}
+              >
+                {allChosen ? t("Deselect all") : t("Select all")}
+              </button>
+            )}
+          </div>
+          <ul className={manual ? "parts" : "parts video-parts-list"}>
+            {rows.map((row) => (
+              <li key={row.part} className="part">
+                <label className={manual ? "part-choice" : "part-choice video-part-choice"}>
+                  <input
+                    type="checkbox"
+                    className="part-box"
+                    checked={(joined || !row.taken) && row.chosen}
+                    disabled={(!joined && row.taken) || saving}
+                    aria-label={
+                      manual
+                        ? undefined
+                        : t("Part {{number}}: {{title}}", {
+                            number: number.format(row.part),
+                            title: row.original,
+                          })
+                    }
+                    onChange={(event) => {
+                      change(row.part, { chosen: event.currentTarget.checked });
+                    }}
+                  />
+                  <span>
+                    {manual
+                      ? t("Part {{number}}", { number: number.format(row.part) })
+                      : t("{{number}}. {{title}}", {
                           number: number.format(row.part),
                           title: row.original,
-                        })
-                  }
-                  onChange={(event) => {
-                    change(row.part, { chosen: event.currentTarget.checked });
-                  }}
-                />
-                <span>
-                  {manual
-                    ? t("Part {{number}}", { number: number.format(row.part) })
-                    : t("{{number}}. {{title}}", {
-                        number: number.format(row.part),
-                        title: row.original,
-                      })}
-                  {row.taken && (
-                    <span className="choice-meta">
-                      {" "}
-                      {t(
-                        row.retryJob !== undefined && !joined
-                          ? "Previous download dismissed"
-                          : "Already added",
-                      )}
-                    </span>
+                        })}
+                    {row.taken && (
+                      <span className="choice-meta">
+                        {" "}
+                        {t(
+                          row.retryJob !== undefined && !joined
+                            ? "Previous download dismissed"
+                            : "Already added",
+                        )}
+                      </span>
+                    )}
+                  </span>
+                  {!manual && (joined || !row.taken) && row.duration !== null && (
+                    <span className="video-part-duration">{formatTime(row.duration / 1000)}</span>
                   )}
-                </span>
-                {!manual && (joined || !row.taken) && row.duration !== null && (
-                  <span className="video-part-duration">{formatTime(row.duration / 1000)}</span>
+                </label>
+                {row.retryJob !== undefined && (
+                  <RetryDismissedPart
+                    id={id}
+                    part={row.part}
+                    job={row.retryJob}
+                    retry={retryPart}
+                    hidden={joined}
+                    disabled={saving || retrying}
+                  />
                 )}
-              </label>
-              {row.retryJob !== undefined && (
-                <RetryDismissedPart
-                  id={id}
-                  part={row.part}
-                  job={row.retryJob}
-                  retry={retryPart}
-                  hidden={joined}
-                  disabled={saving || retrying}
-                />
-              )}
-              {manual && !row.taken && (
-                <div className="part-fields">
-                  <PartField label="Title" shown={row.part === labelled}>
-                    <input
-                      type="text"
-                      className="part-input"
-                      aria-label={t("Title of part {{number}}", {
-                        number: number.format(row.part),
-                      })}
-                      placeholder={t("Title")}
-                      value={row.title}
-                      maxLength={512}
-                      disabled={!row.chosen || saving}
-                      onChange={(event) => {
-                        change(row.part, { title: event.currentTarget.value });
-                      }}
-                    />
-                  </PartField>
-                  <PartField label="Artist" shown={row.part === labelled}>
-                    <input
-                      type="text"
-                      className="part-input"
-                      aria-label={t("Artist of part {{number}}", {
-                        number: number.format(row.part),
-                      })}
-                      placeholder={t("Artist")}
-                      value={row.artist}
-                      maxLength={512}
-                      disabled={!row.chosen || saving}
-                      onChange={(event) => {
-                        change(row.part, { artist: event.currentTarget.value });
-                      }}
-                    />
-                  </PartField>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      </fieldset>
-      {eligible.length === 0 && !rows.some((row) => row.retryJob !== undefined) && (
-        <p>{t("All parts are already in the Library.")}</p>
-      )}
-      {!joined && multiple && eligible.length > 0 && (
-        <label className="video-download-option">
-          <input
-            type="checkbox"
-            checked={group}
-            disabled={saving}
-            onChange={(event) => {
-              setGroup(event.currentTarget.checked);
-            }}
-          />
-          {t("Group these separate files in one album")}
-        </label>
-      )}
-      {grouped && (
-        <p className="add-link-explain">
-          {t(
-            canJoin
-              ? "Each part stays a separate song. Choose One album file to join the parts."
-              : "Each part stays a separate song.",
-          )}
-        </p>
-      )}
-      {!albumDetails && eligible.length > 0 && (
-        <label className="video-download-option">
-          <input
-            type="checkbox"
-            checked={edit}
-            disabled={saving}
-            onChange={(event) => {
-              setEdit(event.currentTarget.checked);
-            }}
-          />
-          {t("Edit titles and artists")}
-        </label>
-      )}
-      {albumDetails && (
-        <>
-          <label>
-            {t("Album title")}
+                {manual && !row.taken && (
+                  <div className="part-fields">
+                    <PartField label="Title" shown={row.part === labelled}>
+                      <input
+                        type="text"
+                        className="part-input"
+                        aria-label={t("Title of part {{number}}", {
+                          number: number.format(row.part),
+                        })}
+                        placeholder={t("Title")}
+                        value={row.title}
+                        maxLength={512}
+                        disabled={!row.chosen || saving}
+                        onChange={(event) => {
+                          change(row.part, { title: event.currentTarget.value });
+                        }}
+                      />
+                    </PartField>
+                    <PartField label="Artist" shown={row.part === labelled}>
+                      <input
+                        type="text"
+                        className="part-input"
+                        aria-label={t("Artist of part {{number}}", {
+                          number: number.format(row.part),
+                        })}
+                        placeholder={t("Artist")}
+                        value={row.artist}
+                        maxLength={512}
+                        disabled={!row.chosen || saving}
+                        onChange={(event) => {
+                          change(row.part, { artist: event.currentTarget.value });
+                        }}
+                      />
+                    </PartField>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+        {eligible.length === 0 && !rows.some((row) => row.retryJob !== undefined) && (
+          <p>{t("All parts are already in the Library.")}</p>
+        )}
+        {!joined && multiple && eligible.length > 0 && (
+          <label className="video-download-option">
             <input
-              value={album}
+              type="checkbox"
+              checked={group}
               disabled={saving}
-              maxLength={512}
               onChange={(event) => {
-                setAlbum(event.currentTarget.value);
+                setGroup(event.currentTarget.checked);
               }}
             />
+            {t("Group these separate files in one album")}
           </label>
-          <label>
-            {t("Album artist")}
+        )}
+        {grouped && (
+          <p className="add-link-explain">
+            {t(
+              canJoin
+                ? "Each part stays a separate song. Choose One album file to join the parts."
+                : "Each part stays a separate song.",
+            )}
+          </p>
+        )}
+        {!albumDetails && eligible.length > 0 && (
+          <label className="video-download-option">
             <input
-              value={artist}
+              type="checkbox"
+              checked={edit}
               disabled={saving}
-              maxLength={512}
-              placeholder={t("Optional")}
               onChange={(event) => {
-                setArtist(event.currentTarget.value);
+                setEdit(event.currentTarget.checked);
               }}
             />
+            {t("Edit titles and artists")}
           </label>
-        </>
-      )}
-      <label className="quality">
-        {t(joined ? "Source quality" : "Quality")}
-        <select
-          className="quality-select"
-          value={quality}
-          disabled={saving}
-          onChange={(event) => {
-            setQuality(event.currentTarget.value);
-          }}
-        >
-          <option value={BEST}>{t("Best available")}</option>
-          {lookup.qualities.map((each) => (
-            <option key={each.id} value={each.id}>
-              {each.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Footer error={error} saving={saving} disabled={!complete || retrying}>
+        )}
+        {albumDetails && (
+          <>
+            <label>
+              {t("Album title")}
+              <input
+                value={album}
+                disabled={saving}
+                maxLength={512}
+                onChange={(event) => {
+                  setAlbum(event.currentTarget.value);
+                }}
+              />
+            </label>
+            <label>
+              {t("Album artist")}
+              <input
+                value={artist}
+                disabled={saving}
+                maxLength={512}
+                placeholder={t("Optional")}
+                onChange={(event) => {
+                  setArtist(event.currentTarget.value);
+                }}
+              />
+            </label>
+          </>
+        )}
+        <label className="quality">
+          {t(joined ? "Source quality" : "Quality")}
+          <select
+            className="quality-select"
+            value={quality}
+            disabled={saving}
+            onChange={(event) => {
+              setQuality(event.currentTarget.value);
+            }}
+          >
+            <option value={BEST}>{t("Best available")}</option>
+            {lookup.qualities.map((each) => (
+              <option key={each.id} value={each.id}>
+                {each.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!joined && commandPart !== undefined && (
+          <OtherWays kind={lookup.kind} link={partLink(lookup.kind, lookup.video, commandPart)} />
+        )}
+      </div>
+      <Footer
+        error={error}
+        saving={saving}
+        disabled={!complete || retrying}
+        note={
+          joined
+            ? t(
+                chosen.length === 1
+                  ? "One part keeps its original audio."
+                  : "Joining several parts converts them to AAC and requires FFmpeg and ffprobe on the server.",
+              )
+            : undefined
+        }
+      >
         {action}
       </Footer>
-      {joined ? (
-        <p className="add-link-explain">
-          {t(
-            chosen.length === 1
-              ? "One part keeps its original audio."
-              : "Joining several parts converts them to AAC and requires FFmpeg and ffprobe on the server.",
-          )}
-        </p>
-      ) : (
-        commandPart !== undefined && (
-          <OtherWays kind={lookup.kind} link={partLink(lookup.kind, lookup.video, commandPart)} />
-        )
-      )}
     </form>
   );
 }
@@ -729,119 +734,124 @@ function UnreadableVideo({ id, lookup, add, onAdded }: FormProps) {
   const detail = downloadFailureOf(lookup.message, t);
 
   return (
-    <form onSubmit={submit}>
-      <p className="error" role="alert">
-        {detail === "" || detail === reason
-          ? reason
-          : t("{{reason}} {{detail}}", { reason, detail })}
-      </p>
-      <p className="add-link-explain">
-        {t(
-          "You can still add it. Give each part a title and, if known, an artist. medleyplay will try to download it at the best available quality. If it fails, you can add the file yourself.",
+    <form className="dialog-layout" onSubmit={submit}>
+      <div className="dialog-body">
+        <p className="error" role="alert">
+          {detail === "" || detail === reason
+            ? reason
+            : t("{{reason}} {{detail}}", { reason, detail })}
+        </p>
+        <p className="add-link-explain">
+          {t(
+            "You can still add it. Give each part a title and, if known, an artist. medleyplay will try to download it at the best available quality. If it fails, you can add the file yourself.",
+          )}
+        </p>
+        <ul className="parts">
+          {drafts.map((draft, index) => {
+            const part = Number(draft.part);
+            const isPart = validPart(part);
+            const row = number.format(index + 1);
+            const fieldNumber = isPart ? number.format(part) : row;
+            return (
+              <li key={draft.key} className="part">
+                <div className="part-fields numbered">
+                  <PartField label="Part" shown={index === 0}>
+                    <input
+                      type="number"
+                      className="part-input part-number"
+                      min={1}
+                      max={MAX_PART_NUMBER}
+                      aria-label={t("Part number for row {{number}}", { number: row })}
+                      placeholder={t("Part")}
+                      disabled={saving}
+                      value={draft.part}
+                      onChange={(event) => {
+                        change(draft.key, { part: event.currentTarget.value });
+                      }}
+                    />
+                  </PartField>
+                  <PartField label="Title" shown={index === 0}>
+                    <input
+                      type="text"
+                      className="part-input"
+                      aria-label={t(
+                        isPart ? "Title of part {{number}}" : "Title in row {{number}}",
+                        {
+                          number: fieldNumber,
+                        },
+                      )}
+                      placeholder={t("Title")}
+                      disabled={saving}
+                      value={draft.title}
+                      maxLength={512}
+                      onChange={(event) => {
+                        change(draft.key, { title: event.currentTarget.value });
+                      }}
+                    />
+                  </PartField>
+                  <PartField label="Artist" shown={index === 0}>
+                    <input
+                      type="text"
+                      className="part-input"
+                      aria-label={t(
+                        isPart ? "Artist of part {{number}}" : "Artist in row {{number}}",
+                        { number: fieldNumber },
+                      )}
+                      placeholder={t("Artist")}
+                      disabled={saving}
+                      value={draft.artist}
+                      maxLength={512}
+                      onChange={(event) => {
+                        change(draft.key, { artist: event.currentTarget.value });
+                      }}
+                    />
+                  </PartField>
+                  {drafts.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={t(isPart ? "Remove part {{number}}" : "Remove row {{number}}", {
+                        number: fieldNumber,
+                      })}
+                      title={t("Remove")}
+                      disabled={saving}
+                      onClick={() => {
+                        setDrafts((now) => now.filter((each) => each.key !== draft.key));
+                      }}
+                    >
+                      <TrashIcon weight="regular" aria-hidden />
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {drafts.length < MAX_PART_NUMBER && (
+          <button
+            type="button"
+            className="secondary outline dialog-button add-part"
+            disabled={saving}
+            onClick={() => {
+              setDrafts((now) => [
+                ...now,
+                {
+                  key: Math.max(...now.map((each) => each.key)) + 1,
+                  part: String(Math.max(...now.map((each) => Number(each.part) || 0)) + 1),
+                  title: "",
+                  artist: now.at(-1)?.artist ?? "",
+                },
+              ]);
+            }}
+          >
+            <PlusIcon weight="bold" aria-hidden />
+            {t("Add another part")}
+          </button>
         )}
-      </p>
-      <ul className="parts">
-        {drafts.map((draft, index) => {
-          const part = Number(draft.part);
-          const isPart = validPart(part);
-          const row = number.format(index + 1);
-          const fieldNumber = isPart ? number.format(part) : row;
-          return (
-            <li key={draft.key} className="part">
-              <div className="part-fields numbered">
-                <PartField label="Part" shown={index === 0}>
-                  <input
-                    type="number"
-                    className="part-input part-number"
-                    min={1}
-                    max={MAX_PART_NUMBER}
-                    aria-label={t("Part number for row {{number}}", { number: row })}
-                    placeholder={t("Part")}
-                    disabled={saving}
-                    value={draft.part}
-                    onChange={(event) => {
-                      change(draft.key, { part: event.currentTarget.value });
-                    }}
-                  />
-                </PartField>
-                <PartField label="Title" shown={index === 0}>
-                  <input
-                    type="text"
-                    className="part-input"
-                    aria-label={t(isPart ? "Title of part {{number}}" : "Title in row {{number}}", {
-                      number: fieldNumber,
-                    })}
-                    placeholder={t("Title")}
-                    disabled={saving}
-                    value={draft.title}
-                    maxLength={512}
-                    onChange={(event) => {
-                      change(draft.key, { title: event.currentTarget.value });
-                    }}
-                  />
-                </PartField>
-                <PartField label="Artist" shown={index === 0}>
-                  <input
-                    type="text"
-                    className="part-input"
-                    aria-label={t(
-                      isPart ? "Artist of part {{number}}" : "Artist in row {{number}}",
-                      { number: fieldNumber },
-                    )}
-                    placeholder={t("Artist")}
-                    disabled={saving}
-                    value={draft.artist}
-                    maxLength={512}
-                    onChange={(event) => {
-                      change(draft.key, { artist: event.currentTarget.value });
-                    }}
-                  />
-                </PartField>
-                {drafts.length > 1 && (
-                  <button
-                    type="button"
-                    className="icon"
-                    aria-label={t(isPart ? "Remove part {{number}}" : "Remove row {{number}}", {
-                      number: fieldNumber,
-                    })}
-                    title={t("Remove")}
-                    disabled={saving}
-                    onClick={() => {
-                      setDrafts((now) => now.filter((each) => each.key !== draft.key));
-                    }}
-                  >
-                    <TrashIcon weight="regular" aria-hidden />
-                  </button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {drafts.length < MAX_PART_NUMBER && (
-        <button
-          type="button"
-          className="secondary outline dialog-button add-part"
-          disabled={saving}
-          onClick={() => {
-            setDrafts((now) => [
-              ...now,
-              {
-                key: Math.max(...now.map((each) => each.key)) + 1,
-                part: String(Math.max(...now.map((each) => Number(each.part) || 0)) + 1),
-                title: "",
-                artist: now.at(-1)?.artist ?? "",
-              },
-            ]);
-          }}
-        >
-          <PlusIcon weight="bold" aria-hidden />
-          {t("Add another part")}
-        </button>
-      )}
-      {commandPart !== undefined && (
-        <OtherWays kind={lookup.kind} link={partLink(lookup.kind, lookup.video, commandPart)} />
-      )}
+        {commandPart !== undefined && (
+          <OtherWays kind={lookup.kind} link={partLink(lookup.kind, lookup.video, commandPart)} />
+        )}
+      </div>
       <Footer error={error} saving={saving} disabled={!complete}>
         {drafts.length === 1
           ? t("Add")
@@ -855,16 +865,19 @@ function Footer({
   error,
   saving,
   disabled,
+  note,
   children,
 }: {
   readonly error: LinkFailure | undefined;
   readonly saving: boolean;
   readonly disabled: boolean;
+  readonly note?: string | undefined;
   readonly children: string;
 }) {
   const t = useWords();
   return (
-    <>
+    <div className="dialog-actions">
+      {note !== undefined && <p className="add-link-explain">{note}</p>}
       {error !== undefined && (
         <p className="error" role="alert">
           {t("Could not add the selected parts: {{detail}}", {
@@ -882,7 +895,7 @@ function Footer({
           {children}
         </button>
       </footer>
-    </>
+    </div>
   );
 }
 

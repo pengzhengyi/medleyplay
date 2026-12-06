@@ -1095,6 +1095,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Save and Add stay in view in long editor dialogs, including Lyrics on
+  tablets. The Lyrics editor uses a compact source tag and shows its format
+  example inside an empty field.
+
 - An open album page follows its songs to the new name after a rename, even
   when the edit comes from another window. If its songs split into different
   albums and none remain, the page returns to Albums.

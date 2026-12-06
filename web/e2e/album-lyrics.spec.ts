@@ -97,17 +97,19 @@ for (const width of [390, 1280]) {
 
     await action.click();
     const dialog = page.getByRole("dialog", { name: "Match lyrics" });
-    await expect(dialog.getByRole("button", { name: "Save ready lyrics" })).toBeVisible();
+    const save = dialog.getByRole("button", { name: "Save ready lyrics" });
+    await expect(save).toBeInViewport({ ratio: 1 });
     const card = dialog.locator(".songs-card");
     await expect(card).toBeVisible();
     await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(dialog.getByRole("list").getByRole("listitem")).toHaveCount(TITLES.length);
-    expect(await card.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
-      true,
-    );
+    const last = dialog.getByText("Song 24", { exact: true });
+    await expect(last).not.toBeInViewport();
     const close = dialog.getByRole("button", { name: "Close", exact: true });
-    await dialog.getByText("Song 24", { exact: true }).scrollIntoViewIfNeeded();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
     await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole("button", { name: "Add a song" })).toHaveCount(0);
 
     await dialog.getByRole("button", { name: "Lyrics for First light" }).click();
@@ -116,7 +118,6 @@ for (const width of [390, 1280]) {
       page.getByRole("dialog", { name: "Review pick" }).locator(".songs-card"),
     ).toBeVisible();
     await page.getByRole("button", { name: "Match lyrics", exact: true }).click();
-    const save = dialog.getByRole("button", { name: "Save ready lyrics" });
     await save.click();
     await expect(save).toBeHidden();
     expect({ starts, saves }).toEqual({ starts: 1, saves: 1 });

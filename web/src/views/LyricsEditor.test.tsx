@@ -73,10 +73,22 @@ function editing(
 }
 
 describe("editing a song's lyrics", () => {
+  it("labels the field Lyrics and puts the format example inside the empty field", async () => {
+    const { region } = editing(null);
+    const panel = within(region());
+    await panel.findByText("None yet");
+
+    const field = panel.getByRole("textbox", { name: /^Lyrics$/u });
+
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", expect.stringContaining("[00:12.34]"));
+    expect(panel.queryByText(/Paste plain text or add an LRC/u)).not.toBeInTheDocument();
+  });
+
   it("translates LRC help after a language switch without modifying the text to save", async () => {
     const { region, save } = editing(null);
     await within(region()).findByText("None yet");
-    const field = within(region()).getByRole("textbox", { name: "Lyrics, as LRC or plain text" });
+    const field = within(region()).getByRole("textbox", { name: "Lyrics" });
     const text = "[00:12.34]The lantern is still lit";
     const language = render(<LanguageSelect />).getByRole("combobox", { name: "Language" });
     const user = userEvent.setup();
@@ -87,8 +99,9 @@ describe("editing a song's lyrics", () => {
       await user.selectOptions(language, "zh-Hans");
 
       const panel = within(screen.getByRole("region", { name: "歌词" }));
-      expect(panel.getByRole("textbox", { name: "歌词（LRC 或纯文本）" })).toHaveValue(text);
-      expect(panel.getByText(/例如 \[00:12.34\]/u)).toBeVisible();
+      const translated = panel.getByRole("textbox", { name: "歌词" });
+      expect(translated).toHaveValue(text);
+      expect(translated).toHaveAttribute("placeholder", expect.stringContaining("纯文本"));
       await user.click(panel.getByRole("button", { name: "保存歌词" }));
       expect(save).toHaveBeenCalledExactlyOnceWith(text, false);
     } finally {
@@ -100,9 +113,9 @@ describe("editing a song's lyrics", () => {
     const { region } = editing(lyricsOf());
 
     expect(await within(region()).findByText("Found on LRCLIB")).toBeVisible();
-    expect(
-      within(region()).getByRole("textbox", { name: "Lyrics, as LRC or plain text" }),
-    ).toHaveValue("[00:12.34]朝目が覚めて\n");
+    expect(within(region()).getByRole("textbox", { name: "Lyrics" })).toHaveValue(
+      "[00:12.34]朝目が覚めて\n",
+    );
   });
 
   it("shows new lyrics and their source in a clean open editor", async () => {
@@ -188,7 +201,7 @@ describe("editing a song's lyrics", () => {
   it("saves the text as the household's, and goes back to the details", async () => {
     const { region, save, controls } = editing(null);
     const box = await within(region()).findByRole("textbox", {
-      name: "Lyrics, as LRC or plain text",
+      name: "Lyrics",
     });
 
     await userEvent.type(box, "Here comes the morning");

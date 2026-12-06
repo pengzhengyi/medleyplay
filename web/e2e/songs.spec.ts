@@ -107,6 +107,50 @@ test("an empty song list's caret is one line tall, not as tall as the two-line e
   expect(caret?.height ?? Infinity).toBeLessThanOrEqual((example?.height ?? 0) / 2 + 1);
 });
 
+test("a long song editor keeps the removal warning and confirmation together", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 820, height: 600 });
+  const tracks = (await (await request.get("/api/tracks")).json()) as Track[];
+  const file = tracks.find((track) => track.title === "Alpha");
+  if (file === undefined) throw new Error("Missing Alpha fixture.");
+  const songs = `/api/tracks/${String(file.id)}/songs`;
+  const length = 18;
+  const rows = Array.from({ length }, (_, index) => ({
+    start_ms: index * 3000,
+    title: `Chapter ${String(index + 1)}`,
+  }));
+  expect((await request.put(songs, { data: { rows } })).ok()).toBe(true);
+
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Show the songs of Alpha" }).click();
+    await row(page, "Chapter 1")
+      .getByRole("button", { name: "More actions for Chapter 1" })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit songs…" }).click();
+    const dialog = page.getByRole("dialog");
+    const save = dialog.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("button", { name: "Remove “Chapter 18”" }).click();
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await save.click();
+
+    const confirmation = dialog.getByRole("button", { name: "Save and remove 1 song" });
+    const warning = "Saving removes 1 song, with their ratings, plays, and saved lyrics.";
+    await expect(confirmation).toBeInViewport({ ratio: 1 });
+    await expect(confirmation).toHaveAccessibleDescription(warning);
+    await expect(dialog.getByText(warning)).toBeInViewport({ ratio: 1 });
+    const saved = (await (await request.get(songs)).json()) as {
+      readonly songs: readonly unknown[];
+    };
+    expect(saved.songs).toHaveLength(length);
+  } finally {
+    expect((await request.delete(songs)).ok()).toBe(true);
+  }
+});
+
 test("saving song boundaries updates the album and playing timeline in another tab", async ({
   page,
   request,

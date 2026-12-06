@@ -261,178 +261,186 @@ export function EditArtist({
       locked={busy}
       onClose={onClose}
     >
-      <form className="card" onSubmit={(event) => void save(event)}>
-        <h2 id="edit-artist-title">{t("Edit artist")}</h2>
-        <p id="edit-artist-name" className="edit-details-song">
-          {artist.shown_as ?? written}
-        </p>
-        <div className="edit-artist-body">
-          <div className="edit-artist-photo">
-            <PictureFrame
-              className="edit-artist-frame"
-              replaceLabel={photo === null ? "Add a photo" : "Replace the photo"}
-              save={photo === null ? undefined : { href: coverUrl(photo, "original"), name }}
-              removeLabel="Remove your photo"
-              busy={busy}
-              saving={picturing ? "Saving the photo…" : undefined}
-              onReplace={() => {
-                setReplacingPhoto(true);
-              }}
-              onRemove={
-                ownPhoto ? () => void changePhoto(() => api.removeArtistPhoto(artistId)) : undefined
-              }
-            >
-              <span className="edit-artist-image">
-                {photo === null ? (
-                  <span className="artist-initial">{initialOf(name)}</span>
-                ) : (
-                  <img
-                    className="edit-artist-picture"
-                    src={coverUrl(photo, "original")}
-                    alt={t("Photo of {{name}}", { name })}
-                  />
-                )}
-              </span>
-            </PictureFrame>
-            <small className={ownPhoto ? "detail-origin yours" : "detail-origin"}>
-              {t(photo === null ? "No photo" : ownPhoto ? "Yours" : "From Wikidata")}
-            </small>
-            {photoError !== "" && (
-              <p className="error" role="alert">
-                {t("Could not change the artist photo: {{detail}}", { detail: photoError })}
-              </p>
-            )}
-          </div>
-          <div className="edit-artist-fields">
-            {known !== undefined && (
-              <div className="edit-artist-ask">
-                {ai.failure !== "" && (
-                  <p className="error" role="alert">
-                    {t("Could not get artist suggestions: {{detail}}", { detail: ai.failure })}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="secondary outline edit-artist-ask-button"
-                  disabled={ai.asking || busy}
-                  aria-busy={ai.asking}
-                  aria-disabled={noAi.missing}
-                  title={
-                    noAi.missing
-                      ? noAi.why
-                      : t("Ask the AI to suggest a name and a note; nothing changes until you save")
-                  }
-                  onClick={() => {
-                    noAi.whenSetUp(() => void ai.ask());
-                  }}
-                >
-                  {ai.asking ? (
-                    <SpinnerGapIcon className="spin" aria-hidden />
-                  ) : (
-                    <SparkleIcon aria-hidden />
-                  )}
-                  {t(
-                    ai.waiting
-                      ? "Asking the AI once medleyplay is Online"
-                      : ai.asking
-                        ? "Asking the AI…"
-                        : "Ask AI",
-                  )}
-                </button>
-                <AiSetUpHint newTab />
-              </div>
-            )}
-            <label className="edit-album-field">
-              {t("Shown as")}
-              <input
-                className="edit-album-box"
-                type="text"
-                list={namesId}
-                maxLength={MAX_SHOWN_AS}
-                value={shownAs}
-                disabled={busy}
-                placeholder={written}
-                onChange={(event) => {
-                  setShownAs(event.currentTarget.value);
-                }}
-              />
-              <datalist id={namesId}>
-                {names.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-              <small className="edit-artist-hint">
-                {t("Its songs keep their names as written.")}
-              </small>
-            </label>
-            {suggested !== null && (
-              <Suggested
-                field="Shown as"
-                value={suggested.shown_as ?? ""}
-                typed={shownAs}
-                why={suggested.why}
-                by={suggested}
-                disabled={busy}
-                onUse={() => {
-                  setShownAs(suggested.shown_as ?? "");
-                }}
-              />
-            )}
-            <label className="edit-album-field">
-              {t("About")}
-              <textarea
-                className="edit-artist-about"
-                rows={4}
-                maxLength={MAX_ABOUT}
-                value={about}
-                disabled={busy}
-                onChange={(event) => {
-                  setAbout(event.currentTarget.value);
-                }}
-              />
-            </label>
-            {suggested !== null && (
-              <Suggested
-                field="About"
-                value={suggested.about}
-                typed={about}
-                why=""
-                by={suggested}
-                disabled={busy}
-                onUse={() => {
-                  setAbout(suggested.about);
-                }}
-              />
-            )}
-          </div>
-        </div>
-        {replacingPhoto && (
-          <ArtistPhotoEditor
-            artistId={artistId}
-            providerArtistId={known?.id ?? null}
-            name={name}
-            shown={photo}
-            onChanged={onChanged}
-            onClose={() => {
-              setReplacingPhoto(false);
-            }}
-          />
-        )}
-        {error !== "" && (
-          <p className="error" role="alert">
-            {t("Could not save the artist details: {{detail}}", { detail: error })}
+      <form className="card dialog-layout" onSubmit={(event) => void save(event)}>
+        <div className="dialog-body">
+          <h2 id="edit-artist-title">{t("Edit artist")}</h2>
+          <p id="edit-artist-name" className="edit-details-song">
+            {artist.shown_as ?? written}
           </p>
-        )}
-        <footer className="dialog-buttons">
-          <button
-            type="submit"
-            className="dialog-button"
-            disabled={!changed || busy}
-            aria-busy={saving}
-          >
-            {t("Save")}
-          </button>
-        </footer>
+          <div className="edit-artist-body">
+            <div className="edit-artist-photo">
+              <PictureFrame
+                className="edit-artist-frame"
+                replaceLabel={photo === null ? "Add a photo" : "Replace the photo"}
+                save={photo === null ? undefined : { href: coverUrl(photo, "original"), name }}
+                removeLabel="Remove your photo"
+                busy={busy}
+                saving={picturing ? "Saving the photo…" : undefined}
+                onReplace={() => {
+                  setReplacingPhoto(true);
+                }}
+                onRemove={
+                  ownPhoto
+                    ? () => void changePhoto(() => api.removeArtistPhoto(artistId))
+                    : undefined
+                }
+              >
+                <span className="edit-artist-image">
+                  {photo === null ? (
+                    <span className="artist-initial">{initialOf(name)}</span>
+                  ) : (
+                    <img
+                      className="edit-artist-picture"
+                      src={coverUrl(photo, "original")}
+                      alt={t("Photo of {{name}}", { name })}
+                    />
+                  )}
+                </span>
+              </PictureFrame>
+              <small className={ownPhoto ? "detail-origin yours" : "detail-origin"}>
+                {t(photo === null ? "No photo" : ownPhoto ? "Yours" : "From Wikidata")}
+              </small>
+              {photoError !== "" && (
+                <p className="error" role="alert">
+                  {t("Could not change the artist photo: {{detail}}", { detail: photoError })}
+                </p>
+              )}
+            </div>
+            <div className="edit-artist-fields">
+              {known !== undefined && (
+                <div className="edit-artist-ask">
+                  {ai.failure !== "" && (
+                    <p className="error" role="alert">
+                      {t("Could not get artist suggestions: {{detail}}", { detail: ai.failure })}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="secondary outline edit-artist-ask-button"
+                    disabled={ai.asking || busy}
+                    aria-busy={ai.asking}
+                    aria-disabled={noAi.missing}
+                    title={
+                      noAi.missing
+                        ? noAi.why
+                        : t(
+                            "Ask the AI to suggest a name and a note; nothing changes until you save",
+                          )
+                    }
+                    onClick={() => {
+                      noAi.whenSetUp(() => void ai.ask());
+                    }}
+                  >
+                    {ai.asking ? (
+                      <SpinnerGapIcon className="spin" aria-hidden />
+                    ) : (
+                      <SparkleIcon aria-hidden />
+                    )}
+                    {t(
+                      ai.waiting
+                        ? "Asking the AI once medleyplay is Online"
+                        : ai.asking
+                          ? "Asking the AI…"
+                          : "Ask AI",
+                    )}
+                  </button>
+                  <AiSetUpHint newTab />
+                </div>
+              )}
+              <label className="edit-album-field">
+                {t("Shown as")}
+                <input
+                  className="edit-album-box"
+                  type="text"
+                  list={namesId}
+                  maxLength={MAX_SHOWN_AS}
+                  value={shownAs}
+                  disabled={busy}
+                  placeholder={written}
+                  onChange={(event) => {
+                    setShownAs(event.currentTarget.value);
+                  }}
+                />
+                <datalist id={namesId}>
+                  {names.map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
+                <small className="edit-artist-hint">
+                  {t("Its songs keep their names as written.")}
+                </small>
+              </label>
+              {suggested !== null && (
+                <Suggested
+                  field="Shown as"
+                  value={suggested.shown_as ?? ""}
+                  typed={shownAs}
+                  why={suggested.why}
+                  by={suggested}
+                  disabled={busy}
+                  onUse={() => {
+                    setShownAs(suggested.shown_as ?? "");
+                  }}
+                />
+              )}
+              <label className="edit-album-field">
+                {t("About")}
+                <textarea
+                  className="edit-artist-about"
+                  rows={4}
+                  maxLength={MAX_ABOUT}
+                  value={about}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setAbout(event.currentTarget.value);
+                  }}
+                />
+              </label>
+              {suggested !== null && (
+                <Suggested
+                  field="About"
+                  value={suggested.about}
+                  typed={about}
+                  why=""
+                  by={suggested}
+                  disabled={busy}
+                  onUse={() => {
+                    setAbout(suggested.about);
+                  }}
+                />
+              )}
+            </div>
+          </div>
+          {replacingPhoto && (
+            <ArtistPhotoEditor
+              artistId={artistId}
+              providerArtistId={known?.id ?? null}
+              name={name}
+              shown={photo}
+              onChanged={onChanged}
+              onClose={() => {
+                setReplacingPhoto(false);
+              }}
+            />
+          )}
+        </div>
+        <div className="dialog-actions">
+          {error !== "" && (
+            <p className="error" role="alert">
+              {t("Could not save the artist details: {{detail}}", { detail: error })}
+            </p>
+          )}
+          <footer className="dialog-buttons">
+            <button
+              type="submit"
+              className="dialog-button"
+              disabled={!changed || busy}
+              aria-busy={saving}
+            >
+              {t("Save")}
+            </button>
+          </footer>
+        </div>
       </form>
     </Modal>
   );

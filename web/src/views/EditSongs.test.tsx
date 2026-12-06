@@ -595,7 +595,7 @@ describe("editing a file's songs", () => {
     await press(dialog, entry);
     const lyrics = screen.getByRole("dialog", { name: "Lyrics" });
     await within(lyrics).findByText("None yet");
-    await userEvent.type(box(lyrics, "Lyrics, as LRC or plain text"), "Our choice");
+    await userEvent.type(box(lyrics, "Lyrics"), "Our choice");
     await press(lyrics, "Save lyrics");
 
     await waitFor(() => {
@@ -986,11 +986,11 @@ describe("editing a file's songs", () => {
     await press(dialog, "Save");
 
     expect(onSave).not.toHaveBeenCalled();
+    const warning = "Saving removes 1 song, with their ratings, plays, and saved lyrics.";
+    expect(within(dialog).getByText(warning)).toHaveRole("status");
     expect(
-      within(dialog).getByText(
-        "Saving removes 1 song, with their ratings, plays, and saved lyrics.",
-      ),
-    ).toHaveRole("status");
+      within(dialog).getByRole("button", { name: "Save and remove 1 song" }),
+    ).toHaveAccessibleDescription(warning);
     await press(dialog, "Save and remove 1 song");
     expect(onSave).toHaveBeenCalledOnce();
   });
@@ -1001,6 +1001,11 @@ describe("editing a file's songs", () => {
     await press(dialog, "Unsplit");
 
     expect(onUnsplit).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByRole("button", { name: "Unsplit and remove 3 songs" }),
+    ).toHaveAccessibleDescription(
+      "Unsplitting removes 3 songs, with their ratings, plays, and saved lyrics.",
+    );
     await press(dialog, "Unsplit and remove 3 songs");
     expect(onUnsplit).toHaveBeenCalledExactlyOnceWith(SPLIT.songs.map((song) => song.id));
   });

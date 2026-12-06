@@ -6,8 +6,7 @@
 import type { DownloadUnderWay, Track } from "../api";
 import { downloadDetailOf, downloadStateOf } from "../library/downloading";
 import { useFormattingLocale, useWords } from "../locale";
-import { Cover } from "./Cover";
-import { KindMark } from "./KindMark";
+import { DownloadRow } from "./DownloadRow";
 import { DownloadMenu } from "./TrackMenu";
 
 /** List the Tracks with an active Download that match the current filter. */
@@ -19,6 +18,7 @@ export function Downloading({
   cancelDownload,
   openDetails,
   matches,
+  visible = true,
 }: {
   readonly downloads: readonly DownloadUnderWay[];
   readonly tracks: ReadonlyMap<number, Track>;
@@ -27,6 +27,7 @@ export function Downloading({
   readonly cancelDownload: (jobId: number) => Promise<void>;
   readonly openDetails: (job: number, opener: HTMLButtonElement | null) => void;
   readonly matches?: (track: Track) => boolean;
+  readonly visible?: boolean;
 }) {
   const t = useWords();
   const locale = useFormattingLocale();
@@ -44,7 +45,7 @@ export function Downloading({
     );
   }
   return (
-    <ul>
+    <ul className="download-rows">
       {shown.map(({ download, track }) => {
         // A waiting Download's bar stays still and empty; a running one moves until the
         // Job says how far it has got.
@@ -54,45 +55,48 @@ export function Downloading({
         const detail = downloadDetailOf(download, status, { locale, t });
         const allowed = admin || download.job.requested_by === accountId;
         return (
-          <li key={download.job.id} className="downloading-row">
-            <Cover size="small" cover={track.cover} className="downloading-cover" />
-            <span className="downloading-names">
-              <span className="downloading-title">
-                <KindMark kind={track.kind} reason={track.kind_reason} lyrics={track} besideTitle />
-                {allowed ? (
-                  <button
-                    type="button"
-                    className="text"
-                    aria-label={t("Download details for {{title}}", { title: track.title })}
-                    onClick={(event) => {
-                      openDetails(download.job.id, event.currentTarget);
-                    }}
-                  >
-                    {track.title}
-                  </button>
-                ) : (
-                  track.title
-                )}
-              </span>
-              <span className="downloading-artist">{track.artist}</span>
-            </span>
-            <span className="downloading-state" title={detail}>
-              {download.job.retry_at != null && status === t("Retry scheduled") ? detail : status}
-            </span>
-            <DownloadMenu
-              track={track}
-              openDetails={(opener) => {
-                openDetails(download.job.id, opener);
-              }}
-              cancel={allowed ? () => cancelDownload(download.job.id) : undefined}
-            />
-            <progress
-              aria-label={track.title}
-              aria-valuetext={detail}
-              max={1}
-              {...(fraction === null ? {} : { value: fraction })}
-            />
-          </li>
+          <DownloadRow
+            key={download.job.id}
+            track={track}
+            title={
+              allowed ? (
+                <button
+                  type="button"
+                  className="text"
+                  aria-label={t("Download details for {{title}}", { title: track.title })}
+                  onClick={(event) => {
+                    openDetails(download.job.id, event.currentTarget);
+                  }}
+                >
+                  {track.title}
+                </button>
+              ) : undefined
+            }
+            status={
+              download.job.retry_at != null && status === t("Retry scheduled") ? detail : status
+            }
+            detail={detail}
+            action={
+              allowed ? (
+                <DownloadMenu
+                  title={track.title}
+                  visible={visible}
+                  openDetails={(opener) => {
+                    openDetails(download.job.id, opener);
+                  }}
+                  cancel={() => cancelDownload(download.job.id)}
+                />
+              ) : undefined
+            }
+            progress={
+              <progress
+                aria-label={track.title}
+                aria-valuetext={detail}
+                max={1}
+                {...(fraction === null ? {} : { value: fraction })}
+              />
+            }
+          />
         );
       })}
     </ul>

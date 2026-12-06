@@ -68,16 +68,14 @@ test("a video lookup resumes from the old Find bookmark and stays dismissed", as
   await expect(row(page, code)).toHaveCount(0);
 });
 
-test("on a phone, Downloads shortcuts scroll between the two visible action icons", async ({
-  page,
-}) => {
+test("on a phone, Downloads tabs scroll between the two visible action icons", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/downloads");
   const shortcuts = page.getByRole("navigation", { name: "Downloads shortcuts" });
   const search = shortcuts.getByRole("button", { name: "Search", exact: true });
   const storage = shortcuts.getByRole("link", { name: "Inspect storage" });
-  const downloading = shortcuts.getByRole("link", { name: "Downloading", exact: true });
-  const downloaded = shortcuts.getByRole("link", { name: "Downloaded", exact: true });
+  const downloading = shortcuts.getByRole("tab", { name: "Downloading", exact: true });
+  const downloaded = shortcuts.getByRole("tab", { name: "Downloaded", exact: true });
   await expect(search).toBeInViewport({ ratio: 1 });
   await expect(storage).toBeInViewport({ ratio: 1 });
   await expect(search.getByText("Search", { exact: true })).toBeHidden();
@@ -155,8 +153,11 @@ test(
     const title = "Dismissed download fixture";
     await addBilibili(request, "https://www.bilibili.com/video/BVSignedIn", title, "Blue Room");
     await page.goto("/#/downloads");
-    await page.getByRole("link", { name: "Action needed" }).click();
-    await expect(row(page, title).getByRole("button", { name: /^Download failed/ })).toBeVisible();
+    await page.getByRole("tab", { name: "Action needed" }).click();
+    const failed = page.getByRole("button", {
+      name: `Download failed: why, and what to do, for ${title}`,
+    });
+    await expect(failed).toBeVisible();
 
     const library = await page.context().newPage();
     const cleanup = await page.context().newPage();
@@ -167,13 +168,11 @@ test(
       const review = cleanup.getByRole("region", { name: "Missing artist or album" });
       const missing = review.getByText(title, { exact: true });
       await expect(missing).toBeVisible();
-      await row(page, title)
-        .getByRole("button", { name: /^Download failed/ })
-        .click();
+      await failed.click();
 
       await page.getByRole("menuitem", { name: "Dismiss failed download" }).click();
 
-      await expect(row(page, title)).toHaveCount(0);
+      await expect(failed).toHaveCount(0);
       await expect(row(library, title)).toHaveCount(0);
       await expect(missing).toHaveCount(0);
       await library.reload();

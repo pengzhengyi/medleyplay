@@ -1,8 +1,8 @@
 # Downloads workspace
 
 > [!NOTE]
-> **Status: implemented.** Downloads brings transfers, recovery, and saved
-> audio into one page in the browser and Mac app.
+> **Status: implemented.** Downloads separates transfers, recovery, and saved
+> audio into three tabs in the browser and Mac app.
 
 - [Navigation](#navigation)
 - [Activity and recovery](#activity-and-recovery)
@@ -12,11 +12,11 @@
 
 ## Navigation
 
-Downloads shows **Downloading**, **Action needed**, and **Downloaded** in
+Downloads has **Downloading**, **Action needed**, and **Downloaded** tabs in
 that order. The shortcut bar stays beneath the global header. It places
-**Search**, the Settings-style section links, and **Inspect storage** next
+**Search**, the Settings-style tabs, and **Inspect storage** next
 to one another. The actions have neither a background nor a border at
-rest. When space runs out, only the section links scroll horizontally.
+rest. When space runs out, only the tabs scroll horizontally.
 On a narrow page, the two actions show only icons, with accessible names,
 tooltips, and touch targets. The outward arrow appears only beside the
 visible **Inspect storage** label.
@@ -24,19 +24,23 @@ visible **Inspect storage** label.
 | Entry point | Behavior |
 | --- | --- |
 | **Search** | Select Bilibili and focus global search. Cancel a pending Library search without submitting or leaving Downloads. Hide the action if the Bilibili resolver is unavailable. |
-| Section links | Scroll to and focus a heading below the sticky bar without hiding other sections or clearing their filters. The focused link stays in view while using the keyboard. A jump closes an open inspector before focusing the heading. Back and Forward return to the linked headings. |
+| Tabs | Show one panel at a time. Left and Right arrows move between tabs; Home and End select the first and last. Changing tabs closes an open inspector and keeps filters and table sorting. Back and Forward select the tabs named by the address. |
 | **Inspect storage** | Open **Settings → Downloads and storage** in the same browser tab, with the section expanded. The folder path, Copy, and Show in Finder don't depend on the settings or usage reads. Existing local and admin restrictions apply to Finder; only admins can inspect managed files. |
 
 The rail opens `#/downloads` and keeps the stored `downloaded` key for
-reordering preferences. The section links use `section=downloading`,
+reordering preferences. The tabs use `section=downloading`,
 `attention`, and `downloaded`. `#/downloaded` and `#/downloads?section=saved`
-jump to the **Downloaded** heading. `#/downloads?section=find` jumps to **Awaiting your
-choice**, and `#/downloads?section=storage` opens the storage settings.
+open **Downloaded**. `#/downloads?section=find` opens **Action needed** at
+**Awaiting your choice**. `#/downloads?section=storage` opens the storage settings.
 
 ## Activity and recovery
 
 **Filter activity** searches ongoing and failed downloads by title and
 artist. It doesn't affect video lookups or the Downloaded table.
+
+Active and failed rows show the cover, title, artist, and download status.
+Duration, ratings, lyrics, playback, queue actions, and the regular song menu
+are not shown in these tabs. Download actions appear where permitted.
 
 - **Downloading** shows active Jobs, stages, and progress when known.
   **Queued**, **Waiting for Online**, scheduled retries, and Holds are
@@ -66,7 +70,7 @@ refresh on reconnect. There is no other event stream or poller.
 
 Open **Download details** beside the activity lists when there is room,
 or in place of those lists on a phone. **Back to activity** preserves the
-filter and returns focus to the opening control or its section heading
+filter and returns focus to the opening control or its tab
 if the row is gone. The inspector follows the Job ID instead of the row,
 so it stays open and can refresh if the Job ends. Switching Jobs clears
 the old snapshot and Copy action; late responses from an earlier
@@ -102,9 +106,9 @@ timestamp appears after dated rows.
 
 ## Acceptance checks
 
-- [x] Section links and saved-audio bookmarks focus their destinations.
-  On a phone, only the section links scroll, the actions remain visible,
-  and a jump closes the inspector without clearing the activity filter.
+- [x] Tabs and saved-audio bookmarks show only the selected panel. On a
+  phone, only the tabs scroll, the actions remain visible, and switching
+  tabs closes the inspector without clearing the activity filter.
 - [x] Search chooses Bilibili without submitting and cancels any pending
   Library navigation. Existing lookups can be reopened, and **Choose
   parts later** works at the same address.
@@ -114,6 +118,8 @@ timestamp appears after dated rows.
 - [x] Progress, split-album recovery, dismissal, and inspector focus
   continue to work. A newly saved Track appears in Downloaded without
   reopening the view.
+- [x] Active and failed rows show only track identity and the relevant
+  download status and actions. Downloaded retains the regular track table.
 - [x] Catalog and detail agree on publication times for unsaved, replaced,
   and split audio. Downloaded starts newest first, keeps equal-time split
   songs in order, and honors an explicit sort.

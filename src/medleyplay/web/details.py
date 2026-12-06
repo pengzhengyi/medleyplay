@@ -21,7 +21,7 @@ from medleyplay.domain.details import Field as Detail
 from medleyplay.domain.tidy import NameKind
 from medleyplay.domain.video_text import VideoText
 from medleyplay.web.cached import NOT_MODIFIED
-from medleyplay.web.deps import AnswersDep, DetailsDep, SignedInAccount
+from medleyplay.web.deps import AnswersDep, DetailsDep, EventsDep, SignedInAccount
 from medleyplay.web.ids import RowId
 
 router = APIRouter(prefix="/api/tracks", tags=["details"])
@@ -252,10 +252,12 @@ def details(track_id: RowId, _: SignedInAccount, service: DetailsDep) -> Details
 
 @router.put("/{track_id}/details")
 def put_details(
-    track_id: RowId, body: HouseholdIn, _: SignedInAccount, service: DetailsDep
+    track_id: RowId, body: HouseholdIn, _: SignedInAccount, service: DetailsDep, events: EventsDep
 ) -> DetailsOut:
     """Make `values` the household's values for the Track, replacing its earlier ones."""
-    return DetailsOut.of(service.put_household(TrackId(track_id), body.values))
+    saved = service.put_household(TrackId(track_id), body.values)
+    events.publish_tracks()
+    return DetailsOut.of(saved)
 
 
 class NamesakeIn(BaseModel):
@@ -280,12 +282,17 @@ def choose_namesake(
 
 
 @router.post("/details")
-def set_on_many(body: ManyIn, _: SignedInAccount, service: DetailsDep) -> ManyOut:
+def set_on_many(
+    body: ManyIn, _: SignedInAccount, service: DetailsDep, events: EventsDep
+) -> ManyOut:
     """Set the given household values on every Track named; either all change or none."""
     artists = (
         None if body.artists is None else [Credit(each.written, each.role) for each in body.artists]
     )
     changed = service.set_on_many(map(TrackId, body.track_ids), body.values, artists=artists)
+    album_fields = {Detail.ALBUM, Detail.ALBUM_ARTIST, Detail.ARTIST}
+    if artists is not None or body.values.keys() & album_fields:
+        events.publish_tracks()
     return ManyOut(changed=changed)
 
 

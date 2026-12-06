@@ -9,6 +9,7 @@ import { NO_LINKS, linksOf } from "../library/artistLinks";
 import { albumKey } from "../library/favoriteGroups";
 import { albumUnit } from "../library/playOrder";
 import { hrefOf } from "../routes";
+import { FakeEventSource, stream } from "../testing/events";
 import {
   ALICE,
   OTHER_JAY,
@@ -255,6 +256,92 @@ afterEach(() => {
 });
 
 describe("album contents stay current", () => {
+  it.each([
+    ["its name and artist change", "New record", "New artist"],
+    ["only the name's capitalization changes", "SUPERCELL", "ryo"],
+  ])("replaces the open album address when %s", async (_, name, artist) => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const old = hrefOf({ view: "album", artist: "ryo", name: "Supercell" });
+    let catalog = LIBRARY;
+    open(old, {
+      ...signedIn(catalog),
+      "GET /api/tracks": () => ({ body: catalog }),
+    });
+    await screen.findByRole("button", { name: "Melt" });
+    const historyLength = history.length;
+
+    catalog = LIBRARY.map((track) =>
+      track.album === "Supercell" ? { ...track, album: name, album_artist: artist } : track,
+    );
+    act(() => {
+      stream().send("tracks");
+    });
+
+    await expect.poll(() => location.hash).toBe(hrefOf({ view: "album", artist, name }));
+    expect(screen.getByRole("heading", { name })).toBeVisible();
+    expect(songs()).toEqual(["Melt", "Shiver"]);
+    expect(history.length).toBe(historyLength);
+  });
+
+  it("keeps an album with songs remaining and returns to Albums when its last songs split between groups", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const old = hrefOf({ view: "album", artist: "ryo", name: "Supercell" });
+    let catalog = [...LIBRARY, trackOf(4, "Evening", { artist: "ryo", album: "Supercell" })];
+    open(old, {
+      ...signedIn(catalog),
+      "GET /api/tracks": () => ({ body: catalog }),
+    });
+    await screen.findByRole("button", { name: "Melt" });
+
+    catalog = catalog.map((track) =>
+      track.id === 1 ? { ...track, album: "First collection" } : track,
+    );
+    act(() => {
+      stream().send("tracks");
+    });
+    await waitFor(() => {
+      expect(songs()).toEqual(["Shiver", "Evening"]);
+    });
+    expect(location.hash).toBe(old);
+
+    catalog = catalog.map((track) =>
+      track.id === 2 || track.id === 4
+        ? { ...track, album: track.id === 2 ? "Second collection" : "Live collection" }
+        : track,
+    );
+    act(() => {
+      stream().send("tracks");
+    });
+
+    expect(await screen.findByRole("heading", { name: "Albums" })).toBeVisible();
+    expect(location.hash).toBe("#/albums");
+  });
+
+  it("follows the saved album as shown by the server when clearing a shared name", async () => {
+    const user = userEvent.setup();
+    let catalog = LIBRARY;
+    open(hrefOf({ view: "album", artist: "ryo", name: "Supercell" }), {
+      ...signedIn(catalog),
+      "GET /api/tracks": () => ({ body: catalog }),
+      "POST /api/tracks/details": () => {
+        catalog = catalog.map((track) =>
+          track.album === "Supercell" ? { ...track, album: "Original recordings" } : track,
+        );
+        return { body: { changed: 2 } };
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit details" }));
+    const editor = within(screen.getByRole("dialog", { name: "Edit album" }));
+    await user.clear(editor.getByRole("textbox", { name: "Album" }));
+
+    await user.click(editor.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("heading", { name: "Original recordings" })).toBeVisible();
+    expect(location.hash).toBe(
+      hrefOf({ view: "album", artist: "ryo", name: "Original recordings" }),
+    );
+  });
+
   it("remembers reading mode independently for an artist-filtered Albums route", () => {
     const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY });
     const { rerender } = render(<CurrentView {...props} />);
@@ -1784,7 +1871,11 @@ describe("search", () => {
     expect(calls.filter((call) => call === "GET /api/downloads")).toHaveLength(2);
   });
 
-  it("opens the album page when separate downloads are grouped as an album", async () => {
+  it("opens the grouped download album before its songs finish loading", async () => {
+    let finishRead: () => void = () => undefined;
+    const after = new Promise<void>((resolve) => {
+      finishRead = resolve;
+    });
     const confirm = vi.fn(() => ({
       body: [
         { part: 1, track_id: 9, source_id: 90, job: null },
@@ -1794,6 +1885,7 @@ describe("search", () => {
     open("", {
       ...withBilibili(),
       "GET /api/tracks": () => ({
+        ...(confirm.mock.calls.length > 0 && { after }),
         body: confirm.mock.calls.length
           ? [
               ...LIBRARY,
@@ -1815,6 +1907,11 @@ describe("search", () => {
     await userEvent.click(form.getByRole("button", { name: "Download 2 files" }));
 
     expect(await screen.findByRole("heading", { name: "Mixtape" })).toBeVisible();
+    expect(location.hash).toBe(hrefOf({ view: "album", artist: "", name: "Mixtape" }));
+    await act(async () => {
+      finishRead();
+      await after;
+    });
     expect(await screen.findByRole("button", { name: "First part" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Second part" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Melt" })).not.toBeInTheDocument();

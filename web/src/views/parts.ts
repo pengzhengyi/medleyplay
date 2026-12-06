@@ -28,9 +28,12 @@ export const InsightsView = lazyPart(() =>
 export const PictureEditor = lazyPart(() =>
   import("./PictureEditor").then((loaded) => loaded.PictureEditor),
 );
-/** A download's details, opened from a song's menu or the Downloaded view. */
+/** A download's details, opened from a song's menu. */
 export const DownloadDetails = lazyPart(() =>
   import("./DownloadDetails").then((loaded) => loaded.DownloadDetails),
+);
+export const DownloadDetailsBody = lazyPart(() =>
+  import("./DownloadDetails").then((loaded) => loaded.DownloadDetailsBody),
 );
 /** The code editor of the Songs panel's list mode, by far the largest part. */
 export const ListEditor = lazyPart(() => import("./ListEditor").then((loaded) => loaded.default));

@@ -12,6 +12,9 @@ export const LIBRARY_GROUPS = ["album", "artist", "album_artist", "year", "genre
 
 export type LibraryGroup = (typeof LIBRARY_GROUPS)[number];
 
+const DOWNLOAD_SECTIONS = ["find", "saved", "storage"] as const;
+export type DownloadSection = (typeof DOWNLOAD_SECTIONS)[number];
+
 /** A view and what it shows. */
 export type Route =
   /**
@@ -39,7 +42,7 @@ export type Route =
       readonly name: string;
       readonly editCover?: true;
     }
-  | { readonly view: "downloaded" }
+  | { readonly view: "downloads"; readonly section?: DownloadSection }
   | { readonly view: "playlists" }
   | { readonly view: "playlist"; readonly id: string }
   | { readonly view: "search"; readonly query: string }
@@ -76,11 +79,16 @@ export function routeOf(hash: string): Route {
     }
     case "radio":
     case "artists":
-    case "downloaded":
     case "playlists":
     case "insights":
     case "clean-up":
       return { view: path };
+    case "downloaded":
+      return { view: "downloads", section: "saved" };
+    case "downloads": {
+      const section = DOWNLOAD_SECTIONS.find((each) => each === params.get("section"));
+      return section === undefined ? { view: "downloads" } : { view: "downloads", section };
+    }
     case "settings": {
       const section = params.get("section");
       return section === null ? { view: "settings" } : { view: "settings", section };
@@ -117,6 +125,8 @@ export function routeOf(hash: string): Route {
 /** Return the hash that opens `route`. */
 export function hrefOf(route: Route): string {
   switch (route.view) {
+    case "downloads":
+      return route.section === undefined ? "#/downloads" : `#/downloads?section=${route.section}`;
     case "artist":
       return `#/artist?${new URLSearchParams(
         route.id === undefined ? { name: route.name } : { id: route.id, name: route.name },

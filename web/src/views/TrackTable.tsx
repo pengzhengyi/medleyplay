@@ -94,6 +94,7 @@ interface Meta {
   readonly t: Words;
   readonly added: Intl.DateTimeFormat;
   readonly actions: TrackActions;
+  readonly downloadFailure: ((track: Track) => ReactNode) | undefined;
   readonly playingId: number | undefined;
   /** In the Library, the songs of each split file; elsewhere none. */
   readonly songsIn: ReadonlyMap<number, readonly Track[]> | undefined;
@@ -359,6 +360,8 @@ export const TrackTable = memo(function TrackTable({
   playingId,
   empty,
   actions,
+  downloadFailure,
+  filtering = true,
   songsIn,
   focus,
   onFocused,
@@ -370,6 +373,8 @@ export const TrackTable = memo(function TrackTable({
   readonly playingId: number | undefined;
   readonly empty: ReactNode;
   readonly actions: TrackActions;
+  readonly downloadFailure?: (track: Track) => ReactNode;
+  readonly filtering?: boolean;
   readonly songsIn?: ReadonlyMap<number, readonly Track[]> | undefined;
   /** A Track to show: scrolled to, lit for a moment, and its title focused. */
   readonly focus?: number | undefined;
@@ -456,7 +461,14 @@ export const TrackTable = memo(function TrackTable({
     columns: COLUMNS,
     defaultColumn: { maxSize: MAX_COLUMN_WIDTH },
     // The columns stay put, so a new callback or Track playing doesn't sort again.
-    meta: { actions, playingId, songsIn: nested ? songsIn : undefined, t: words, added },
+    meta: {
+      actions,
+      downloadFailure,
+      playingId,
+      songsIn: nested ? songsIn : undefined,
+      t: words,
+      added,
+    },
     data,
     // Grouped, `data` holds no split file, so no row has songs under it.
     getSubRows: (track) => (track.split ? songsIn?.get(track.id) : undefined),
@@ -727,12 +739,14 @@ export const TrackTable = memo(function TrackTable({
               })}
           </ul>
         </details>
-        <SongFilters
-          filters={filters}
-          choiceRows={choiceRows}
-          prepare={items.length > 0}
-          onChange={setFilter}
-        />
+        {filtering && (
+          <SongFilters
+            filters={filters}
+            choiceRows={choiceRows}
+            prepare={items.length > 0}
+            onChange={setFilter}
+          />
+        )}
         <label className="group-by">
           {words("Group by")}
           <select
@@ -1128,7 +1142,7 @@ const COLUMNS: Column[] = [
     cell: ({ row, table }) => {
       const track = row.original;
       const playable = track.availability === "ok";
-      const { actions, playingId, t } = meta(table);
+      const { actions, downloadFailure, playingId, t } = meta(table);
       const download = actions.downloadOf(track);
       const nestedHere = meta(table).songsIn !== undefined;
       return (
@@ -1179,13 +1193,16 @@ const COLUMNS: Column[] = [
             ) : (
               <DownloadNote download={download} />
             ))}
-          {track.download_failed && (
-            <DownloadFailed
-              track={track}
-              onAddFile={actions.onAddFile}
-              dismiss={actions.dismissFailedDownloads}
-            />
-          )}
+          {track.download_failed &&
+            (downloadFailure === undefined ? (
+              <DownloadFailed
+                track={track}
+                onAddFile={actions.onAddFile}
+                dismiss={actions.dismissFailedDownloads}
+              />
+            ) : (
+              downloadFailure(track)
+            ))}
           <span className="subtitle">
             <TrackArtistCredit track={track} />
           </span>
@@ -1296,7 +1313,7 @@ const COLUMNS: Column[] = [
     enableResizing: false,
     cell: ({ row: { original: track }, table }) => {
       const playable = track.availability === "ok";
-      const { actions, t } = meta(table);
+      const { actions, downloadFailure, t } = meta(table);
       return (
         <>
           <button
@@ -1323,7 +1340,12 @@ const COLUMNS: Column[] = [
           >
             <ListPlusIcon weight="light" aria-hidden />
           </button>
-          <TrackMenu track={track} actions={actions} queueing />
+          <TrackMenu
+            track={track}
+            actions={actions}
+            queueing
+            downloadDetails={downloadFailure === undefined}
+          />
         </>
       );
     },

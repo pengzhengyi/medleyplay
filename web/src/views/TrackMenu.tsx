@@ -97,6 +97,7 @@ export function TrackMenu({
   queueing,
   container,
   onNavigate,
+  downloadDetails = true,
 }: {
   readonly track: Track;
   /** The current song when a split album is playing as one file. */
@@ -107,6 +108,7 @@ export function TrackMenu({
   readonly container?: HTMLElement | null;
   /** Called before *Go to* opens another view. */
   readonly onNavigate?: () => void;
+  readonly downloadDetails?: boolean;
 }) {
   const t = useWords();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -134,9 +136,13 @@ export function TrackMenu({
             container={container}
             onNavigate={onNavigate}
             t={t}
-            onDetails={() => {
-              setDetails({ track: track.id });
-            }}
+            onDetails={
+              downloadDetails
+                ? () => {
+                    setDetails({ track: track.id });
+                  }
+                : undefined
+            }
             onMatchLyrics={() => {
               actions.onMatchLyrics(lyricsTrack, trigger.current);
             }}
@@ -173,7 +179,7 @@ function TrackMenuItems({
   readonly container: HTMLElement | null | undefined;
   readonly onNavigate: (() => void) | undefined;
   readonly t: Words;
-  readonly onDetails: () => void;
+  readonly onDetails: (() => void) | undefined;
   readonly onMatchLyrics: () => void;
 }) {
   const playable = track.availability === "ok";
@@ -258,7 +264,7 @@ function TrackMenuItems({
         </a>
       </Menu.Item>
       {track.video !== null && <OpenTrackSource video={track.video} t={t} />}
-      {track.site !== null && (
+      {track.site !== null && onDetails !== undefined && (
         <Item icon={<FileTextIcon />} onSelect={onDetails}>
           {t("Download details")}
         </Item>
@@ -500,13 +506,15 @@ export function DownloadMenu({
   cancel,
 }: {
   readonly track: Track;
-  readonly openDetails: () => void;
+  readonly openDetails: (opener: HTMLButtonElement | null) => void;
   readonly cancel: (() => Promise<void>) | undefined;
 }) {
   const t = useWords();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const inspecting = useRef(false);
 
   const stop = (event: Event) => {
     event.preventDefault();
@@ -529,6 +537,7 @@ export function DownloadMenu({
     <Menu.Root modal={false} open={open} onOpenChange={setOpen}>
       <Menu.Trigger asChild>
         <button
+          ref={trigger}
           type="button"
           className="icon downloading-menu"
           aria-label={t("Download actions for {{title}}", { title: track.title })}
@@ -543,6 +552,12 @@ export function DownloadMenu({
           align="end"
           sideOffset={4}
           collisionPadding={8}
+          onCloseAutoFocus={(event) => {
+            if (inspecting.current) {
+              event.preventDefault();
+              inspecting.current = false;
+            }
+          }}
         >
           {failure !== "" && (
             <p className="download-job-error" role="alert">
@@ -560,7 +575,13 @@ export function DownloadMenu({
           {track.video !== null && <OpenTrackSource video={track.video} t={t} />}
           {cancel !== undefined && (
             <>
-              <Item icon={<FileTextIcon />} onSelect={openDetails}>
+              <Item
+                icon={<FileTextIcon />}
+                onSelect={() => {
+                  inspecting.current = true;
+                  openDetails(trigger.current);
+                }}
+              >
                 {t("Download details")}
               </Item>
               <Menu.Separator className="track-menu-line" />
@@ -611,18 +632,25 @@ function downloadRequestError(
   return id === undefined ? text : t("There is no Job {{id}}.", { id });
 }
 
-/**
- * *Download failed* on a song's row, opening why it failed, read when opened, with
- * *Retry download*, *Add the file…*, and a way to dismiss the failure in Downloaded.
- */
+interface FailureInWorkspace {
+  readonly source: Track | undefined;
+  readonly admin: boolean;
+  readonly accountId: number;
+  readonly openDetails: (job: number, opener: HTMLButtonElement | null) => void;
+  readonly retry: ((job: number) => Promise<void>) | undefined;
+}
+
+/** The cause and recovery actions for a failed download. */
 export function DownloadFailed({
   track,
   onAddFile,
   dismiss,
+  workspace,
 }: {
   readonly track: Track;
   readonly onAddFile: (track: Track) => void;
   readonly dismiss: ((ids: readonly number[]) => Promise<void>) | undefined;
+  readonly workspace?: FailureInWorkspace;
 }) {
   const words = useWords();
   const [open, setOpen] = useState(false);
@@ -633,14 +661,38 @@ export function DownloadFailed({
     readonly action: "retry" | "dismiss";
     readonly cause: unknown;
   }>();
+  const [ownedJob, setOwnedJob] = useState<number>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const inspecting = useRef(false);
   const generation = useRef(0);
   const failedJob = track.download_failure_job_id;
-  const job = read.state === "loaded" && read.status === "failed" && !read.held ? read.job : null;
+  const source = workspace === undefined ? track : workspace.source;
+  const allowed = workspace === undefined || workspace.admin || ownedJob === failedJob;
+  const job =
+    read.state === "loaded" &&
+    read.status === "failed" &&
+    !read.held &&
+    allowed &&
+    (workspace === undefined || read.job === failedJob)
+      ? read.job
+      : null;
   const openRead = () => {
     const request = ++generation.current;
     setFailure(undefined);
     setRead({ state: "loading" });
-    api.download(track.id).then(
+    setOwnedJob(undefined);
+    if (workspace !== undefined && !workspace.admin && failedJob !== null) {
+      void api.job(failedJob).then(
+        (job) => {
+          if (request === generation.current && job.requested_by === workspace.accountId) {
+            setOwnedJob(failedJob);
+          }
+        },
+        () => undefined,
+      );
+    }
+    if (source === undefined) return;
+    api.download(source.id).then(
       (download) => {
         if (request === generation.current) {
           setRead({
@@ -697,6 +749,7 @@ export function DownloadFailed({
     >
       <Menu.Trigger asChild>
         <button
+          ref={trigger}
           type="button"
           className="why failed"
           aria-label={words("Download failed: why, and what to do, for {{title}}", {
@@ -714,8 +767,14 @@ export function DownloadFailed({
           align="start"
           sideOffset={4}
           collisionPadding={8}
+          onCloseAutoFocus={(event) => {
+            if (inspecting.current) {
+              event.preventDefault();
+              inspecting.current = false;
+            }
+          }}
         >
-          {read.state !== "failed" && (
+          {source !== undefined && read.state !== "failed" && (
             <Menu.Label className="download-failed-why">
               {read.state === "loading"
                 ? words("Reading why it failed…")
@@ -731,7 +790,7 @@ export function DownloadFailed({
               {error}
             </p>
           )}
-          {!(read.state === "loaded" && read.held) && (
+          {source !== undefined && allowed && !(read.state === "loaded" && read.held) && (
             <Item
               icon={<ArrowClockwiseIcon className={busy === "retry" ? "spin" : undefined} />}
               disabled={job === null || busy !== undefined}
@@ -739,29 +798,37 @@ export function DownloadFailed({
                 // Open until the server answers, so a refusal shows here.
                 event.preventDefault();
                 if (job !== null) {
-                  act("retry", api.retryJob(job));
+                  act("retry", workspace?.retry?.(job) ?? api.retryJob(job));
                 }
               }}
             >
               {words(busy === "retry" ? "Retrying…" : "Retry download")}
             </Item>
           )}
-          {read.state === "loaded" && read.job !== null && (
-            <Item
-              icon={<FileTextIcon />}
-              onSelect={() => {
-                if (read.job !== null) setDetails({ job: read.job });
-              }}
-            >
-              {words("Download details")}
-            </Item>
-          )}
-          {!track.joined && (
+          {allowed &&
+            (workspace !== undefined
+              ? failedJob !== null
+              : read.state === "loaded" && read.job !== null) && (
+              <Item
+                icon={<FileTextIcon />}
+                onSelect={() => {
+                  if (workspace !== undefined && failedJob !== null) {
+                    inspecting.current = true;
+                    workspace.openDetails(failedJob, trigger.current);
+                  } else if (read.state === "loaded" && read.job !== null) {
+                    setDetails({ job: read.job });
+                  }
+                }}
+              >
+                {words("Download details")}
+              </Item>
+            )}
+          {source !== undefined && !source.joined && (
             <Item
               icon={<UploadSimpleIcon />}
               disabled={busy !== undefined}
               onSelect={() => {
-                onAddFile(track);
+                onAddFile(source);
               }}
             >
               {words("Add the file…")}

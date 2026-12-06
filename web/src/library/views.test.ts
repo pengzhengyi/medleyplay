@@ -350,7 +350,11 @@ describe("lists made from the Tracks", () => {
   });
 
   it("lists the Tracks downloaded", () => {
-    const tracks = [trackOf(1, "A"), trackOf(2, "B", { downloaded: true })];
+    const tracks = [
+      trackOf(1, "A"),
+      trackOf(2, "B", { downloaded: true }),
+      trackOf(3, "C", { download_failed: true, download_failure_job_id: 17 }),
+    ];
 
     expect(titles(downloadedOf(tracks))).toEqual(["B"]);
   });

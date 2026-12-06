@@ -368,10 +368,10 @@ export function favoritesOf(tracks: readonly Track[]): Track[] {
 }
 
 /**
- * Return the Tracks with a saved Download or a failure that has not been dismissed.
+ * Return only the Tracks with a saved Download.
  */
 export function downloadedOf(tracks: readonly Track[]): Track[] {
-  return tracks.filter((track) => track.downloaded || track.download_failure_job_id !== null);
+  return tracks.filter((track) => track.downloaded);
 }
 
 const haystacks = new WeakMap<Track, string>();

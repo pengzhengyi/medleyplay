@@ -8775,10 +8775,19 @@ kbd {
   inset: -14%;
 }
 
-[data-effect="flow"] > .np-cover-motion-layer {
-  background-image:
-    radial-gradient(ellipse at 29% 42%, var(--np-cover-a), transparent 68%),
-    radial-gradient(ellipse at 75% 55%, var(--np-cover-b), transparent 67%);
+[data-effect="flow"] > .np-cover-motion-layer::before,
+[data-effect="flow"] > .np-cover-motion-layer::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+[data-effect="flow"] > .np-cover-motion-layer::before {
+  background-image: radial-gradient(ellipse at 75% 55%, var(--np-cover-b), transparent 67%);
+}
+
+[data-effect="flow"] > .np-cover-motion-layer::after {
+  background-image: radial-gradient(ellipse at 29% 42%, var(--np-cover-a), transparent 68%);
 }
 
 [data-effect="drift"] > .np-cover-motion-layer::before {
@@ -8790,28 +8799,44 @@ kbd {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-effect="flow"] > .np-cover-motion-layer {
-    animation: np-palette-glow 22s ease-in-out infinite alternate;
+  [data-effect="flow"] > .np-cover-motion-layer::before {
+    animation: np-palette-glow-secondary 15s ease-in-out -3s infinite alternate;
+  }
+
+  [data-effect="flow"] > .np-cover-motion-layer::after {
+    animation: np-palette-glow 12s ease-in-out -3s infinite alternate;
   }
 
   [data-effect="drift"] > .np-cover-motion-layer {
     animation: np-soft-pan 26s ease-in-out infinite alternate;
   }
 
-  .np-cover-motion[data-paused="true"] > .np-cover-motion-layer {
+  .np-cover-motion[data-paused="true"] > .np-cover-motion-layer,
+  [data-effect="flow"][data-paused="true"] > .np-cover-motion-layer::before,
+  [data-effect="flow"][data-paused="true"] > .np-cover-motion-layer::after {
     animation-play-state: paused;
   }
 }
 
 @keyframes np-palette-glow {
   from {
-    opacity: 0.76;
-    transform: translate(-2%, 1%) scale(1.02);
+    transform: translate(-13%, 8%);
   }
 
   to {
-    opacity: 1;
-    transform: translate(3%, -2%) scale(1.12);
+    opacity: 0.8;
+    transform: translate(13%, -8%);
+  }
+}
+
+@keyframes np-palette-glow-secondary {
+  from {
+    opacity: 0.75;
+    transform: translate(12%, -8%);
+  }
+
+  to {
+    transform: translate(-12%, 8%);
   }
 }
 

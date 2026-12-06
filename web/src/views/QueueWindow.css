@@ -1,7 +1,8 @@
-.queue-window-toggle {
-  margin: 0 0 0.5rem;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.8rem;
+.queue .list-reading-summary .queue-length {
+  flex: 1 1 7rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
 }
 
 .queue ol.queue-window {

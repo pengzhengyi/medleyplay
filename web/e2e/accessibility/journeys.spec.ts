@@ -244,7 +244,7 @@ test(
       .focus();
     await expect(page.locator('.control-hint[data-state="closed"]')).toHaveCount(0);
     await scan(page, "Windowed queue in Now Playing", info);
-    await modalQueue.getByRole("button", { name: "Show all", exact: true }).press("Enter");
+    await modalQueue.getByRole("button", { name: "Reading mode", exact: true }).press("Enter");
     await expect(modalQueue.getByRole("listitem")).toHaveCount(500);
   },
 );

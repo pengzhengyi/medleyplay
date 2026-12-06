@@ -62,6 +62,16 @@ const LIBRARY = [
   trackOf(3, "クジラ", { artist: "ルワン", album: "空想", album_artist: "Various" }),
 ];
 
+function enableAlbumWindowing() {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+}
+
 /** `LIBRARY`, with *Supercell*'s songs showing its cover, named `supercell`. */
 function withCovers(): Track[] {
   return LIBRARY.map((track) =>
@@ -343,35 +353,37 @@ describe("album contents stay current", () => {
   });
 
   it("remembers reading mode independently for an artist-filtered Albums route", () => {
+    enableAlbumWindowing();
     const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY });
     const { rerender } = render(<CurrentView {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show all albums" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reading mode" }));
 
     rerender(<CurrentView {...props} route={{ view: "albums", artist: "ryo" }} />);
-    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
     rerender(<CurrentView {...props} />);
 
-    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
   });
 
   it("resets the full-list reading mode when the Account changes on the same route", () => {
+    enableAlbumWindowing();
     const props = viewPropsOf({ route: { view: "albums" }, tracks: LIBRARY, accountId: 1 });
     const { rerender } = render(<CurrentView {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show all albums" }));
-    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+    fireEvent.click(screen.getByRole("button", { name: "Reading mode" }));
+    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
 
     rerender(<CurrentView {...props} accountId={2} />);
 
-    expect(screen.getByRole("button", { name: "Show all albums" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Reading mode" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );

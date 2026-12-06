@@ -52,7 +52,7 @@ describe("queue updates during playback", () => {
     render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} windowed />);
 
     expect(upNext()).toEqual(["Long Road"]);
-    expect(screen.queryByRole("button", { name: "Show all" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reading mode" })).not.toBeInTheDocument();
   });
 
   it("renders the initial range of a large queue before scroll geometry is observed", () => {
@@ -71,7 +71,9 @@ describe("queue updates during playback", () => {
     render(<QueuePanel player={player} tracks={tracks} sleep={sleepTimerOf()} windowed />);
 
     expect(screen.getByRole("button", { name: "Play Song 1 now" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show all" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Reading mode", pressed: false }),
+    ).toHaveAccessibleDescription(/browser Find and screen readers/);
     expect(upNext().length).toBeLessThan(40);
   });
 
@@ -400,11 +402,15 @@ describe("queue updates during playback", () => {
     rerender(<QueuePanel player={player} tracks={updated} sleep={sleep} />);
     const length = screen.getByText(/^1 song, 2 min, ending around/u);
     const before = length.textContent;
+    const lookup = vi.spyOn(updated, "get");
+
     rerender(<QueuePanel player={{ ...player, position: 130 }} tracks={updated} sleep={sleep} />);
 
     expect(upNext()).toEqual(["New Road"]);
     expect(length.textContent).not.toBe(before);
     expect(length).toHaveTextContent(/^1 song, 2 min, ending around/u);
+    expect(lookup).not.toHaveBeenCalled();
+    lookup.mockRestore();
     rerender(
       <QueuePanel
         player={{ ...player, status: { kind: "paused" } }}

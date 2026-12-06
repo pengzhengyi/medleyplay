@@ -938,9 +938,7 @@ function Albums({
   );
   return (
     <>
-      <ViewHeading title={t("Albums")} railNamed headingRef={heading}>
-        {albums.length > 0 && t("{{count}} albums", { count: albums.length })}
-      </ViewHeading>
+      <ViewHeading title={t("Albums")} railNamed headingRef={heading} />
       {albums.length > 0 && (
         <div className="play-all">
           <button

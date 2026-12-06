@@ -817,7 +817,7 @@ test("large album galleries skip offscreen cards while keeping all links reachab
   await serveLargeGallery(page);
 
   await page.goto("/#/albums");
-  await page.getByRole("button", { name: "Show all albums", exact: true }).click();
+  await page.getByRole("button", { name: "Reading mode", exact: true }).click();
   const albumList = page.getByRole("list", { name: "Albums" });
   const albumLinks = albumList.getByRole("link");
   await expect(albumLinks).toHaveCount(120);
@@ -842,7 +842,7 @@ test("large album galleries skip offscreen cards while keeping all links reachab
 
   // The link's shadow and focus outline extend outside its list item.
   await page.goto("/#/albums");
-  await expect(page.getByRole("button", { name: "Show all albums", exact: true })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Reading mode", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -929,7 +929,7 @@ for (const width of [1280, 390]) {
       expect(await links.count()).toBeLessThan(80);
     }
 
-    await page.getByRole("button", { name: "Show all albums", exact: true }).click();
+    await page.getByRole("button", { name: "Reading mode", exact: true }).click();
     await expect(links).toHaveCount(120);
     expect([...cards.values()].sort((a, b) => a.href.localeCompare(b.href))).toEqual(
       (await readCards()).sort((a, b) => a.href.localeCompare(b.href)),
@@ -945,7 +945,7 @@ test("windowed Albums tabs across missing rows and preserves native entry and ex
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
-  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
   await toggle.focus();
 
   for (let index = 1; index <= 120; index++) {
@@ -979,7 +979,7 @@ test("windowed Albums restores its anchor after Back and text-size changes", asy
   await page.locator('a.view-link[href="#/albums"]').click();
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
-  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  await page.getByRole("button", { name: "Reading mode", exact: true }).focus();
   for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
   const album = gallery.getByRole("link", { name: /Album 060/ });
   await expect(album).toBeFocused();
@@ -1041,8 +1041,14 @@ test("windowed Albums matches full-list geometry across responsive and text size
 }) => {
   await serveLargeGallery(page);
   await page.goto("/#/albums");
-  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
+  const count = page.getByText("120 albums", { exact: true });
   const gallery = page.getByRole("list", { name: "Albums" });
+  await page.getByRole("button", { name: "About reading mode" }).press("Enter");
+  await expect(page.getByRole("tooltip")).toContainText("browser Find and screen readers");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   const measure = () =>
     gallery.evaluate((element) => {
       const links = element.querySelectorAll("a");
@@ -1063,6 +1069,12 @@ test("windowed Albums matches full-list geometry across responsive and text size
         document.documentElement.style.fontSize = fontSize;
       }, size);
       await expect(gallery).toHaveClass("album-window");
+      const [label, button] = await Promise.all([count.boundingBox(), toggle.boundingBox()]);
+      if (!label || !button) throw new Error("Missing Albums summary");
+      expect(button.x).toBeGreaterThan(label.x + label.width);
+      expect(button.y).toBeLessThanOrEqual(label.y);
+      expect(button.y + button.height).toBeGreaterThanOrEqual(label.y + label.height);
+      expect(button.height).toBeGreaterThanOrEqual(44);
       await page.evaluate(
         () =>
           new Promise<void>((resolve) => {
@@ -1096,7 +1108,7 @@ test("windowed Albums retains focus after scrolling away and regrouping rows", a
   await serveLargeGallery(page);
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
-  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
   await expect(gallery).toHaveClass("album-window");
   await toggle.focus();
   for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
@@ -1171,7 +1183,7 @@ test("windowed Albums moves focus when a live update removes its album or the en
     document.dispatchEvent(new Event("fixture-tracks"));
   });
   await expect(page.getByRole("heading", { name: "Albums", exact: true })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Show all albums", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reading mode", exact: true })).toHaveCount(0);
 });
 
 test("windowed Albums cancels a pending Tab when focus moves to another control", async ({
@@ -1181,7 +1193,7 @@ test("windowed Albums cancels a pending Tab when focus moves to another control"
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
-  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
 
   const requested = await gallery.evaluate((list) => {
     const items = [...list.querySelectorAll<HTMLElement>("[aria-posinset]")];
@@ -1196,7 +1208,7 @@ test("windowed Albums cancels a pending Tab when focus moves to another control"
     link.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true }),
     );
-    document.querySelector<HTMLButtonElement>(".album-reading-mode button")?.focus();
+    document.querySelector<HTMLButtonElement>(".list-reading-toggle")?.focus();
     return Number(last?.getAttribute("aria-posinset")) + 1;
   });
 
@@ -1224,7 +1236,7 @@ test("windowed Albums refreshes metadata and lyrics before and after a card remo
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
-  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
   await toggle.focus();
   for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
   const track = tracks[30];
@@ -1289,7 +1301,7 @@ test("windowed Albums lets new scroll intent interrupt Back restoration", async 
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
-  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  await page.getByRole("button", { name: "Reading mode", exact: true }).focus();
   for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Album 060", exact: true })).toBeVisible();
@@ -1336,7 +1348,7 @@ test("windowed Albums retries a broken cover once per remount without a stationa
   });
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
-  const toggle = page.getByRole("button", { name: "Show all albums", exact: true });
+  const toggle = page.getByRole("button", { name: "Reading mode", exact: true });
   await expect(gallery).toHaveClass("album-window");
 
   for (let visit = 1; visit <= 3; visit++) {
@@ -1369,7 +1381,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await serveLargeGallery(page);
     await page.goto("/#/albums");
-    await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+    await page.getByRole("button", { name: "Reading mode", exact: true }).focus();
     for (let index = 0; index < 60; index++) await page.keyboard.press("Tab");
     const title = page.getByRole("list", { name: "Albums" }).locator(":focus .group-name");
 
@@ -1444,7 +1456,7 @@ test("windowed Albums preserves its anchor when the navigation rail changes widt
   await page.goto("/#/albums");
   const gallery = page.getByRole("list", { name: "Albums" });
   await expect(gallery).toHaveClass("album-window");
-  await page.getByRole("button", { name: "Show all albums", exact: true }).focus();
+  await page.getByRole("button", { name: "Reading mode", exact: true }).focus();
   for (let index = 0; index < 31; index++) await page.keyboard.press("Tab");
   const anchor = await gallery.evaluate((list) => {
     const before = document.querySelector(".top")?.getBoundingClientRect().bottom ?? 0;
@@ -1512,7 +1524,7 @@ test("windowed Albums translates mounted controls when another tab changes langu
 
   const gallery = page.getByRole("list", { name: "专辑", exact: true });
   await expect(gallery).toHaveClass("album-window");
-  await expect(page.getByRole("button", { name: "显示全部专辑", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "阅读模式", exact: true })).toBeVisible();
   await expect(gallery.getByRole("link").first()).toContainText("Album 001");
   await expect(gallery.getByRole("link").first()).toContainText("Artist 001");
   await expect(gallery.locator(".group-meta").first()).not.toContainText("song");
@@ -1571,7 +1583,7 @@ test("search result galleries do not apply offscreen gallery skipping", async ({
 test("large albums keep their layout when resized and text is enlarged", async ({ page }) => {
   await serveLargeGallery(page);
   await page.goto("/#/albums");
-  await page.getByRole("button", { name: "Show all albums", exact: true }).click();
+  await page.getByRole("button", { name: "Reading mode", exact: true }).click();
   const list = page.locator("ul.deferred-gallery");
   const links = list.getByRole("link");
   await expect(links).toHaveCount(120);
@@ -1616,7 +1628,7 @@ test.describe("large galleries on a phone", () => {
   test("skip offscreen cards and match responsive card height", async ({ page }) => {
     await serveLargeGallery(page);
     await page.goto("/#/albums");
-    await page.getByRole("button", { name: "Show all albums", exact: true }).click();
+    await page.getByRole("button", { name: "Reading mode", exact: true }).click();
 
     const albumLinks = page.getByRole("list", { name: "Albums" }).getByRole("link");
     await expect(albumLinks).toHaveCount(120);

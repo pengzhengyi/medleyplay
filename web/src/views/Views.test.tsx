@@ -8,7 +8,7 @@ import { App } from "../App";
 import { NO_LINKS, linksOf } from "../library/artistLinks";
 import { albumKey } from "../library/favoriteGroups";
 import { albumUnit } from "../library/playOrder";
-import { hrefOf } from "../routes";
+import { hrefOf, useRoute } from "../routes";
 import { FakeEventSource, stream } from "../testing/events";
 import {
   ALICE,
@@ -536,6 +536,52 @@ describe("album contents stay current", () => {
 });
 
 describe("artist contents stay current", () => {
+  it("keeps the artist editor open when a name-only page reloads after a rename", async () => {
+    const artistId = artistIdOf("Starlight Ensembles");
+    const credits = `/api/artists/${encodeURIComponent(artistId)}/credits`;
+    function ArtistPage({ written }: { readonly written: string }) {
+      const route = useRoute();
+      const tracks = [trackOf(1, "Intro", { artist: written, artist_ids: [artistId] })];
+      const names = {
+        names: [{ ...artistNameOf(written), artist_ids: [artistId] }],
+        artists: [],
+        profiles: {},
+        recommending: false,
+      };
+      return (
+        <CurrentView
+          {...viewPropsOf({ route, tracks, links: linksOf(names, tracks) })}
+          artistNames={{ names, reload: vi.fn() }}
+        />
+      );
+    }
+    history.replaceState(null, "", "/#/artist?name=Starlight+Ensembles");
+    serve({
+      [`GET ${credits}`]: { body: ["Starlight Ensembles"] },
+      [`POST ${credits}/preview`]: {
+        body: { songs: 1, as_artist: 1, as_album_artist: 0, revision: "a".repeat(64) },
+      },
+      [`POST ${credits}/rename`]: { status: 204 },
+    });
+    const { rerender } = render(<ArtistPage written="Starlight Ensembles" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Edit details" }));
+    await user.type(screen.getByRole("textbox", { name: "About" }), "Keep this draft.");
+    await user.click(screen.getByRole("button", { name: "Rename credits…" }));
+    const rename = within(screen.getByRole("dialog", { name: "Rename artist credits" }));
+    await user.type(
+      await rename.findByRole("textbox", { name: "New spelling" }),
+      "Starlight Ensemble",
+    );
+    await user.click(rename.getByRole("button", { name: "Review changes" }));
+    await user.click(await rename.findByRole("button", { name: "Rename credits" }));
+
+    rerender(<ArtistPage written="Starlight Ensemble" />);
+
+    expect(screen.getByRole("heading", { name: "Starlight Ensemble" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "About" })).toHaveValue("Keep this draft.");
+  });
+
   it.each(["artists", "search"] as const)(
     "updates names, counts and durations in the mounted %s list",
     async (view) => {

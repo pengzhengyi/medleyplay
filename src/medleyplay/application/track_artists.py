@@ -450,6 +450,36 @@ def _link_to_first(db: Session, key: str, written: str, now: datetime) -> None:
     db.flush()
 
 
+def retire_credit_binding(db: Session, written: str, artist_id: str, now: datetime) -> None:
+    """Remove an artist's unused spelling without taking it from another artist."""
+    key = artist_key(written)
+    active = _name_bindings(db, key)
+    if artist_id in active:
+        return
+    row = db.get(ArtistNameRow, (key, artist_id))
+    if row is None:
+        return
+    was_first = row == _first_of(db, key)
+    db.delete(row)
+    db.flush()
+    remaining = list(
+        db.scalars(
+            select(ArtistNameRow).where(ArtistNameRow.key == key).order_by(ArtistNameRow.position)
+        )
+    )
+    if was_first:
+        remaining.sort(key=lambda each: each.artist_id not in active)
+    for position, each in enumerate(remaining):
+        each.position = position
+    if was_first:
+        link = db.get(ArtistLinkRow, key)
+        if link is not None:
+            db.delete(link)
+        db.flush()
+        if active:
+            _link_to_first(db, key, written, now)
+
+
 def chosen_credits(db: Session, track_id: TrackId) -> tuple[Credit, ...] | None:
     """Return the artists the household chose for the song one by one, if it did."""
     row = db.get(TrackCreditsRow, track_id)

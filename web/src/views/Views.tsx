@@ -160,16 +160,6 @@ export interface ViewProps {
 export function CurrentView(given: ViewProps) {
   const t = useWords();
   const albumPositions = useMemo(() => new AlbumPositions(given.accountId), [given.accountId]);
-  // Search stays one view while its words change, so typing keeps what it has found; the
-  // Library stays one view while it shows a song asked for, then drops it from the address.
-  const key =
-    given.route.view === "search" ||
-    given.route.view === "library" ||
-    given.route.view === "downloads"
-      ? given.route.view
-      : given.route.view === "album"
-        ? hrefOf({ view: "album", artist: given.route.artist, name: given.route.name })
-        : JSON.stringify(given.route);
   const { tracks, links, playingId, nextId } = given;
   const artistNames = given.artistNames?.names;
   const profiles = useMemo(
@@ -178,6 +168,7 @@ export function CurrentView(given: ViewProps) {
   );
   const reader = useMemo(() => playingPageReader(tracks, links), [tracks, links]);
   const pages = useMemo(() => reader.prepare(playingId, nextId), [reader, playingId, nextId]);
+  const key = viewKey(given.route, profiles, links);
   const songs = reader.songs;
   const actions = useMemo(
     () => ({
@@ -198,6 +189,24 @@ export function CurrentView(given: ViewProps) {
       </LocalArtistProfiles>
     </>
   );
+}
+
+function viewKey(route: Route, profiles: ArtistProfiles, links: ArtistLinks | undefined): string {
+  switch (route.view) {
+    case "search":
+    case "library":
+    case "downloads":
+      return route.view;
+    case "album":
+      return hrefOf({ view: "album", artist: route.artist, name: route.name });
+    case "artist": {
+      const named = profiles.namedByRoute(route.name)?.artist_ids;
+      const id = route.id ?? ((named?.length ?? 0) <= 1 ? links?.idOf(route.name) : undefined);
+      return JSON.stringify({ view: route.view, name: route.name, id });
+    }
+    default:
+      return JSON.stringify(route);
+  }
 }
 
 /** The artist name most of `songs` write, or `undefined` for no songs. */
@@ -361,6 +370,16 @@ function viewOf(
                     artist={editable}
                     written={mostWritten(songs) ?? name}
                     onChanged={reload}
+                    onRenameCredits={
+                      route.id === undefined && libraryId !== undefined
+                        ? () => {
+                            navigate(
+                              { view: "artist", name: route.name, id: libraryId },
+                              { replace: true },
+                            );
+                          }
+                        : undefined
+                    }
                   />
                 )
               }

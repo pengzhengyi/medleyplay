@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rename credits** in **Edit artist** corrects a written artist or album artist
+  name across songs after you confirm the old name, new name, and song count.
+  The Library changes; your music files do not.
 - **Downloads** puts transfers, recovery, and saved audio on one page, with
   shortcuts to Bilibili search and storage settings. **Downloaded** shows
   the most recently saved audio first and keeps the usual track table controls.

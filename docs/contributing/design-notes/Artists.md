@@ -24,6 +24,7 @@
 - [Wikidata's names](#wikidatas-names)
 - [Wikidata's page and photo](#wikidatas-page-and-photo)
 - [What the household chooses](#what-the-household-chooses)
+- [Renaming a written credit](#renaming-a-written-credit)
 - [Pictures on Deezer](#pictures-on-deezer)
 - [What an AI model suggests for an artist](#what-an-ai-model-suggests-for-an-artist)
 - [The web client](#the-web-client)
@@ -341,8 +342,9 @@ nicknames such as *周董*, and Japanese and Korean names.
 
 ## What the household chooses
 
-An artist's songs keep their names as written; what the household chooses is kept
-on the artist, apart from what the sites said.
+The display name, note, and photo are kept on the artist. Saving these does not
+change the songs' credits. For a spelling correction, use
+[Rename credits](#renaming-a-written-credit).
 
 - **The name it is shown by,** up to 512 characters, in place of the name most of
   its songs write: in the Artists view, on its page, and in search, which finds it
@@ -358,6 +360,29 @@ on the artist, apart from what the sites said.
   is downloaded and becomes the household's photo.
 - **Only for an artist a site named,** as a linked name's is; any signed-in
   Account may choose, as any may edit a Track's details.
+
+## Renaming a written credit
+
+On an artist's page, **Edit details → Rename credits** corrects the name in the
+songs themselves. Choose the written credit and enter its new spelling. The
+preview shows the old and new spellings, the number of songs, and whether the
+change applies to **Artist**, **Album artist**, or both. Nothing changes until
+the user confirms. The page uses the Library artist ID during the rename so
+changing the written name does not close it. An artist credited only as an
+album artist has no artist page for this action; its credits can be changed in
+**Edit details** on a song.
+
+- **One name, one artist.** Only songs crediting that Library artist by the
+  selected name change. Other names and artists sharing the name stay
+  unchanged. The artist keeps its ID, favorites, and MusicBrainz link.
+- **Household values.** The new spelling is saved in the Library, not in file
+  tags or provider metadata. Clearing the household value brings back the
+  source spelling under the normal binding rules. Later imports are not renamed.
+- **All or none.** The server checks that the exact preview still matches and
+  writes the credits in one transaction. It refuses a conflicting artist
+  binding or link, combined credits, placeholders such as *Various Artists*, or
+  a split file or its songs. It also refuses a change that would move an
+  untouched credit to a different artist.
 
 ## Pictures on Deezer
 
@@ -633,6 +658,9 @@ not.
 | `POST /api/shared-names/forget` | Signed in | Forget that up to 500 names are kept as one |
 | `PUT /api/favorites/artists/{id}` | Signed in | Make one of the Library's artists, by id, your favorite, or not; answers with your favorites; 404 for no such artist |
 | `PUT /api/artists/{id}/details` | Signed in | Keep the name an artist is shown by and a note about it; an empty one is forgotten; 404 for an artist no site named |
+| `GET /api/artists/{id}/credits` | Signed in | The written credits that name this Library artist |
+| `POST /api/artists/{id}/credits/preview` | Signed in | Preview a change from `previous` to `replacement`; returns the number of songs, counts by role, and a `revision` without writing |
+| `POST /api/artists/{id}/credits/rename` | Signed in | Apply the same change with the confirmed `revision`; 204 on success, 409 for a stale preview or a conflict |
 | `PUT /api/artists/{id}/photo` | Signed in | Make the image in the body the household's photo of the artist; 413 past 10 MiB, 422 for no JPEG, PNG, or WebP image |
 | `DELETE /api/artists/{id}/photo` | Signed in | Drop the household's photo, so Wikidata's shows again |
 | `POST /api/artists/{id}/photo/cover` | Signed in | Make a cover already kept the household's photo of the artist; 404 for no such cover |

@@ -85,6 +85,187 @@ def test_a_profile_rename_refreshes_the_display_name_without_renaming_the_credit
     assert reset.json()["names"][0]["shown_as"] is None
 
 
+def test_confirming_a_credit_rename_rewrites_both_roles_without_changing_the_artist(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    song = _song_by(catalog, "Starlight Ensembles")
+    album_song = catalog.add_track(
+        SourceKey("library", "1/Music/Stranger.m4a"),
+        TrackDetails(
+            "Stranger", "The Lanterns", album="Harbor", album_artist="Starlight Ensembles"
+        ),
+    )
+    [artist_id] = client.get(f"/api/tracks/{song}").json()["artist_ids"]
+    path = f"/api/artists/{artist_id}"
+    client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": [song],
+            "values": {
+                "album_artist": "Starlight Ensembles",
+            },
+        },
+    )
+    client.put(f"{path}/details", json={"about": "A band from the coast."})
+    names_before = client.get("/api/artist-names")
+    change = {"previous": "Starlight Ensembles", "replacement": "Starlight Ensemble"}
+
+    names = client.get(f"{path}/credits")
+    preview = client.post(f"{path}/credits/preview", json=change)
+
+    assert names.json() == ["Starlight Ensembles"]
+    assert preview.status_code == 200
+    plan = preview.json()
+    assert (plan["songs"], plan["as_artist"], plan["as_album_artist"]) == (2, 1, 2)
+    assert client.get(f"/api/tracks/{song}").json()["artist"] == change["previous"]
+
+    applied = client.post(f"{path}/credits/rename", json={**change, "revision": plan["revision"]})
+
+    assert applied.status_code == 204
+    rebound = client.post(
+        "/api/tracks/details",
+        json={"track_ids": [song], "values": {"album_artist": "The Lanterns"}},
+    )
+    assert rebound.status_code == 200
+    assert client.get(f"/api/tracks/{song}").json()["artist_ids"] == [artist_id]
+    restored = client.post(
+        "/api/tracks/details",
+        json={"track_ids": [song], "values": {"album_artist": change["replacement"]}},
+    )
+    assert restored.status_code == 200
+    changed = client.get(f"/api/tracks/{song}").json()
+    assert (changed["artist"], changed["album_artist"], changed["artist_ids"]) == (
+        change["replacement"],
+        change["replacement"],
+        [artist_id],
+    )
+    album_only = client.get(f"/api/tracks/{album_song}").json()
+    assert (album_only["artist"], album_only["album_artist"]) == (
+        "The Lanterns",
+        change["replacement"],
+    )
+    after = client.get("/api/artist-names", headers={"If-None-Match": names_before.headers["etag"]})
+    assert after.status_code == 200
+    assert {row["name"] for row in after.json()["names"]} == {
+        change["replacement"],
+        "The Lanterns",
+    }
+    assert after.json()["profiles"][artist_id]["about"] == "A band from the coast."
+
+
+def test_a_credit_rename_requires_a_current_preview_and_does_not_merge_artists(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    song = _song_by(catalog, "Starlight Ensembles")
+    [artist_id] = client.get(f"/api/tracks/{song}").json()["artist_ids"]
+    path = f"/api/artists/{artist_id}/credits"
+    change = {"previous": "Starlight Ensembles", "replacement": "Starlight Ensemble"}
+    preview = client.post(f"{path}/preview", json=change)
+    assert preview.status_code == 200
+
+    another = _song_by(catalog, "Starlight Ensembles", title="High Tide")
+    refused = client.post(f"{path}/rename", json={**change, "revision": preview.json()["revision"]})
+    correct = _song_by(catalog, "Starlight Ensemble", title="Harbor Lights")
+    collision = client.post(f"{path}/preview", json=change)
+
+    assert refused.status_code == 409
+    assert collision.status_code == 409
+    assert [
+        client.get(f"/api/tracks/{each}").json()["artist"] for each in (song, another, correct)
+    ] == [change["previous"], change["previous"], change["replacement"]]
+
+
+def test_a_credit_rename_refuses_to_change_only_some_songs_with_the_same_credit(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    solo = _song_by(catalog, "The Band", title="Intro")
+    duet = _song_by(catalog, "The Band", title="Outro")
+    chosen = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": [duet],
+            "values": {},
+            "artists": [
+                {"written": "The Band", "role": "main"},
+                {"written": "The Lanterns", "role": "featured"},
+            ],
+        },
+    )
+    assert chosen.status_code == 200
+    [artist] = client.get(f"/api/tracks/{solo}").json()["artist_ids"]
+
+    refused = client.post(
+        f"/api/artists/{artist}/credits/preview",
+        json={"previous": "The Band", "replacement": "The Blue Band"},
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == (
+        "This credit is combined with other artists. Edit the song details instead."
+    )
+    assert client.get(f"/api/tracks/{solo}").json()["artist"] == "The Band"
+    assert client.get(f"/api/tracks/{duet}").json()["artist"] == "The Band feat. The Lanterns"
+
+
+def test_a_credit_rename_does_not_edit_a_split_file_or_its_inherited_credits(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    file = catalog.add_track(
+        SourceKey("library", "1/Music/Harbor.m4a"),
+        TrackDetails("Harbor", "The Band", album="Harbor", duration_ms=3_600_000),
+    )
+    split = client.put(
+        f"/api/tracks/{file}/songs",
+        json={
+            "rows": [
+                {"id": None, "start_ms": 0, "title": "Intro", "artist": ""},
+                {"id": None, "start_ms": 252_000, "title": "Outro", "artist": ""},
+            ]
+        },
+    )
+    assert split.status_code == 200
+    [artist] = client.get(f"/api/tracks/{file}").json()["artist_ids"]
+
+    refused = client.post(
+        f"/api/artists/{artist}/credits/preview",
+        json={"previous": "The Band", "replacement": "The Blue Band"},
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == (
+        "This credit is on a split file or one of its songs. Edit its details instead."
+    )
+    assert client.get(f"/api/tracks/{file}/songs").json() == split.json()
+
+
+@pytest.mark.parametrize(
+    ("previous", "replacement"),
+    [
+        ("The Band feat. The Lanterns", "The Blue Band"),
+        ("The Band", "Various Artists"),
+        ("The Band", "The Band feat. The Lanterns"),
+    ],
+)
+def test_a_credit_rename_requires_both_spellings_to_name_one_artist(
+    client: TestClient, catalog: CatalogService, previous: str, replacement: str
+) -> None:
+    set_up_as_alice(client)
+    song = _song_by(catalog, previous)
+    [artist] = client.get(f"/api/tracks/{song}").json()["artist_ids"]
+
+    refused = client.post(
+        f"/api/artists/{artist}/credits/preview",
+        json={"previous": previous, "replacement": replacement},
+    )
+
+    assert refused.status_code == 409
+    assert client.get(f"/api/tracks/{song}").json()["artist"] == previous
+
+
 def test_unlinked_artist_photo_is_served_without_changing_the_track_cover(
     client: TestClient, catalog: CatalogService
 ) -> None:

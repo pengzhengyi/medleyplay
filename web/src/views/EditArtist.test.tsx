@@ -72,6 +72,63 @@ afterEach(() => {
 });
 
 describe("editing an artist", () => {
+  it("rewrites the written credit only after reviewing and confirming it", async () => {
+    const path = "/api/artists/library-artist/credits";
+    const sent: unknown[] = [];
+    const revision = "a".repeat(64);
+    serve({
+      [`GET ${path}`]: { body: ["Starlight Ensembles"] },
+      [`POST ${path}/preview`]: {
+        body: { songs: 2, as_artist: 1, as_album_artist: 2, revision },
+      },
+      [`POST ${path}/rename`]: (body) => {
+        sent.push(body);
+        return { status: 204 };
+      },
+    });
+    const onChanged = vi.fn();
+    render(
+      <EditArtist
+        artist={{
+          libraryId: "library-artist",
+          known: undefined,
+          shown_as: "Another label",
+          about: null,
+          photo: null,
+        }}
+        written="Starlight Ensembles"
+        onChanged={onChanged}
+        onClose={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "About" }), "An unsaved note.");
+    await user.click(screen.getByRole("button", { name: "Rename credits…" }));
+    const rename = within(screen.getByRole("dialog", { name: "Rename artist credits" }));
+    await user.type(
+      await rename.findByRole("textbox", { name: "New spelling" }),
+      "Starlight Ensemble",
+    );
+    await user.click(rename.getByRole("button", { name: "Review changes" }));
+
+    expect(await rename.findByText(/2 songs/u)).toHaveTextContent("Starlight Ensembles");
+    expect(rename.getByText("Artist and Album artist")).toBeVisible();
+    expect(sent).toEqual([]);
+    await user.click(rename.getByRole("button", { name: "Back" }));
+    expect(sent).toEqual([]);
+    await user.click(rename.getByRole("button", { name: "Review changes" }));
+    await user.click(await rename.findByRole("button", { name: "Rename credits" }));
+
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalledOnce();
+    });
+    expect(sent).toEqual([
+      { previous: "Starlight Ensembles", replacement: "Starlight Ensemble", revision },
+    ]);
+    expect(screen.getByRole("dialog", { name: "Edit artist" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "About" })).toHaveValue("An unsaved note.");
+  });
+
   it("offers every name the artist goes by to be shown as, the songs' own first", () => {
     editing();
 

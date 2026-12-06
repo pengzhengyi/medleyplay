@@ -1,6 +1,6 @@
 /**
  * @file Editing what the household chooses for an artist: the name it is shown by, a
- * note about it, and its photo. The artist's songs keep their names as written.
+ * note about it, and its photo. Renaming a written credit is a separate, confirmed action.
  *
  * The name and the note are saved together; a photo is set or removed at once, as a
  * song's cover is. An empty name shows the artist as most of its songs write it, and
@@ -31,6 +31,7 @@ import { Hint } from "./Hint";
 import { Modal } from "./Modal";
 import { ArtistPhotoEditor } from "./ArtistPhotoEditor";
 import { PictureFrame } from "./PictureFrame";
+import { RenameArtistCredits } from "./RenameArtistCredits";
 
 /** The longest name an artist may be shown by, and the longest note about it. */
 const MAX_SHOWN_AS = 512;
@@ -191,11 +192,13 @@ export function EditArtist({
   written,
   onChanged,
   onClose,
+  onRenameCredits,
 }: {
   readonly artist: EditableArtist;
   readonly written: string;
   readonly onChanged: () => void;
   readonly onClose: () => void;
+  readonly onRenameCredits?: (() => void) | undefined;
 }) {
   const t = useWords();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -207,6 +210,7 @@ export function EditArtist({
   const [picturing, setPicturing] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [replacingPhoto, setReplacingPhoto] = useState(false);
+  const [renamingCredits, setRenamingCredits] = useState(false);
   const known = "libraryId" in artist ? artist.known : artist;
   const artistId = "libraryId" in artist ? artist.libraryId : artist.id;
   const photo = artist.photo ?? known?.photo ?? null;
@@ -307,6 +311,19 @@ export function EditArtist({
               )}
             </div>
             <div className="edit-artist-fields">
+              {"libraryId" in artist && (
+                <button
+                  type="button"
+                  className="secondary outline dialog-button edit-artist-ask-button"
+                  disabled={busy}
+                  onClick={() => {
+                    onRenameCredits?.();
+                    setRenamingCredits(true);
+                  }}
+                >
+                  {t("Rename credits…")}
+                </button>
+              )}
               {known !== undefined && (
                 <div className="edit-artist-ask">
                   {ai.failure !== "" && (
@@ -442,6 +459,20 @@ export function EditArtist({
           </footer>
         </div>
       </form>
+      {renamingCredits && (
+        <RenameArtistCredits
+          artistId={artistId}
+          written={written}
+          onClose={() => {
+            setRenamingCredits(false);
+          }}
+          onRenamed={() => {
+            setRenamingCredits(false);
+            onChanged();
+            if (!changed) dialog.current?.close();
+          }}
+        />
+      )}
     </Modal>
   );
 }
@@ -451,10 +482,12 @@ export function EditArtistButton({
   artist,
   written,
   onChanged,
+  onRenameCredits,
 }: {
   readonly artist: EditableArtist;
   readonly written: string;
   readonly onChanged: () => void;
+  readonly onRenameCredits?: (() => void) | undefined;
 }) {
   const t = useWords();
   const [open, setOpen] = useState(false);
@@ -477,6 +510,7 @@ export function EditArtistButton({
           artist={artist}
           written={written}
           onChanged={onChanged}
+          onRenameCredits={onRenameCredits}
           onClose={() => {
             setOpen(false);
           }}

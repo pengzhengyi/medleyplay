@@ -11,12 +11,13 @@ from fastapi import APIRouter, Path, Request, Response, status
 from pydantic import BaseModel, Field, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 
+from medleyplay.application.artist_credit_renames import CreditRename, CreditRenamePreview
 from medleyplay.application.artist_profiles import ArtistProfile
 from medleyplay.application.artists import MAX_LOOK_UP, ArtistName, KnownArtist
 from medleyplay.domain.artists import MAX_ABOUT, MAX_SHOWN_AS, LookUp
 from medleyplay.web.cached import NOT_MODIFIED
 from medleyplay.web.covers import image_in
-from medleyplay.web.deps import AnswersDep, ArtistsDep, SignedInAccount
+from medleyplay.web.deps import AnswersDep, ArtistsDep, EventsDep, SignedInAccount
 from medleyplay.web.limits import READS_ITS_OWN_LIMIT
 
 router = APIRouter(prefix="/api/artist-names", tags=["artists"])
@@ -206,6 +207,19 @@ class ArtistDetailsIn(BaseModel):
     about: Annotated[str, Field(max_length=MAX_ABOUT)] | None = None
 
 
+class CreditRenameIn(BaseModel):
+    """A written credit to preview under a different spelling."""
+
+    previous: _Name
+    replacement: _Name
+
+
+class ConfirmCreditRenameIn(CreditRenameIn):
+    """A credit rename with the revision shown in its preview."""
+
+    revision: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class UnlinkIn(BaseModel):
     """Forget the link of a name."""
 
@@ -272,6 +286,37 @@ def set_details(
 ) -> None:
     """Keep the name the artist is shown by, and a note about it; its songs keep theirs."""
     service.set_details(artist_id, shown_as=body.shown_as, about=body.about)
+
+
+@artists_router.get("/{artist_id}/credits")
+def artist_credits(artist_id: _ArtistId, _: SignedInAccount, service: ArtistsDep) -> list[str]:
+    """List the Library artist's written credits."""
+    return service.written_credits(artist_id)
+
+
+@artists_router.post("/{artist_id}/credits/preview")
+def preview_credit_rename(
+    artist_id: _ArtistId, body: CreditRenameIn, _: SignedInAccount, service: ArtistsDep
+) -> CreditRenamePreview:
+    """Preview a spelling change without changing any songs."""
+    return service.preview_credit_rename(
+        CreditRename.checked(artist_id, body.previous, body.replacement)
+    )
+
+
+@artists_router.post("/{artist_id}/credits/rename", status_code=status.HTTP_204_NO_CONTENT)
+def rename_credit(
+    artist_id: _ArtistId,
+    body: ConfirmCreditRenameIn,
+    _: SignedInAccount,
+    service: ArtistsDep,
+    events: EventsDep,
+) -> None:
+    """Rewrite the confirmed credit on every affected song, or on none."""
+    service.rename_credit(
+        CreditRename.checked(artist_id, body.previous, body.replacement), body.revision
+    )
+    events.publish_tracks()
 
 
 @artists_router.get("/{artist_id}/suggestion")

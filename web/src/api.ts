@@ -515,6 +515,13 @@ export interface ArtistName {
   readonly shown_as?: string | null;
 }
 
+export interface ArtistCreditRenamePreview {
+  readonly songs: number;
+  readonly as_artist: number;
+  readonly as_album_artist: number;
+  readonly revision: string;
+}
+
 /** Every artist name the Library shows, most Tracks first, and the artists they name. */
 export interface ArtistProfile {
   readonly shown_as: string | null;
@@ -1954,6 +1961,20 @@ export const api = {
     call<undefined>("PUT", `/api/artists/${encodeURIComponent(artistId)}/details`, {
       shown_as: shownAs,
       about,
+    }),
+  artistCredits: (artistId: string) =>
+    call<readonly string[]>("GET", `/api/artists/${encodeURIComponent(artistId)}/credits`),
+  previewArtistCreditRename: (artistId: string, previous: string, replacement: string) =>
+    call<ArtistCreditRenamePreview>(
+      "POST",
+      `/api/artists/${encodeURIComponent(artistId)}/credits/preview`,
+      { previous, replacement },
+    ),
+  renameArtistCredit: (artistId: string, previous: string, replacement: string, revision: string) =>
+    call<undefined>("POST", `/api/artists/${encodeURIComponent(artistId)}/credits/rename`, {
+      previous,
+      replacement,
+      revision,
     }),
   /** Make `image` the household's photo of an artist, in place of Wikidata's. */
   setArtistPhoto: (artistId: string, image: Blob) =>

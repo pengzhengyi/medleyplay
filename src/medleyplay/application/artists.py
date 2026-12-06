@@ -34,6 +34,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
 from medleyplay.application.ai import is_set_up, provider_named
+from medleyplay.application.artist_credit_renames import (
+    CreditRename,
+    CreditRenamePreview,
+    apply_credit_rename,
+    preview_credit_rename,
+    written_credits,
+)
 from medleyplay.application.artist_profiles import (
     ArtistProfile,
     edit_profile,
@@ -571,6 +578,24 @@ class ArtistService:
             suggestion=suggestion,
             failure=(failure_shown_to(latest, viewer) or None) if failed and latest else None,
         )
+
+    def written_credits(self, artist_id: str) -> list[str]:
+        """Return the written credits that name this Library artist."""
+        with self._units() as db:
+            return written_credits(db, artist_id)
+
+    def preview_credit_rename(self, rename: CreditRename) -> CreditRenamePreview:
+        """Read the songs a credit rename would change."""
+        with self._units() as db:
+            db.connection().exec_driver_sql("BEGIN")
+            return preview_credit_rename(db, rename)
+
+    def rename_credit(self, rename: CreditRename, revision: str) -> None:
+        """Rewrite a credit only if its confirmed preview still matches the Library."""
+        with self._units.begin() as db:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            apply_credit_rename(db, rename, revision, self._clock())
+        self._changed()
 
     def set_details(self, artist_id: str, *, shown_as: str | None, about: str | None) -> None:
         """Keep the name the household shows the artist by, and its note; empty forgets one.

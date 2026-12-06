@@ -24,8 +24,6 @@ import {
   ArrowLineDownIcon,
   ArrowLineUpIcon,
   ArrowUpIcon,
-  ArrowsInLineVerticalIcon,
-  ArrowsOutLineVerticalIcon,
   CaretRightIcon,
   CornersInIcon,
   CornersOutIcon,
@@ -37,6 +35,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
   createContext,
   memo,
@@ -60,9 +59,10 @@ import { useHistory } from "../player/useHistory";
 import type { SleepTimer } from "../player/useSleepTimer";
 import { useNow } from "../useNow";
 import { Cover } from "./Cover";
-import { ClearQuestion, HistoryClear, HistoryList } from "./HistoryPanel";
+import { ClearQuestion, HistoryLengthControl, HistoryList } from "./HistoryPanel";
 import { Hint } from "./Hint";
 import { KindMarkWithWords } from "./KindMark";
+import { QueueActionMenu, QueueTools } from "./QueueTools";
 import { QueueWindow, type QueueWindowItemProps } from "./QueueWindow";
 import type { QueueWindowRow } from "./queueWindowRows";
 import { SleepTimerMenu } from "./SleepTimerMenu";
@@ -96,9 +96,36 @@ type PlaceOf = (key: string) => { readonly place: number; readonly last: number 
 const QueuePlacesContext = createContext<PlaceOf>(() => undefined);
 const QueuePanelIdContext = createContext("queue");
 const QueueLengthContext = createContext("");
+const QueueActionsContext = createContext<Pick<
+  ComponentPropsWithRef<typeof QueueTools>,
+  "sleep" | "clear"
+> | null>(null);
+type SummaryControls = Omit<
+  ComponentPropsWithRef<typeof QueueTools>,
+  "sleep" | "clear" | "length" | "display"
+>;
 
 function QueueLength() {
-  return <p className="queue-length">{useContext(QueueLengthContext)}</p>;
+  const t = useWords();
+  const length = useContext(QueueLengthContext);
+  return length === "" ? (
+    <p className="empty">{t("Nothing queued. Add a Track from the list to play it later.")}</p>
+  ) : (
+    <p className="queue-length">{length}</p>
+  );
+}
+
+function QueueSummary({
+  controls,
+  display,
+}: {
+  readonly controls: SummaryControls;
+  readonly display?: ReactNode;
+}) {
+  const actions = useContext(QueueActionsContext);
+  return (
+    actions && <QueueTools {...controls} {...actions} length={<QueueLength />} display={display} />
+  );
 }
 
 function useQueueViewFit(minimized: boolean) {
@@ -125,19 +152,21 @@ function useQueueViewFit(minimized: boolean) {
         Number.parseFloat(style.paddingInlineEnd) -
         Number.parseFloat(style.columnGap) -
         buttons.getBoundingClientRect().width;
-      const narrow = full.getBoundingClientRect().width > room;
+      const narrow = window.innerWidth <= 640 || full.getBoundingClientRect().width > room;
       if (narrow === (full.getAttribute("aria-hidden") === "true")) return;
       restoreFocus.current = navigation.contains(document.activeElement);
       setFits(!narrow);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
-    observer.observe(full);
-    observer.observe(buttons);
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(header);
+    observer?.observe(full);
+    observer?.observe(buttons);
+    window.addEventListener("resize", measure);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
     };
   }, [minimized]);
 
@@ -165,9 +194,10 @@ export function QueuePanel({
   windowed = false,
   minimized = false,
   onResize,
+  onClose,
 }: {
   readonly player: Player;
-  /** The sleep timer, set from the panel's header. */
+  /** The sleep timer for this player. */
   readonly sleep: SleepTimer;
   readonly tracks: ReadonlyMap<number, Track>;
   /** The panel's id, for a second panel on the page such as Now Playing's. */
@@ -179,6 +209,7 @@ export function QueuePanel({
   readonly windowed?: boolean;
   readonly minimized?: boolean;
   readonly onResize?: () => void;
+  readonly onClose?: () => void;
 }) {
   const words = useWords();
   const locale = useFormattingLocale();
@@ -188,6 +219,12 @@ export function QueuePanel({
   const history = useHistory(tab === "history");
   // Whether History's Clear is asking once more.
   const [asking, setAsking] = useState(false);
+  const historyActions = useRef<HTMLButtonElement>(null);
+  const historyQuestion = useRef<HTMLButtonElement>(null);
+  const openingHistoryQuestion = useRef(false);
+  useLayoutEffect(() => {
+    if (asking) historyQuestion.current?.focus({ preventScroll: true });
+  }, [asking]);
   const entries = useMemo(() => upNext(player.queue), [player.queue]);
   const now = useNow();
   // The split files whose songs are folded away, by the file's id.
@@ -211,10 +248,27 @@ export function QueuePanel({
     });
   }, []);
   const foldAllLabel = allExpanded ? words("Collapse all") : words("Expand all");
-  const clearLabel = words("Clear Up next");
   const resizeLabel = words(minimized ? "Expand queue" : "Minimize queue");
   const canFoldAll = !minimized && showFoldAll && albums.length > 0;
-  const queueActionCount = 2 + Number(canFoldAll) + Number(onResize !== undefined);
+  const toggleAllGroups = useCallback(() => {
+    setFolded(allExpanded ? new Set(albums) : new Set());
+  }, [allExpanded, albums]);
+  const keepViewFocused = useCallback(() => {
+    const control =
+      view.current ?? tabs.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    control?.focus({ preventScroll: true });
+  }, [view, tabs]);
+  const tools = useMemo(
+    () => ({
+      fold: canFoldAll
+        ? { expanded: allExpanded, label: foldAllLabel, toggle: toggleAllGroups }
+        : undefined,
+      afterClear: keepViewFocused,
+      container: announceIn,
+      panelId: id,
+    }),
+    [canFoldAll, allExpanded, foldAllLabel, toggleAllGroups, keepViewFocused, announceIn, id],
+  );
   const lengthMs = useMemo(() => {
     if (minimized) return undefined;
     const durations = entries.map((entry) => tracks.get(entry.trackId)?.duration_ms);
@@ -296,62 +350,9 @@ export function QueuePanel({
               </div>
             )}
           </div>
-          <div
-            className="queue-actions"
-            ref={actions}
-            style={
-              minimized
-                ? undefined
-                : {
-                    minInlineSize: `min(100%, calc(${String(queueActionCount)} * var(--queue-action-target)))`,
-                  }
-            }
-          >
-            {tab === "queue" && (
-              <>
-                <SleepTimerMenu timer={sleep} container={announceIn} />
-                {canFoldAll && (
-                  <Hint name={foldAllLabel} keys={[]}>
-                    <button
-                      type="button"
-                      className="icon"
-                      aria-label={foldAllLabel}
-                      aria-controls={`${id}-queue`}
-                      onClick={() => {
-                        setFolded(allExpanded ? new Set(albums) : new Set());
-                      }}
-                    >
-                      {allExpanded ? (
-                        <ArrowsInLineVerticalIcon aria-hidden />
-                      ) : (
-                        <ArrowsOutLineVerticalIcon aria-hidden />
-                      )}
-                    </button>
-                  </Hint>
-                )}
-                <Hint name={clearLabel} keys={[]}>
-                  <button
-                    type="button"
-                    className="icon"
-                    aria-label={clearLabel}
-                    onClick={() => {
-                      if (usesSelect) view.current?.focus();
-                      player.clear();
-                    }}
-                    disabled={entries.length === 0}
-                  >
-                    <XIcon aria-hidden />
-                  </button>
-                </Hint>
-              </>
-            )}
-            {!minimized && tab === "history" && (
-              <HistoryClear
-                history={history}
-                onAsk={() => {
-                  setAsking(true);
-                }}
-              />
+          <div className="queue-actions" ref={actions}>
+            {minimized && tab === "queue" && (
+              <SleepTimerMenu timer={sleep} container={announceIn} />
             )}
             {onResize !== undefined && (
               <Hint name={resizeLabel} keys={[]}>
@@ -370,6 +371,18 @@ export function QueuePanel({
                 </button>
               </Hint>
             )}
+            {onClose !== undefined && (
+              <Hint name={words("Close Up next")} keys={[]}>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={words("Close Up next")}
+                  onClick={onClose}
+                >
+                  <XIcon aria-hidden />
+                </button>
+              </Hint>
+            )}
           </div>
         </header>
         <div className="queue-body" id={`${id}-body`}>
@@ -379,11 +392,41 @@ export function QueuePanel({
               id={`${id}-history`}
               aria-labelledby={usesSelect ? undefined : `${id}-history-tab`}
             >
+              {!minimized && (
+                <div className="queue-tools">
+                  <HistoryLengthControl history={history} />
+                  <QueueActionMenu
+                    label={words("More History actions")}
+                    container={announceIn}
+                    triggerRef={historyActions}
+                    onCloseAutoFocus={(event) => {
+                      if (!openingHistoryQuestion.current) return;
+                      openingHistoryQuestion.current = false;
+                      if (!historyQuestion.current) return;
+                      event.preventDefault();
+                      historyQuestion.current.focus({ preventScroll: true });
+                    }}
+                  >
+                    <Menu.Item
+                      className="track-menu-item queue-clear-action"
+                      disabled={!history.plays?.length}
+                      onSelect={() => {
+                        openingHistoryQuestion.current = true;
+                        setAsking(true);
+                      }}
+                    >
+                      {words("Clear History")}
+                    </Menu.Item>
+                  </QueueActionMenu>
+                </div>
+              )}
               {asking && (
                 <ClearQuestion
                   history={history}
+                  keepRef={historyQuestion}
                   onDone={() => {
                     setAsking(false);
+                    historyActions.current?.focus({ preventScroll: true });
                   }}
                 />
               )}
@@ -399,39 +442,43 @@ export function QueuePanel({
               onSongAction={() => view.current?.focus()}
             />
           ) : (
-            <div
-              role={usesSelect ? undefined : "tabpanel"}
-              id={`${id}-queue`}
-              aria-labelledby={usesSelect ? undefined : `${id}-queue-tab`}
+            <QueueActionsContext
+              value={{ sleep, clear: entries.length === 0 ? undefined : player.clear }}
             >
-              {entries.length === 0 ? (
-                <p className="empty">
-                  {words("Nothing queued. Add a Track from the list to play it later.")}
-                </p>
-              ) : (
-                <QueueLengthContext
-                  value={formatQueueLength(entries.length, lengthMs, ending, {
-                    locale,
-                    t: words,
-                  })}
+              <QueueLengthContext
+                value={
+                  entries.length === 0
+                    ? ""
+                    : formatQueueLength(entries.length, lengthMs, ending, { locale, t: words })
+                }
+              >
+                <div
+                  role={usesSelect ? undefined : "tabpanel"}
+                  id={`${id}-queue`}
+                  aria-labelledby={usesSelect ? undefined : `${id}-queue-tab`}
                 >
-                  <QueueContents
-                    entries={entries}
-                    rows={rows}
-                    tracks={tracks}
-                    folded={folded}
-                    onFold={fold}
-                    playAt={player.playAt}
-                    move={player.move}
-                    remove={player.remove}
-                    announceIn={announceIn}
-                    windowed={windowed}
-                    showAll={showAll}
-                    onShowAllChange={setShowAll}
-                  />
-                </QueueLengthContext>
-              )}
-            </div>
+                  {entries.length === 0 ? (
+                    <QueueSummary controls={tools} />
+                  ) : (
+                    <QueueContents
+                      entries={entries}
+                      rows={rows}
+                      tracks={tracks}
+                      folded={folded}
+                      onFold={fold}
+                      playAt={player.playAt}
+                      move={player.move}
+                      remove={player.remove}
+                      announceIn={announceIn}
+                      windowed={windowed}
+                      showAll={showAll}
+                      onShowAllChange={setShowAll}
+                      tools={tools}
+                    />
+                  )}
+                </div>
+              </QueueLengthContext>
+            </QueueActionsContext>
           )}
         </div>
       </section>
@@ -508,6 +555,7 @@ const QueueContents = memo(function QueueContents({
   windowed,
   showAll,
   onShowAllChange,
+  tools,
 }: {
   readonly entries: readonly Entry[];
   readonly rows: readonly Row[];
@@ -518,6 +566,7 @@ const QueueContents = memo(function QueueContents({
   readonly windowed: boolean;
   readonly showAll: boolean;
   readonly onShowAllChange: (showAll: boolean) => void;
+  readonly tools: SummaryControls;
 } & Pick<Player, "playAt" | "move" | "remove">) {
   const words = useWords();
   const panelId = useContext(QueuePanelIdContext);
@@ -758,7 +807,7 @@ const QueueContents = memo(function QueueContents({
           {windowed ? (
             <QueueWindow
               rows={displayRows}
-              length={<QueueLength />}
+              renderSummary={(display) => <QueueSummary controls={tools} display={display} />}
               renderRow={renderRow}
               listRef={list}
               focusRequest={finishedMove}
@@ -786,7 +835,7 @@ const QueueContents = memo(function QueueContents({
             />
           ) : (
             <>
-              <QueueLength />
+              <QueueSummary controls={tools} />
               <ol ref={list}>{displayRows.map((_, index) => renderRow(index))}</ol>
             </>
           )}

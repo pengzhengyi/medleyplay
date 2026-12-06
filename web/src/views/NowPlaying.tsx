@@ -318,6 +318,10 @@ export function NowPlaying({
                     announceIn={inside}
                     showFoldAll
                     windowed={windowedQueue}
+                    onClose={() => {
+                      upNextButton.current?.focus({ preventScroll: true });
+                      onToggleQueue();
+                    }}
                   />
                 </div>
               )}

@@ -27,10 +27,14 @@ test("History lists a song played, plays it again, and clears once asked twice",
   await history.getByRole("button", { name: "Play Alpha, 5 min ago" }).first().click();
   await expect(player(page).getByText("Alpha", { exact: true })).toBeVisible();
 
-  await queuePanel(page).getByRole("button", { name: "Clear" }).click();
-  await queuePanel(page)
-    .getByRole("group", { name: "Clear History" })
-    .getByRole("button", { name: "Clear" })
-    .click();
+  const more = queuePanel(page).getByRole("button", { name: "More History actions" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Clear History" }).click();
+  const confirmation = queuePanel(page).getByRole("group", { name: "Clear History" });
+  await expect(confirmation.getByRole("button", { name: "Keep" })).toBeFocused();
+  await more.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await confirmation.getByRole("button", { name: "Clear" }).click();
   await expect(history.getByText(/^Nothing played yet\./u)).toBeVisible();
 });

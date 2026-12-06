@@ -41,7 +41,7 @@
 - **The interactive lookup is an Account's Job.** Submitting it keeps only the
   video or short link and its part number. A refresh or server restart does not
   lose the lookup. **Downloads → Action needed** lists the Account's unfinished
-  choices under **Awaiting your choice**, including failures. *Choose parts*
+  choices under **Awaiting your choice**, including failures. **Review**
   opens the saved result without asking the site again.
   Closing the dialog keeps the result; adding the chosen parts or explicitly
   dismissing the lookup removes it. Looking up a video never adds a Track.

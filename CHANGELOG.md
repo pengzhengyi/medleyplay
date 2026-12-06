@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Use **Continue in background** to leave a Bilibili lookup without leaving
+  the page or starting a download. The **Downloads** badge counts open
+  lookups. Review the saved result under **Action needed**.
 - **Rename credits** in **Edit artist** corrects a written artist or album artist
   name across songs after you confirm the old name, new name, and song count.
   The Library changes; your music files do not.

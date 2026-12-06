@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.accounts import AccountService
+from medleyplay.application.catalog import CatalogService
 from medleyplay.application.events import Events
 from medleyplay.application.mode import ModeService
 from medleyplay.domain.jobs import JobState
@@ -18,6 +19,7 @@ from medleyplay.web.app import create_app
 from medleyplay.web.deps import SESSION_COOKIE, Services
 from tests.conftest import TEST_HOST
 from tests.support.api import add_bob, set_up_as_alice, sign_in
+from tests.support.factories import SourceKeyFactory, TrackDetailsFactory
 from tests.support.fakes import FakeClock, FakeInternet, FakeNetwork
 from tests.support.jobs import Jobs, running_jobs
 from tests.support.programs import EchoJob
@@ -230,6 +232,32 @@ def test_a_browser_hears_when_a_change_of_the_settings_may_change_the_tracks(
         data = next(lines)
 
     assert data == "data: {}"
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_saving_an_album_name_tells_other_pages_to_read_the_saved_tracks(
+    events_client: TestClient, hub: Events, catalog: CatalogService, method: str
+) -> None:
+    set_up_as_alice(events_client)
+    track = catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song())
+    path = "/api/tracks/details" if method == "POST" else f"/api/tracks/{track}/details"
+    body: dict[str, object] = {"values": {"album": "Renamed album"}}
+    if method == "POST":
+        body["track_ids"] = [track]
+
+    with events_client.stream("GET", "/api/events") as stream:
+        lines = stream.iter_lines()
+        _ready(lines)
+        _next_mode(lines)
+        saved = events_client.request(method, path, json=body)
+        hub.publish_mode()
+        for line in lines:
+            if line in {"event: tracks", "event: mode"}:
+                break
+
+    assert saved.status_code == 200
+    assert line == "event: tracks"
+    assert events_client.get(f"/api/tracks/{track}").json()["album"] == "Renamed album"
 
 
 def test_a_member_hears_another_accounts_job_fail_without_why(

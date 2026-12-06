@@ -317,6 +317,12 @@ no router package.
   artist opens by the id of the Library's artist, headed by the name most of its
   songs write; with no id, or one no song is bound to any more, by the name, so
   `#/artist?name=…` links made before ids still open.
+- **An open album follows its songs** when the Library update moves all of them
+  from the old album to one named album. Saving an album name or artist tells
+  all open windows to read the Library again. Each window replaces the old
+  address in its history. If songs still belong to the old album, it stays
+  open. If an album that was shown loses all its songs and there is no single
+  destination, the window returns to Albums.
 - **Artists are the artist field as written:** `初音ミク/米津玄師` is an artist
   of its own, since splitting names on a separator guesses wrong as often as
   right. Names that differ only in case or width are one artist. A blank artist

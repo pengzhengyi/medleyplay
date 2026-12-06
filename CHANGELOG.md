@@ -1093,6 +1093,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An open album page follows its songs to the new name after a rename, even
+  when the edit comes from another window. If its songs split into different
+  albums and none remain, the page returns to Albums.
+
 - Add or replace an artist photo and edit the artist's display name and note
   without linking the artist to MusicBrainz first. Album covers stay unchanged.
 

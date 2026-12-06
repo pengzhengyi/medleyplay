@@ -93,7 +93,7 @@ describe("the Library", () => {
     expect(before.filter((call) => call.startsWith("GET /api/enrichers/"))).toEqual([]);
   });
 
-  it("asks for the Tracks again when the event stream reconnects, not when it first opens", async () => {
+  it("reconciles the Tracks on first ready and again after reconnecting", async () => {
     const { calls } = serve(signedIn([trackOf(1, "Intro")]));
     const { result } = renderHook(() => useLibrary(vi.fn()));
     await waitFor(() => {
@@ -103,13 +103,15 @@ describe("the Library", () => {
     act(() => {
       stream().send("ready");
     });
-    expect(asked(calls)).toBe(1);
+    await waitFor(() => {
+      expect(asked(calls)).toBe(2);
+    });
     act(() => {
       stream().send("ready");
     });
 
     await waitFor(() => {
-      expect(asked(calls)).toBe(2);
+      expect(asked(calls)).toBe(3);
     });
   });
 
@@ -1254,6 +1256,37 @@ describe("favorite artists and albums", () => {
 });
 
 describe("the Downloads under way", () => {
+  it.each(["succeeded", "failed"] as const)(
+    "refreshes active jobs and the catalog when a download %s before the stream first became ready",
+    async (outcome) => {
+      let active = true;
+      const original = trackOf(9, "Night Drive");
+      const finished =
+        outcome === "succeeded"
+          ? { ...original, downloaded: true }
+          : { ...original, download_failed: true, download_failure_job_id: 509 };
+      serve({
+        ...signedIn([original]),
+        "GET /api/tracks": () => ({ body: [active ? original : finished] }),
+        "GET /api/downloads": () => ({ body: active ? [downloadUnderWayOf(9)] : [] }),
+      });
+      const { result } = renderHook(() => useLibrary(vi.fn()));
+      await waitFor(() => {
+        expect(result.current.downloading).toHaveLength(1);
+      });
+
+      active = false;
+      act(() => {
+        stream().send("ready");
+      });
+
+      await waitFor(() => {
+        expect(result.current.downloading).toEqual([]);
+        expect(result.current.tracks.get(9)).toEqual(finished);
+      });
+    },
+  );
+
   it("asks for the Tracks again when a Download is for a song not read yet, as one just added is", async () => {
     let reads = 0;
     const { calls } = serve({

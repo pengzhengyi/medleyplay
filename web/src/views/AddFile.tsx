@@ -7,7 +7,7 @@
  */
 
 import { UploadSimpleIcon } from "@phosphor-icons/react";
-import { type SubmitEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { ApiError, type Track, type TrackDownload } from "../api";
 import { formatBytes } from "../format";
@@ -73,6 +73,8 @@ export function AddFile({
 }) {
   const t = useWords();
   const locale = useFormattingLocale();
+  const replacementHelp = useId();
+  const fileError = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<TrackDownload | undefined>(undefined);
   const [file, setFile] = useState<File | undefined>(undefined);
@@ -152,85 +154,94 @@ export function AddFile({
         onClose();
       }}
     >
-      <form className="card" onSubmit={(event) => void send(event)}>
-        <h2 id="add-file-title">{t("Add the file for “{{title}}”", { title: track.title })}</h2>
-        {state?.status === "failed" && (
-          <p className="add-file-why" role="status">
-            {t("The download failed: {{detail}}", { detail: downloadFailureOf(state.message, t) })}
-          </p>
-        )}
-        {state?.status === "unavailable" && (
-          <p className="add-file-why" role="status">
-            {downloadFailureOf(state.message, t)}
-          </p>
-        )}
-        {state?.status === "downloaded" && state.backend === "manual" && (
-          <p className="add-file-why" role="status">
-            {t("This Track has a file you added. Adding another replaces it.")}
-          </p>
-        )}
-        <p className="add-file-explain">
-          {t(
-            "Choose an audio file for this Track. It replaces any file it has, and stops its download.",
+      <form className="card dialog-layout" onSubmit={(event) => void send(event)}>
+        <div className="dialog-body">
+          <h2 id="add-file-title">{t("Add the file for “{{title}}”", { title: track.title })}</h2>
+          {state?.status === "failed" && (
+            <p className="add-file-why" role="status">
+              {t("The download failed: {{detail}}", {
+                detail: downloadFailureOf(state.message, t),
+              })}
+            </p>
           )}
-        </p>
-        <label className="file-picker">
-          {t("File")}
-          <input
-            type="file"
-            className="file-input"
-            accept={ACCEPTED}
-            disabled={uploading}
-            onChange={(event) => {
-              setFile(event.currentTarget.files?.[0]);
-              setFailure(undefined);
-            }}
-          />
-        </label>
-        {progress !== undefined && (
-          <div className="upload-progress">
-            <progress
-              max={Math.max(1, progress.total)}
-              value={progress.sent}
-              aria-label={t("Upload progress")}
-              aria-valuetext={progressText}
-            />
-            <span>{progressText}</span>
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => {
-                stopping.current?.abort();
+          {state?.status === "unavailable" && (
+            <p className="add-file-why" role="status">
+              {downloadFailureOf(state.message, t)}
+            </p>
+          )}
+          {state?.status === "downloaded" && state.backend === "manual" && (
+            <p className="add-file-why" role="status">
+              {t("This Track has a file you added. Adding another replaces it.")}
+            </p>
+          )}
+          <label className="file-picker">
+            {t("File")}
+            <input
+              type="file"
+              className="file-input"
+              accept={ACCEPTED}
+              disabled={uploading}
+              aria-describedby={failure === undefined ? undefined : fileError}
+              onChange={(event) => {
+                setFile(event.currentTarget.files?.[0]);
+                setFailure(undefined);
               }}
+            />
+          </label>
+          {failure !== undefined && (
+            <p id={fileError} className="error" role="alert">
+              {uploadError(failure.cause, t)}
+            </p>
+          )}
+          {state !== undefined && <OtherWays kind={state.kind} link={state.link} open />}
+          {loadError !== undefined && failure === undefined && (
+            <p className="hint" role="status">
+              {t(
+                "Could not read the download status. You can still add an audio file. {{detail}}",
+                {
+                  detail: loadError,
+                },
+              )}
+            </p>
+          )}
+        </div>
+        <div className="dialog-actions">
+          <p id={replacementHelp} className="add-file-explain">
+            {t("Adding a file replaces any existing file and stops its download.")}
+          </p>
+          {progress !== undefined && (
+            <div className="upload-progress">
+              <progress
+                max={Math.max(1, progress.total)}
+                value={progress.sent}
+                aria-label={t("Upload progress")}
+                aria-valuetext={progressText}
+              />
+              <span>{progressText}</span>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  stopping.current?.abort();
+                }}
+              >
+                {t("Stop")}
+              </button>
+            </div>
+          )}
+          <footer className="dialog-buttons">
+            <button
+              type="submit"
+              className="dialog-button"
+              disabled={file === undefined || uploading}
+              aria-busy={uploading}
+              aria-describedby={replacementHelp}
             >
-              {t("Stop")}
+              <UploadSimpleIcon weight="bold" aria-hidden />
+              {t("Add")}
             </button>
-          </div>
-        )}
-        {state !== undefined && <OtherWays kind={state.kind} link={state.link} open />}
-        {loadError !== undefined && failure === undefined && (
-          <p className="hint" role="status">
-            {t("Could not read the download status. You can still add an audio file. {{detail}}", {
-              detail: loadError,
-            })}
-          </p>
-        )}
-        {failure !== undefined && (
-          <p className="error" role="alert">
-            {uploadError(failure.cause, t)}
-          </p>
-        )}
-        <footer className="dialog-buttons">
-          <button
-            type="submit"
-            className="dialog-button"
-            disabled={file === undefined || uploading}
-            aria-busy={uploading}
-          >
-            <UploadSimpleIcon weight="bold" aria-hidden />
-            {t("Add")}
-          </button>
-        </footer>
+          </footer>
+        </div>
       </form>
     </Modal>
   );

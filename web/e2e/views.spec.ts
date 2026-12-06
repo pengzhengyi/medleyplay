@@ -204,25 +204,22 @@ for (const width of [320, 390, 1280]) {
 
 /** Give Alpha two separate credits and an album on the test server's read-only track response. */
 async function giveAlphaCredits(page: Page, artists: readonly string[] = ["Adele", "Sia"]) {
-  await page.route("**/api/tracks", async (route) => {
-    const response = await route.fetch();
-    const tracks = (await response.json()) as Track[];
-    await route.fulfill({
-      response,
-      json: tracks.map((track) =>
-        track.title === "Alpha"
-          ? {
-              ...track,
-              artist: artists.join(", "),
-              artists,
-              artist_ids: [],
-              album: "Duet",
-              album_artist: "",
-            }
-          : track,
-      ),
-    });
-  });
+  const response = await page.request.get("/api/tracks");
+  expect(response.ok()).toBe(true);
+  const tracks = (await response.json()) as Track[];
+  const credited = tracks.map((track) =>
+    track.title === "Alpha"
+      ? {
+          ...track,
+          artist: artists.join(", "),
+          artists,
+          artist_ids: [],
+          album: "Duet",
+          album_artist: "",
+        }
+      : track,
+  );
+  await page.route("**/api/tracks", (route) => route.fulfill({ json: credited }));
 }
 
 test("the device and account are read while the Library script loads", async ({ page }) => {

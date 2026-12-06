@@ -18,8 +18,8 @@ export function VideoLookups({
   const t = useWords();
   if (!rows.length) return null;
   return (
-    <section aria-label={t("Video lookups")}>
-      <h3>{t("Video lookups")}</h3>
+    <section aria-label={t("Awaiting your choice")}>
+      <h3>{t("Awaiting your choice")}</h3>
       <ul className="video-lookups">
         {rows.map((row) => (
           <LookupRow key={row.id} row={row} {...actions} />

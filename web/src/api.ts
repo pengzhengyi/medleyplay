@@ -2279,7 +2279,8 @@ export const api = {
     call<Track>("PUT", `/api/tracks/${String(trackId)}/rating`, { rating }),
   playback: (trackId: number) =>
     call<PlaybackAnswer>("POST", `/api/tracks/${String(trackId)}/playback`),
-  job: (jobId: number) => call<Job>("GET", `/api/jobs/${String(jobId)}`),
+  job: (jobId: number) =>
+    call<Job & { readonly requested_by: number | null }>("GET", `/api/jobs/${String(jobId)}`),
   recordPlay: (playId: string, trackId: number, playedAt: string, listenedMs?: number) =>
     call<Track>("PUT", `/api/plays/${playId}`, {
       track_id: trackId,

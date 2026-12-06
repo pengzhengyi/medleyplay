@@ -277,324 +277,244 @@ export function LyricsEditor({
   const unstamped = lines.filter((line) => line.at_ms === null).length;
 
   return (
-    <section className="lyrics-editor" aria-labelledby={controls.headingId}>
-      <header className="lyrics-editor-head">
-        <button type="button" className="songs-back" disabled={busy} onClick={controls.onBack}>
-          <CaretLeftIcon weight="bold" aria-hidden />
-          {t(controls.backLabel ?? "Details")}
-        </button>
-        <h2 id={controls.headingId} className="songs-title" tabIndex={-1}>
-          {t("Lyrics")}
-        </h2>
-        {(shown !== undefined || dirty) && (
-          <small
-            className={shown?.origin === "household" ? "detail-origin yours" : "detail-origin"}
-          >
-            {dirty ? t("Unsaved draft") : t(shown == null ? "None yet" : FROM[shown.origin])}
-          </small>
+    <section className="lyrics-editor dialog-layout" aria-labelledby={controls.headingId}>
+      <div className="dialog-body">
+        <header className="lyrics-editor-head">
+          <button type="button" className="songs-back" disabled={busy} onClick={controls.onBack}>
+            <CaretLeftIcon weight="bold" aria-hidden />
+            {t(controls.backLabel ?? "Details")}
+          </button>
+          <div className="lyrics-editor-heading">
+            <h2 id={controls.headingId} className="songs-title" tabIndex={-1}>
+              {t("Lyrics")}
+            </h2>
+            {(shown !== undefined || dirty) && (
+              <small
+                className={shown?.origin === "household" ? "detail-origin yours" : "detail-origin"}
+              >
+                {dirty ? t("Unsaved draft") : t(shown == null ? "None yet" : FROM[shown.origin])}
+              </small>
+            )}
+          </div>
+        </header>
+        {shown === undefined && readFailure === "" && (
+          <p className="hint" role="status" aria-busy="true">
+            {t("Reading the lyrics…")}
+          </p>
         )}
-      </header>
-      {shown === undefined && readFailure === "" && (
-        <p className="hint" role="status" aria-busy="true">
-          {t("Reading the lyrics…")}
-        </p>
-      )}
-      <div className="lyrics-editor-modes" role="group" aria-label={t("Edit as")}>
-        <button
-          type="button"
-          className="lyrics-mode"
-          aria-pressed={mode === "text"}
-          disabled={busy}
-          onClick={() => {
-            setMode("text");
-          }}
-        >
-          {t("Text")}
-        </button>
-        <button
-          type="button"
-          className="lyrics-mode"
-          aria-pressed={syncing}
-          disabled={busy || instrumental || draft.trim() === ""}
-          title={draft.trim() === "" ? t("Write or paste the lyrics first") : undefined}
-          onClick={() => {
-            setSyncLines(draft);
-            setMode("sync");
-          }}
-        >
-          {t("Sync to the song")}
-        </button>
-        {song !== undefined && (
+        <div className="lyrics-editor-modes" role="group" aria-label={t("Edit as")}>
           <button
             type="button"
             className="lyrics-mode"
-            aria-pressed={mode === "find"}
-            aria-describedby={findHelpId}
+            aria-pressed={mode === "text"}
             disabled={busy}
             onClick={() => {
-              setMode("find");
+              setMode("text");
             }}
           >
-            {t("Find")}
+            {t("Text")}
           </button>
+          <button
+            type="button"
+            className="lyrics-mode"
+            aria-pressed={syncing}
+            disabled={busy || instrumental || draft.trim() === ""}
+            title={draft.trim() === "" ? t("Write or paste the lyrics first") : undefined}
+            onClick={() => {
+              setSyncLines(draft);
+              setMode("sync");
+            }}
+          >
+            {t("Sync to the song")}
+          </button>
+          {song !== undefined && (
+            <button
+              type="button"
+              className="lyrics-mode"
+              aria-pressed={mode === "find"}
+              aria-describedby={findHelpId}
+              disabled={busy}
+              onClick={() => {
+                setMode("find");
+              }}
+            >
+              {t("Find")}
+            </button>
+          )}
+        </div>
+        {song !== undefined && (
+          <p id={findHelpId} className="hint">
+            {t(FIND_HELP)}
+          </p>
         )}
-      </div>
-      {song !== undefined && (
-        <p id={findHelpId} className="hint">
-          {t(FIND_HELP)}
-        </p>
-      )}
-      {mode === "find" && song !== undefined && search !== "ready" ? (
-        <section className="lyrics-finder" aria-label={t("Find lyrics")}>
-          {search === "checking" ? (
-            <p className="hint" role="status" aria-busy="true">
-              {t("Checking lyric search preference…")}
-            </p>
-          ) : (
-            <>
-              <p>{t("Find lyrics for “{{title}}”?", { title: song.title })}</p>
-              <button
-                type="button"
-                className="dialog-button"
-                aria-describedby={findHelpId}
-                onClick={() => {
-                  setSearch("ready");
-                }}
-              >
-                {t("Match lyrics")}
-              </button>
-            </>
-          )}
-        </section>
-      ) : mode === "find" && song !== undefined ? (
-        <LyricsFinder
-          song={song}
-          busy={busy}
-          onUse={(option) => {
-            editDraft();
-            setDraft(option.text);
-            setInstrumental(option.instrumental);
-            setTaken(option);
-            setMode("text");
-          }}
-        />
-      ) : !syncing ? (
-        <div className="lyrics-editor-text">
-          <label className="lyrics-editor-label" htmlFor={textId}>
-            {t("Lyrics, as LRC or plain text")}
-          </label>
-          <p className="hint">
-            {t(
-              "Paste plain text or add an LRC timestamp at the start of each line, as in [00:12.34]. Saved lyrics take priority over the other sources.",
+        {mode === "find" && song !== undefined && search !== "ready" ? (
+          <section className="lyrics-finder" aria-label={t("Find lyrics")}>
+            {search === "checking" ? (
+              <p className="hint" role="status" aria-busy="true">
+                {t("Checking lyric search preference…")}
+              </p>
+            ) : (
+              <>
+                <p>{t("Find lyrics for “{{title}}”?", { title: song.title })}</p>
+                <button
+                  type="button"
+                  className="dialog-button"
+                  aria-describedby={findHelpId}
+                  onClick={() => {
+                    setSearch("ready");
+                  }}
+                >
+                  {t("Match lyrics")}
+                </button>
+              </>
             )}
-          </p>
-          {taken !== undefined && (
-            <p className="lyrics-editor-taken" role="status">
-              {t("From “{{title}}” on {{site}}. Save to keep them.", {
-                title: taken.title,
-                site: LYRICS_SITE_NAMES[taken.provider],
-              })}
-            </p>
-          )}
-          <p className={conversionUndo === undefined ? "visually-hidden" : "hint"} role="status">
-            {conversionUndo === undefined
-              ? ""
-              : t("Converted to Simplified Chinese. Save to keep the change.")}
-          </p>
-          {currentConversion !== undefined && "failed" in currentConversion && (
-            <p className="hint" role="alert">
-              {t("Could not load Chinese conversion. The draft is unchanged.")}
-            </p>
-          )}
-          <textarea
-            id={textId}
-            rows={14}
-            value={draft}
-            disabled={instrumental || busy}
-            placeholder={t("[00:12.34]A line, at the time it is sung\nOr every line, as written")}
-            onCompositionStart={() => {
-              setComposingText(true);
-            }}
-            onCompositionEnd={() => {
-              setComposingText(false);
-            }}
-            onBlur={() => {
-              setComposingText(false);
-            }}
-            onChange={(event) => {
+          </section>
+        ) : mode === "find" && song !== undefined ? (
+          <LyricsFinder
+            song={song}
+            busy={busy}
+            onUse={(option) => {
               editDraft();
-              setTaken(undefined);
-              setDraft(event.currentTarget.value);
+              setDraft(option.text);
+              setInstrumental(option.instrumental);
+              setTaken(option);
+              setMode("text");
             }}
           />
-          <div className="lyrics-editor-tools">
-            <Hints>
-              <Hint
-                name={t(instrumental ? "Unmark as instrumental" : "Mark this song as instrumental")}
-                keys={[]}
-              >
-                <button
-                  type="button"
-                  className="icon lyrics-instrumental"
-                  aria-pressed={instrumental}
-                  disabled={busy}
-                  onClick={() => {
-                    editDraft();
-                    setInstrumental(!instrumental);
-                  }}
+        ) : !syncing ? (
+          <div className="lyrics-editor-text">
+            <label className="lyrics-editor-label" htmlFor={textId}>
+              {t("Lyrics")}
+            </label>
+            {taken !== undefined && (
+              <p className="lyrics-editor-taken" role="status">
+                {t("From “{{title}}” on {{site}}. Save to keep them.", {
+                  title: taken.title,
+                  site: LYRICS_SITE_NAMES[taken.provider],
+                })}
+              </p>
+            )}
+            <p className={conversionUndo === undefined ? "visually-hidden" : "hint"} role="status">
+              {conversionUndo === undefined
+                ? ""
+                : t("Converted to Simplified Chinese. Save to keep the change.")}
+            </p>
+            {currentConversion !== undefined && "failed" in currentConversion && (
+              <p className="hint" role="alert">
+                {t("Could not load Chinese conversion. The draft is unchanged.")}
+              </p>
+            )}
+            <textarea
+              id={textId}
+              rows={14}
+              value={draft}
+              disabled={instrumental || busy}
+              placeholder={t("LRC: [00:12.34]A line, at the time it is sung\nOr paste plain text")}
+              onCompositionStart={() => {
+                setComposingText(true);
+              }}
+              onCompositionEnd={() => {
+                setComposingText(false);
+              }}
+              onBlur={() => {
+                setComposingText(false);
+              }}
+              onChange={(event) => {
+                editDraft();
+                setTaken(undefined);
+                setDraft(event.currentTarget.value);
+              }}
+            />
+            <div className="lyrics-editor-tools">
+              <Hints>
+                <Hint
+                  name={t(
+                    instrumental ? "Unmark as instrumental" : "Mark this song as instrumental",
+                  )}
+                  keys={[]}
                 >
-                  <GuitarIcon weight={instrumental ? "fill" : "regular"} aria-hidden />
-                  <span className="lyrics-instrumental-label">{t("Instrumental")}</span>
-                </button>
-              </Hint>
-              {(simplified !== undefined || conversionUndo !== undefined) && (
-                <Hint name={t(conversionLabel)} keys={[]}>
                   <button
                     type="button"
-                    className="icon"
-                    aria-label={t(conversionLabel)}
-                    disabled={conversionDisabled}
-                    onClick={convertOrUndo}
+                    className="icon lyrics-instrumental"
+                    aria-pressed={instrumental}
+                    disabled={busy}
+                    onClick={() => {
+                      editDraft();
+                      setInstrumental(!instrumental);
+                    }}
                   >
-                    {conversionUndo === undefined ? (
-                      <span className="lyrics-conversion-mark" aria-hidden="true" />
-                    ) : (
-                      <ArrowCounterClockwiseIcon aria-hidden />
-                    )}
+                    <GuitarIcon weight={instrumental ? "fill" : "regular"} aria-hidden />
+                    <span className="lyrics-instrumental-label">{t("Instrumental")}</span>
                   </button>
                 </Hint>
-              )}
-            </Hints>
+                {(simplified !== undefined || conversionUndo !== undefined) && (
+                  <Hint name={t(conversionLabel)} keys={[]}>
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={t(conversionLabel)}
+                      disabled={conversionDisabled}
+                      onClick={convertOrUndo}
+                    >
+                      {conversionUndo === undefined ? (
+                        <span className="lyrics-conversion-mark" aria-hidden="true" />
+                      ) : (
+                        <ArrowCounterClockwiseIcon aria-hidden />
+                      )}
+                    </button>
+                  </Hint>
+                )}
+              </Hints>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div
-          ref={syncList}
-          className="lyrics-sync"
-          tabIndex={-1}
-          // Space stamps the next line wherever focus is in the list, rather than pressing a button.
-          onKeyDown={(event) => {
-            if (!busy && event.key === " " && !composing(event.nativeEvent)) {
-              event.preventDefault();
-              stampNow();
-            }
-          }}
-        >
-          <div className="lyrics-sync-bar">
-            <button
-              type="button"
-              className="icon"
-              aria-label={t("Play from the start")}
-              title={t("Play from the start")}
-              onClick={player.start}
-            >
-              <SkipBackIcon weight="bold" aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="icon"
-              aria-label={t(player.current && player.playing ? "Pause" : "Play")}
-              disabled={!player.current}
-              onClick={player.toggle}
-            >
-              {player.current && player.playing ? (
-                <PauseIcon weight="fill" aria-hidden />
-              ) : (
-                <PlayIcon weight="fill" aria-hidden />
-              )}
-            </button>
-            <span className="lyrics-sync-time">
-              {player.current ? formatTime(player.seconds) : t("Not playing")}
-            </span>
-            <span className="lyrics-sync-shift">
+        ) : (
+          <div
+            ref={syncList}
+            className="lyrics-sync"
+            tabIndex={-1}
+            // Space stamps the next line wherever focus is in the list, rather than pressing a button.
+            onKeyDown={(event) => {
+              if (!busy && event.key === " " && !composing(event.nativeEvent)) {
+                event.preventDefault();
+                stampNow();
+              }
+            }}
+          >
+            <div className="lyrics-sync-bar">
               <button
                 type="button"
                 className="icon"
-                aria-label={t("Every line a tenth of a second earlier")}
-                title={t("Every line a tenth of a second earlier")}
-                disabled={busy}
-                onClick={() => {
-                  change(shifted(lines, -NUDGE_MS));
-                }}
+                aria-label={t("Play from the start")}
+                title={t("Play from the start")}
+                onClick={player.start}
               >
-                <MinusIcon aria-hidden />
+                <SkipBackIcon weight="bold" aria-hidden />
               </button>
               <button
                 type="button"
                 className="icon"
-                aria-label={t("Every line a tenth of a second later")}
-                title={t("Every line a tenth of a second later")}
-                disabled={busy}
-                onClick={() => {
-                  change(shifted(lines, NUDGE_MS));
-                }}
+                aria-label={t(player.current && player.playing ? "Pause" : "Play")}
+                disabled={!player.current}
+                onClick={player.toggle}
               >
-                <PlusIcon aria-hidden />
+                {player.current && player.playing ? (
+                  <PauseIcon weight="fill" aria-hidden />
+                ) : (
+                  <PlayIcon weight="fill" aria-hidden />
+                )}
               </button>
-            </span>
-            <button
-              type="button"
-              className="dialog-button"
-              disabled={busy || !player.current || cursor >= lines.length}
-              title={t("Stamp the next line at the time played (Space)")}
-              onClick={stampNow}
-            >
-              {t("Stamp")}
-            </button>
-          </div>
-          <p className="lyrics-sync-hint">
-            {t(
-              player.current
-                ? "Press Space as each line starts. Press a line to stamp it next."
-                : "Play the song from the start, then press Space as each line starts.",
-            )}
-          </p>
-          <ol className="lyrics-sync-lines">
-            {lines.map((line, index) => (
-              <li
-                // Lines may repeat, as a chorus does; their places tell them apart.
-                key={`${String(index)}-${line.text}`}
-                className={index === cursor ? "lyrics-sync-line next" : "lyrics-sync-line"}
-                aria-current={index === cursor ? "step" : undefined}
-              >
-                <button
-                  type="button"
-                  className="lyrics-sync-at"
-                  aria-label={
-                    line.at_ms === null
-                      ? t("{{line}}: not stamped", { line: line.text || t("A pause") })
-                      : t("Play from {{time}}", { time: lrcTime(line.at_ms) })
-                  }
-                  disabled={line.at_ms === null || !player.current}
-                  onClick={() => {
-                    if (line.at_ms !== null) {
-                      player.seek(line.at_ms / 1000);
-                    }
-                  }}
-                >
-                  {line.at_ms === null ? "--:--.--" : lrcTime(line.at_ms).slice(1, -1)}
-                </button>
-                <button
-                  type="button"
-                  className="lyrics-sync-text"
-                  onClick={() => {
-                    setCursor(index);
-                  }}
-                >
-                  {line.text || "♪"}
-                </button>
+              <span className="lyrics-sync-time">
+                {player.current ? formatTime(player.seconds) : t("Not playing")}
+              </span>
+              <span className="lyrics-sync-shift">
                 <button
                   type="button"
                   className="icon"
-                  aria-label={t("{{line}} a tenth of a second earlier", {
-                    line: line.text || t("The pause"),
-                  })}
-                  title={t("{{line}} a tenth of a second earlier", {
-                    line: line.text || t("The pause"),
-                  })}
-                  disabled={busy || line.at_ms === null}
+                  aria-label={t("Every line a tenth of a second earlier")}
+                  title={t("Every line a tenth of a second earlier")}
+                  disabled={busy}
                   onClick={() => {
-                    change(nudged(lines, index, -NUDGE_MS));
+                    change(shifted(lines, -NUDGE_MS));
                   }}
                 >
                   <MinusIcon aria-hidden />
@@ -602,61 +522,144 @@ export function LyricsEditor({
                 <button
                   type="button"
                   className="icon"
-                  aria-label={t("{{line}} a tenth of a second later", {
-                    line: line.text || t("The pause"),
-                  })}
-                  title={t("{{line}} a tenth of a second later", {
-                    line: line.text || t("The pause"),
-                  })}
-                  disabled={busy || line.at_ms === null}
+                  aria-label={t("Every line a tenth of a second later")}
+                  title={t("Every line a tenth of a second later")}
+                  disabled={busy}
                   onClick={() => {
-                    change(nudged(lines, index, NUDGE_MS));
+                    change(shifted(lines, NUDGE_MS));
                   }}
                 >
                   <PlusIcon aria-hidden />
                 </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-      {syncing && unstamped > 0 && (
-        <p className="lyrics-sync-hint" role="status">
-          {t("lyrics_unstamped", { count: unstamped })}
-        </p>
-      )}
-      {readFailure !== "" && (
-        <p className="error" role="alert">
-          {t("Could not read the lyrics: {{detail}}", { detail: readFailure })}
-        </p>
-      )}
-      {writeFailure !== undefined && (
-        <p className="error" role="alert">
-          {lyricWriteError(writeFailure.cause, t)}
-        </p>
-      )}
-      <footer className="dialog-buttons">
-        {shown?.origin === "household" && (
+              </span>
+              <button
+                type="button"
+                className="dialog-button"
+                disabled={busy || !player.current || cursor >= lines.length}
+                title={t("Stamp the next line at the time played (Space)")}
+                onClick={stampNow}
+              >
+                {t("Stamp")}
+              </button>
+            </div>
+            <p className="lyrics-sync-hint">
+              {t(
+                player.current
+                  ? "Press Space as each line starts. Press a line to stamp it next."
+                  : "Play the song from the start, then press Space as each line starts.",
+              )}
+            </p>
+            <ol className="lyrics-sync-lines">
+              {lines.map((line, index) => (
+                <li
+                  // Lines may repeat, as a chorus does; their places tell them apart.
+                  key={`${String(index)}-${line.text}`}
+                  className={index === cursor ? "lyrics-sync-line next" : "lyrics-sync-line"}
+                  aria-current={index === cursor ? "step" : undefined}
+                >
+                  <button
+                    type="button"
+                    className="lyrics-sync-at"
+                    aria-label={
+                      line.at_ms === null
+                        ? t("{{line}}: not stamped", { line: line.text || t("A pause") })
+                        : t("Play from {{time}}", { time: lrcTime(line.at_ms) })
+                    }
+                    disabled={line.at_ms === null || !player.current}
+                    onClick={() => {
+                      if (line.at_ms !== null) {
+                        player.seek(line.at_ms / 1000);
+                      }
+                    }}
+                  >
+                    {line.at_ms === null ? "--:--.--" : lrcTime(line.at_ms).slice(1, -1)}
+                  </button>
+                  <button
+                    type="button"
+                    className="lyrics-sync-text"
+                    onClick={() => {
+                      setCursor(index);
+                    }}
+                  >
+                    {line.text || "♪"}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={t("{{line}} a tenth of a second earlier", {
+                      line: line.text || t("The pause"),
+                    })}
+                    title={t("{{line}} a tenth of a second earlier", {
+                      line: line.text || t("The pause"),
+                    })}
+                    disabled={busy || line.at_ms === null}
+                    onClick={() => {
+                      change(nudged(lines, index, -NUDGE_MS));
+                    }}
+                  >
+                    <MinusIcon aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={t("{{line}} a tenth of a second later", {
+                      line: line.text || t("The pause"),
+                    })}
+                    title={t("{{line}} a tenth of a second later", {
+                      line: line.text || t("The pause"),
+                    })}
+                    disabled={busy || line.at_ms === null}
+                    onClick={() => {
+                      change(nudged(lines, index, NUDGE_MS));
+                    }}
+                  >
+                    <PlusIcon aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+        {syncing && unstamped > 0 && (
+          <p className="lyrics-sync-hint" role="status">
+            {t("lyrics_unstamped", { count: unstamped })}
+          </p>
+        )}
+        {readFailure !== "" && (
+          <p className="error" role="alert">
+            {t("Could not read the lyrics: {{detail}}", { detail: readFailure })}
+          </p>
+        )}
+      </div>
+      <div className="dialog-actions">
+        {writeFailure !== undefined && (
+          <p className="error" role="alert">
+            {lyricWriteError(writeFailure.cause, t)}
+          </p>
+        )}
+        <footer className="dialog-buttons">
+          {shown?.origin === "household" && (
+            <button
+              type="button"
+              className="secondary outline dialog-button"
+              disabled={busy}
+              title={t("Remove your saved lyrics now and show the next available source")}
+              onClick={() => void act(forget)}
+            >
+              {t("Remove yours")}
+            </button>
+          )}
           <button
             type="button"
-            className="secondary outline dialog-button"
-            disabled={busy}
-            title={t("Remove your saved lyrics now and show the next available source")}
-            onClick={() => void act(forget)}
+            className="dialog-button"
+            disabled={busy || (!instrumental && draft.trim() === "")}
+            aria-busy={busy}
+            onClick={() => void act(() => save(instrumental ? "" : draft, instrumental))}
           >
-            {t("Remove yours")}
+            {t("Save lyrics")}
           </button>
-        )}
-        <button
-          type="button"
-          className="dialog-button"
-          disabled={busy || (!instrumental && draft.trim() === "")}
-          aria-busy={busy}
-          onClick={() => void act(() => save(instrumental ? "" : draft, instrumental))}
-        >
-          {t("Save lyrics")}
-        </button>
-      </footer>
+        </footer>
+      </div>
     </section>
   );
 }

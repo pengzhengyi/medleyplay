@@ -208,6 +208,7 @@ export function SongsEditor({
   const lyricsDialog = useRef<HTMLDialogElement>(null);
   const lyricsEntry = useRef<HTMLButtonElement | null>(null);
   const lyricsHeading = useId();
+  const removalWarning = useId();
   const closeLyrics = () => lyricsDialog.current?.close();
   const [typing, setTyping] = useState(false);
   // The songs the list typed comes to, once it checks clean.
@@ -803,392 +804,404 @@ export function SongsEditor({
     </Modal>
   );
   const listForm = (
-    <form className="songs-panel" onSubmit={save}>
-      <SongsHeading
-        id={headingId}
-        title={t(split ? "Songs" : "Split into songs")}
-        album={album.title}
-        back={
-          <button type="button" className="songs-back" onClick={onBack} disabled={busy}>
-            <CaretLeftIcon weight="bold" aria-hidden />
-            {t("Details")}
-          </button>
-        }
-      />
-      {songs === undefined && error === "" && (
-        <p className="empty" role="status">
-          {t("Reading the songs…")}
-        </p>
-      )}
-      {songs !== undefined && (
-        <>
-          {songs.needs_check && (
-            <p className="songs-note">
-              {t("The file's length changed since it was split; check where each song starts.")}
-            </p>
-          )}
-          <div className="songs-fill">
-            <button
-              type="button"
-              className={typing ? "fill-button on" : "fill-button"}
-              aria-label={t("Fill from a list")}
-              aria-pressed={typing}
-              disabled={busy || snapping}
-              title={t("Type or paste the songs as a list")}
-              onClick={() => {
-                setTyping((open) => !open);
-              }}
-            >
-              <TextAlignLeftIcon aria-hidden /> {t("List")}
+    <form className="songs-panel dialog-layout" onSubmit={save}>
+      <div className="dialog-body">
+        <SongsHeading
+          id={headingId}
+          title={t(split ? "Songs" : "Split into songs")}
+          album={album.title}
+          back={
+            <button type="button" className="songs-back" onClick={onBack} disabled={busy}>
+              <CaretLeftIcon weight="bold" aria-hidden />
+              {t("Details")}
             </button>
-            {songs.found.map((list, index) => (
-              <button
-                key={index}
-                type="button"
-                className="fill-button"
-                disabled={busy}
-                aria-label={t("Fill from the video's {{songs}}", {
-                  songs: songCount(list.length, t),
-                })}
-                title={t("The {{songs}} the video's details list", {
-                  songs: songCount(list.length, t),
-                })}
-                onClick={() => {
-                  setTyping(false);
-                  fill(list, "video");
-                }}
-              >
-                <OriginTag origin="video" full="From the video" /> {list.length}
-              </button>
-            ))}
-            <span className="ai-split">
-              <button
-                type="button"
-                className="fill-button ai-button"
-                data-status={aiStatus}
-                onContextMenu={(event) => {
-                  if (!noAi && !thinking && !busy) {
-                    event.preventDefault();
-                    setTyping(false);
-                    setNoting(true);
-                  }
-                }}
-                disabled={busy}
-                aria-disabled={noAi}
-                aria-label={t(
-                  thinking ? "Stop asking the AI" : fromAi ? "Ask the AI again" : "Fill with AI",
-                )}
-                aria-expanded={fromAi && !thinking ? noting : undefined}
-                aria-busy={thinking}
-                title={
-                  thinking
-                    ? t("Stop asking the AI")
-                    : fromAi
-                      ? t("Ask the AI again, with a note if you like")
-                      : songs.suggested.length > 0
-                        ? t("The {{songs}} {{model}} suggested", {
-                            songs: songCount(songs.suggested.length, t),
-                            model: songs.suggested_by?.model ?? t("the AI"),
-                          })
-                        : ai.can
-                          ? t("Ask the AI for the songs")
-                          : aiSetUp.missing
-                            ? aiSetUp.why
-                            : t("The AI can't be asked about this file now")
-                }
-                onClick={() => {
-                  if (thinking) {
-                    stopAi();
-                    return;
-                  }
-                  if (noAi) {
-                    return;
-                  }
-                  setTyping(false);
-                  if (fromAi) {
-                    setNoting((open) => !open);
-                  } else if (songs.suggested.length > 0) {
-                    fill(songs.suggested, "ai", songs.suggested_by?.model);
-                  } else {
-                    askAi();
-                  }
-                }}
-              >
-                {thinking ? (
-                  <CircleNotchIcon className="spin" aria-hidden />
-                ) : (
-                  <SparkleIcon aria-hidden />
-                )}{" "}
-                AI
-                {aiStatus !== undefined && <span className="ai-status" aria-hidden />}
-              </button>
-              <button
-                ref={noteToggle}
-                type="button"
-                className="fill-button ai-note-toggle"
-                disabled={busy || thinking}
-                aria-disabled={noAi}
-                aria-label={t("Ask AI with a note")}
-                title={t("Ask AI with a note")}
-                aria-expanded={noting}
-                aria-controls={notePanel}
-                onClick={() => {
-                  if (!noAi) {
-                    setTyping(false);
-                    setNoting((open) => !open);
-                  }
-                }}
-              >
-                <CaretDownIcon weight="bold" aria-hidden />
-              </button>
-            </span>
-            {noAi && <AiSetUpHint newTab />}
-            <button
-              type="button"
-              className="fill-button"
-              disabled={busy || snapping}
-              aria-disabled={tooFewToSnap}
-              aria-label={t("Snap the starts to the gaps in the audio")}
-              aria-busy={snapping}
-              title={t(
-                tooFewToSnap
-                  ? "Add two songs or more to snap their starts"
-                  : "Move each start to the gap in the audio nearest it, within half a minute",
-              )}
-              onClick={() => {
-                if (!tooFewToSnap) {
-                  void snap();
-                }
-              }}
-            >
-              {snapping ? (
-                <CircleNotchIcon className="spin" aria-hidden />
-              ) : (
-                <WaveformIcon aria-hidden />
-              )}{" "}
-              {t("Snap")}
-            </button>
-            <AlbumLyricsMatch {...lyricsMatch} />
-            <span className="songs-fill-note" role="status">
-              {thinking ? t("Asking the AI…") : said(fillNote, t)}
-            </span>
-            {beforeSnap !== undefined && !snapping && (
-              <button
-                type="button"
-                className="link-button"
-                disabled={busy}
-                onClick={() => {
-                  setRows(beforeSnap);
-                  setSnapped(new Set());
-                  setBeforeSnap(undefined);
-                  setFillNote("The starts are back where they were.");
-                }}
-              >
-                {t("Undo")}
-              </button>
-            )}
-          </div>
-          {noting && (
-            <div id={notePanel}>
-              <AiNotePanel
-                ask="songs"
-                onAsk={(note) => {
-                  if (note === "") {
-                    askAi();
-                  } else {
-                    askAi(note);
-                  }
-                }}
-                onClose={() => {
-                  setNoting(false);
-                  noteToggle.current?.focus();
-                }}
-              />
-            </div>
-          )}
-          {disagree !== null && <p className="songs-note songs-doubt">{disagree}</p>}
-          {typing && (
-            <div inert={busy}>
-              <LazyPart doing="Opening the list…">
-                <ListEditor.Component
-                  initial={listTextOf(rows)}
-                  check={(text) => check(album.id, text)}
-                  artists={artists}
-                  onListed={setListed}
-                />
-              </LazyPart>
-            </div>
-          )}
-          <audio
-            ref={holdAudio}
-            className="songs-audio"
-            controls
-            preload="metadata"
-            hidden={!heard || typing}
-          />
-          {/* On the page while empty, so a screen reader hears what it comes to say. */}
-          <p className="songs-note songs-audio-note" role="status">
-            {said(audioNote, t)}
+          }
+        />
+        {songs === undefined && error === "" && (
+          <p className="empty" role="status">
+            {t("Reading the songs…")}
           </p>
-          <div hidden={typing}>
-            {doubts.few && rows.length > 1 && (
-              <p className="songs-note songs-doubt">
-                <WarningIcon weight="bold" aria-hidden />
-                {t("{{length}}: an album this long usually has more, so a song may be missing.", {
-                  length: formatLength(rows.length, songs.length_ms ?? 0, t),
-                })}
+        )}
+        {songs !== undefined && (
+          <>
+            {songs.needs_check && (
+              <p className="songs-note">
+                {t("The file's length changed since it was split; check where each song starts.")}
               </p>
             )}
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              modifiers={MODIFIERS}
-              accessibility={{
-                announcements,
-                screenReaderInstructions: { draggable: t(INSTRUCTIONS) },
-              }}
-              onDragStart={() => {
-                setDragging(true);
-              }}
-              onDragEnd={(event) => {
-                setDragging(false);
-                drop(event);
-              }}
-              onDragCancel={() => {
-                setDragging(false);
-              }}
-            >
-              <SortableContext
-                items={rows.map((row) => row.key)}
-                strategy={verticalListSortingStrategy}
+            <div className="songs-fill">
+              <button
+                type="button"
+                className={typing ? "fill-button on" : "fill-button"}
+                aria-label={t("Fill from a list")}
+                aria-pressed={typing}
+                disabled={busy || snapping}
+                title={t("Type or paste the songs as a list")}
+                onClick={() => {
+                  setTyping((open) => !open);
+                }}
               >
-                <ol className="song-rows">
-                  {rows.map((row, index) => (
-                    <SongRow
-                      key={row.key}
-                      row={row}
-                      lyricsMatch={row.trackId === null ? undefined : lyricResults.get(row.trackId)}
-                      onLyrics={(button) => {
-                        audio.current?.pause();
-                        lyricsEntry.current = button;
-                        setLyricsTrack(row.trackId);
-                      }}
-                      place={index + 1}
-                      first={index === 0}
-                      disabled={busy}
-                      last={index === rows.length - 1}
-                      heard={heard}
-                      long={doubts.long.has(index) ? lengthOf(index) : undefined}
-                      snapped={snapped.has(row.key)}
-                      playing={playing?.key === row.key ? playing.mode : undefined}
-                      onChange={(field, value) => {
-                        change(row.key, field, value);
-                        if (field === "artist") {
-                          setOffering(row.key);
+                <TextAlignLeftIcon aria-hidden /> {t("List")}
+              </button>
+              {songs.found.map((list, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  className="fill-button"
+                  disabled={busy}
+                  aria-label={t("Fill from the video's {{songs}}", {
+                    songs: songCount(list.length, t),
+                  })}
+                  title={t("The {{songs}} the video's details list", {
+                    songs: songCount(list.length, t),
+                  })}
+                  onClick={() => {
+                    setTyping(false);
+                    fill(list, "video");
+                  }}
+                >
+                  <OriginTag origin="video" full="From the video" /> {list.length}
+                </button>
+              ))}
+              <span className="ai-split">
+                <button
+                  type="button"
+                  className="fill-button ai-button"
+                  data-status={aiStatus}
+                  onContextMenu={(event) => {
+                    if (!noAi && !thinking && !busy) {
+                      event.preventDefault();
+                      setTyping(false);
+                      setNoting(true);
+                    }
+                  }}
+                  disabled={busy}
+                  aria-disabled={noAi}
+                  aria-label={t(
+                    thinking ? "Stop asking the AI" : fromAi ? "Ask the AI again" : "Fill with AI",
+                  )}
+                  aria-expanded={fromAi && !thinking ? noting : undefined}
+                  aria-busy={thinking}
+                  title={
+                    thinking
+                      ? t("Stop asking the AI")
+                      : fromAi
+                        ? t("Ask the AI again, with a note if you like")
+                        : songs.suggested.length > 0
+                          ? t("The {{songs}} {{model}} suggested", {
+                              songs: songCount(songs.suggested.length, t),
+                              model: songs.suggested_by?.model ?? t("the AI"),
+                            })
+                          : ai.can
+                            ? t("Ask the AI for the songs")
+                            : aiSetUp.missing
+                              ? aiSetUp.why
+                              : t("The AI can't be asked about this file now")
+                  }
+                  onClick={() => {
+                    if (thinking) {
+                      stopAi();
+                      return;
+                    }
+                    if (noAi) {
+                      return;
+                    }
+                    setTyping(false);
+                    if (fromAi) {
+                      setNoting((open) => !open);
+                    } else if (songs.suggested.length > 0) {
+                      fill(songs.suggested, "ai", songs.suggested_by?.model);
+                    } else {
+                      askAi();
+                    }
+                  }}
+                >
+                  {thinking ? (
+                    <CircleNotchIcon className="spin" aria-hidden />
+                  ) : (
+                    <SparkleIcon aria-hidden />
+                  )}{" "}
+                  AI
+                  {aiStatus !== undefined && <span className="ai-status" aria-hidden />}
+                </button>
+                <button
+                  ref={noteToggle}
+                  type="button"
+                  className="fill-button ai-note-toggle"
+                  disabled={busy || thinking}
+                  aria-disabled={noAi}
+                  aria-label={t("Ask AI with a note")}
+                  title={t("Ask AI with a note")}
+                  aria-expanded={noting}
+                  aria-controls={notePanel}
+                  onClick={() => {
+                    if (!noAi) {
+                      setTyping(false);
+                      setNoting((open) => !open);
+                    }
+                  }}
+                >
+                  <CaretDownIcon weight="bold" aria-hidden />
+                </button>
+              </span>
+              {noAi && <AiSetUpHint newTab />}
+              <button
+                type="button"
+                className="fill-button"
+                disabled={busy || snapping}
+                aria-disabled={tooFewToSnap}
+                aria-label={t("Snap the starts to the gaps in the audio")}
+                aria-busy={snapping}
+                title={t(
+                  tooFewToSnap
+                    ? "Add two songs or more to snap their starts"
+                    : "Move each start to the gap in the audio nearest it, within half a minute",
+                )}
+                onClick={() => {
+                  if (!tooFewToSnap) {
+                    void snap();
+                  }
+                }}
+              >
+                {snapping ? (
+                  <CircleNotchIcon className="spin" aria-hidden />
+                ) : (
+                  <WaveformIcon aria-hidden />
+                )}{" "}
+                {t("Snap")}
+              </button>
+              <AlbumLyricsMatch {...lyricsMatch} />
+              <span className="songs-fill-note" role="status">
+                {thinking ? t("Asking the AI…") : said(fillNote, t)}
+              </span>
+              {beforeSnap !== undefined && !snapping && (
+                <button
+                  type="button"
+                  className="link-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setRows(beforeSnap);
+                    setSnapped(new Set());
+                    setBeforeSnap(undefined);
+                    setFillNote("The starts are back where they were.");
+                  }}
+                >
+                  {t("Undo")}
+                </button>
+              )}
+            </div>
+            {noting && (
+              <div id={notePanel}>
+                <AiNotePanel
+                  ask="songs"
+                  onAsk={(note) => {
+                    if (note === "") {
+                      askAi();
+                    } else {
+                      askAi(note);
+                    }
+                  }}
+                  onClose={() => {
+                    setNoting(false);
+                    noteToggle.current?.focus();
+                  }}
+                />
+              </div>
+            )}
+            {disagree !== null && <p className="songs-note songs-doubt">{disagree}</p>}
+            {typing && (
+              <div inert={busy}>
+                <LazyPart doing="Opening the list…">
+                  <ListEditor.Component
+                    initial={listTextOf(rows)}
+                    check={(text) => check(album.id, text)}
+                    artists={artists}
+                    onListed={setListed}
+                  />
+                </LazyPart>
+              </div>
+            )}
+            <audio
+              ref={holdAudio}
+              className="songs-audio"
+              controls
+              preload="metadata"
+              hidden={!heard || typing}
+            />
+            {/* On the page while empty, so a screen reader hears what it comes to say. */}
+            <p className="songs-note songs-audio-note" role="status">
+              {said(audioNote, t)}
+            </p>
+            <div hidden={typing}>
+              {doubts.few && rows.length > 1 && (
+                <p className="songs-note songs-doubt">
+                  <WarningIcon weight="bold" aria-hidden />
+                  {t("{{length}}: an album this long usually has more, so a song may be missing.", {
+                    length: formatLength(rows.length, songs.length_ms ?? 0, t),
+                  })}
+                </p>
+              )}
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                modifiers={MODIFIERS}
+                accessibility={{
+                  announcements,
+                  screenReaderInstructions: { draggable: t(INSTRUCTIONS) },
+                }}
+                onDragStart={() => {
+                  setDragging(true);
+                }}
+                onDragEnd={(event) => {
+                  setDragging(false);
+                  drop(event);
+                }}
+                onDragCancel={() => {
+                  setDragging(false);
+                }}
+              >
+                <SortableContext
+                  items={rows.map((row) => row.key)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  <ol className="song-rows">
+                    {rows.map((row, index) => (
+                      <SongRow
+                        key={row.key}
+                        row={row}
+                        lyricsMatch={
+                          row.trackId === null ? undefined : lyricResults.get(row.trackId)
                         }
-                      }}
-                      artistOffer={
-                        offer === undefined
-                          ? undefined
-                          : row.key === offering
-                            ? { hint: fillHintOf(offer, without, t) }
-                            : { ghost: offer }
-                      }
-                      onArtistKey={(key) => {
-                        if (row.key !== offering || offer === undefined) {
-                          return false;
+                        onLyrics={(button) => {
+                          audio.current?.pause();
+                          lyricsEntry.current = button;
+                          setLyricsTrack(row.trackId);
+                        }}
+                        place={index + 1}
+                        first={index === 0}
+                        disabled={busy}
+                        last={index === rows.length - 1}
+                        heard={heard}
+                        long={doubts.long.has(index) ? lengthOf(index) : undefined}
+                        snapped={snapped.has(row.key)}
+                        playing={playing?.key === row.key ? playing.mode : undefined}
+                        onChange={(field, value) => {
+                          change(row.key, field, value);
+                          if (field === "artist") {
+                            setOffering(row.key);
+                          }
+                        }}
+                        artistOffer={
+                          offer === undefined
+                            ? undefined
+                            : row.key === offering
+                              ? { hint: fillHintOf(offer, without, t) }
+                              : { ghost: offer }
                         }
-                        if (key === "Tab") {
-                          fillArtist(offer);
-                          return false;
-                        }
-                        setOffering(undefined);
-                        return true;
-                      }}
-                      onArtistLeft={() => {
-                        if (row.key === offering) {
+                        onArtistKey={(key) => {
+                          if (row.key !== offering || offer === undefined) {
+                            return false;
+                          }
+                          if (key === "Tab") {
+                            fillArtist(offer);
+                            return false;
+                          }
                           setOffering(undefined);
-                        }
-                      }}
-                      onMove={(by) => {
-                        move(index, index + by);
-                      }}
-                      onRemove={() => {
-                        edit(rows.filter((each) => each.key !== row.key));
-                      }}
-                      onPlay={(mode) => {
-                        play(index, mode);
-                      }}
-                      onStartHere={() => {
-                        startHere(row.key);
-                      }}
-                    />
-                  ))}
-                </ol>
-              </SortableContext>
-            </DndContext>
+                          return true;
+                        }}
+                        onArtistLeft={() => {
+                          if (row.key === offering) {
+                            setOffering(undefined);
+                          }
+                        }}
+                        onMove={(by) => {
+                          move(index, index + by);
+                        }}
+                        onRemove={() => {
+                          edit(rows.filter((each) => each.key !== row.key));
+                        }}
+                        onPlay={(mode) => {
+                          play(index, mode);
+                        }}
+                        onStartHere={() => {
+                          startHere(row.key);
+                        }}
+                      />
+                    ))}
+                  </ol>
+                </SortableContext>
+              </DndContext>
+              <button
+                type="button"
+                className="secondary outline songs-add"
+                disabled={busy || rows.length >= MAX_SONGS}
+                onClick={() => {
+                  edit([...rows, rowOf({ start_ms: 0, title: "", artist: "" }, null, "")]);
+                }}
+              >
+                <PlusIcon aria-hidden /> {t("Add a song")}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="dialog-actions">
+        {confirming !== undefined && (
+          <p id={removalWarning} className="songs-note" role="status">
+            {confirming === "save"
+              ? t("Saving removes {{songs}}, with their ratings, plays, and saved lyrics.", {
+                  songs: songCount(removing, t),
+                })
+              : t("Unsplitting removes {{songs}}, with their ratings, plays, and saved lyrics.", {
+                  songs: songCount(unsplitKnown.length, t),
+                })}
+          </p>
+        )}
+        {error !== "" && (
+          <p className="error" role="alert">
+            {said(error, t)}
+          </p>
+        )}
+        {pickCount > 0 && (
+          <p className="songs-note" role="status">
+            {pickCount === 1
+              ? t("1 lyric pick ready to save.")
+              : t("{{count}} lyric picks ready to save.", { count: pickCount })}
+          </p>
+        )}
+        <footer className="dialog-buttons">
+          {split && !typing && (
             <button
               type="button"
-              className="secondary outline songs-add"
-              disabled={busy || rows.length >= MAX_SONGS}
-              onClick={() => {
-                edit([...rows, rowOf({ start_ms: 0, title: "", artist: "" }, null, "")]);
-              }}
+              className="secondary outline dialog-button songs-unsplit"
+              disabled={busy || snapping || thinking}
+              aria-describedby={confirming === "unsplit" ? removalWarning : undefined}
+              onClick={unsplit}
             >
-              <PlusIcon aria-hidden /> {t("Add a song")}
+              {confirming === "unsplit"
+                ? t("Unsplit and remove {{songs}}", { songs: songCount(unsplitKnown.length, t) })
+                : t("Unsplit")}
             </button>
-          </div>
-        </>
-      )}
-      {confirming !== undefined && (
-        <p className="songs-note" role="status">
-          {confirming === "save"
-            ? t("Saving removes {{songs}}, with their ratings, plays, and saved lyrics.", {
-                songs: songCount(removing, t),
-              })
-            : t("Unsplitting removes {{songs}}, with their ratings, plays, and saved lyrics.", {
-                songs: songCount(unsplitKnown.length, t),
-              })}
-        </p>
-      )}
-      {error !== "" && (
-        <p className="error" role="alert">
-          {said(error, t)}
-        </p>
-      )}
-      {pickCount > 0 && (
-        <p className="songs-note" role="status">
-          {pickCount === 1
-            ? t("1 lyric pick ready to save.")
-            : t("{{count}} lyric picks ready to save.", { count: pickCount })}
-        </p>
-      )}
-      <footer className="dialog-buttons">
-        {split && !typing && (
+          )}
           <button
-            type="button"
-            className="secondary outline dialog-button songs-unsplit"
-            disabled={busy || snapping || thinking}
-            onClick={unsplit}
+            type="submit"
+            className="dialog-button"
+            disabled={
+              songs === undefined ||
+              busy ||
+              snapping ||
+              thinking ||
+              (typing && listed === undefined)
+            }
+            aria-busy={busy}
+            aria-describedby={confirming === "save" ? removalWarning : undefined}
           >
-            {confirming === "unsplit"
-              ? t("Unsplit and remove {{songs}}", { songs: songCount(unsplitKnown.length, t) })
-              : t("Unsplit")}
+            {confirming === "save"
+              ? t("Save and remove {{songs}}", { songs: songCount(removing, t) })
+              : t("Save")}
           </button>
-        )}
-        <button
-          type="submit"
-          className="dialog-button"
-          disabled={
-            songs === undefined || busy || snapping || thinking || (typing && listed === undefined)
-          }
-          aria-busy={busy}
-        >
-          {confirming === "save"
-            ? t("Save and remove {{songs}}", { songs: songCount(removing, t) })
-            : t("Save")}
-        </button>
-      </footer>
+        </footer>
+      </div>
     </form>
   );
   return (

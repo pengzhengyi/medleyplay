@@ -36,13 +36,8 @@ export function DownloadDetails({
   readonly close: () => void;
 }) {
   const t = useWords();
-  const locale = useFormattingLocale();
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [read, setRead] = useState<Read>({ state: "loading" });
-  const [copied, setCopied] = useState<boolean>();
-  const [copying, setCopying] = useState(false);
-  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     const element = dialog.current;
@@ -51,27 +46,6 @@ export function DownloadDetails({
       element?.close();
     };
   }, []);
-
-  useEffect(() => {
-    let current = true;
-    void load(target).then(
-      (value) => {
-        if (current) setRead(value);
-      },
-      (error: unknown) => {
-        if (current)
-          setRead({
-            state: error instanceof ApiError && error.status === 404 ? "private" : "failed",
-          });
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [target, refresh]);
-
-  const trace = read.state === "ready" ? read.trace : undefined;
-  const exportText = trace === undefined ? "" : JSON.stringify(trace, null, 2);
 
   return createPortal(
     <dialog
@@ -96,111 +70,153 @@ export function DownloadDetails({
           </button>
           <h2 id={title}>{t("Download details")}</h2>
         </header>
-        {read.state === "loading" && <p role="status">{t("Loading download details…")}</p>}
-        {read.state === "none" && (
-          <p>
-            {read.reason === null
-              ? t("No download attempt has been recorded.")
-              : diagnosticReason(read.reason, null, t)}
-          </p>
-        )}
-        {read.state === "private" && (
-          <p>{t("Only the requester or an admin can see this trace.")}</p>
-        )}
-        {read.state === "failed" && <p role="alert">{t("Could not read the download details.")}</p>}
-        {trace !== undefined && (
-          <>
-            <p>
-              <strong>{t("Job {{id}}", { id: trace.job_id })}</strong>
-              {" · "}
-              {t(STATE_LABELS[trace.state])}
-              {" · "}
-              {t("{{used}} of {{max}} attempts started", {
-                used: trace.attempts,
-                max: trace.max_attempts,
-              })}
-            </p>
-            <p>{t(trace.has_saved_audio ? "Saved audio available" : "No saved audio")}</p>
-            {trace.waits_for_online && <p>{t("Waiting for Online")}</p>}
-            {trace.hold !== null ? (
-              <p>
-                {diagnosticReason(
-                  trace.hold,
-                  trace.reason === trace.hold ? trace.http_status : null,
-                  t,
-                )}
-              </p>
-            ) : trace.reason !== null ? (
-              <p>{diagnosticReason(trace.reason, trace.http_status, t)}</p>
-            ) : null}
-            {trace.retry_at !== null && (
-              <p>
-                {t("Retry scheduled at {{time}}", { time: formatTime(trace.retry_at, locale) })}
-              </p>
-            )}
-            {trace.events.length === 0 ? (
-              <p>{t("No retained events for this job.")}</p>
-            ) : (
-              <ol className="download-receipts">
-                {trace.events.map((entry) => (
-                  <li key={entry.sequence}>
-                    <time dateTime={entry.at}>{formatTime(entry.at, locale)}</time>
-                    {" · "}
-                    {receiptOf(entry, t)}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </>
-        )}
-        {copied === false && (
-          <label>
-            {t("Could not copy. Select and copy the diagnostics manually.")}
-            <textarea
-              readOnly
-              value={exportText}
-              onFocus={(event) => {
-                event.currentTarget.select();
-              }}
-            />
-          </label>
-        )}
-        <footer className="dialog-buttons">
-          {(read.state === "ready" || read.state === "failed") && (
-            <button
-              type="button"
-              className="secondary outline dialog-button"
-              onClick={() => {
-                setRead({ state: "loading" });
-                setCopied(undefined);
-                setRefresh((value) => value + 1);
-              }}
-            >
-              {t("Refresh details")}
-            </button>
-          )}
-          {trace !== undefined && (
-            <button
-              type="button"
-              className="dialog-button"
-              disabled={copying}
-              aria-busy={copying}
-              onClick={() => {
-                setCopying(true);
-                void copyText(exportText).then((worked) => {
-                  setCopied(worked);
-                  setCopying(false);
-                });
-              }}
-            >
-              <CopyIcon aria-hidden /> {t("Copy diagnostics")}
-            </button>
-          )}
-          {copied === true && <span role="status">{t("Diagnostics copied.")}</span>}
-        </footer>
+        <DownloadDetailsBody target={target} />
       </article>
     </dialog>,
     document.body,
+  );
+}
+
+export function DownloadDetailsBody({ target }: { readonly target: DownloadDetailsTarget }) {
+  const [kind, id] =
+    "job" in target ? (["job", target.job] as const) : (["track", target.track] as const);
+  return <DownloadSnapshot key={`${kind}:${String(id)}`} kind={kind} id={id} />;
+}
+
+function DownloadSnapshot({ kind, id }: { readonly kind: "job" | "track"; readonly id: number }) {
+  const t = useWords();
+  const locale = useFormattingLocale();
+  const [read, setRead] = useState<Read>({ state: "loading" });
+  const [copied, setCopied] = useState<boolean>();
+  const [copying, setCopying] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    void load(kind === "track" ? { track: id } : { job: id }).then(
+      (value) => {
+        if (current) setRead(value);
+      },
+      (error: unknown) => {
+        if (current)
+          setRead({
+            state: error instanceof ApiError && error.status === 404 ? "private" : "failed",
+          });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [kind, id, refresh]);
+
+  const trace = read.state === "ready" ? read.trace : undefined;
+  const exportText = trace === undefined ? "" : JSON.stringify(trace, null, 2);
+
+  return (
+    <>
+      {read.state === "loading" && <p role="status">{t("Loading download details…")}</p>}
+      {read.state === "none" && (
+        <p>
+          {read.reason === null
+            ? t("No download attempt has been recorded.")
+            : diagnosticReason(read.reason, null, t)}
+        </p>
+      )}
+      {read.state === "private" && <p>{t("Only the requester or an admin can see this trace.")}</p>}
+      {read.state === "failed" && <p role="alert">{t("Could not read the download details.")}</p>}
+      {trace !== undefined && (
+        <>
+          <p>
+            <strong>{t("Job {{id}}", { id: trace.job_id })}</strong>
+            {" · "}
+            {t(STATE_LABELS[trace.state])}
+            {" · "}
+            {t("{{used}} of {{max}} attempts started", {
+              used: trace.attempts,
+              max: trace.max_attempts,
+            })}
+          </p>
+          <p>{t(trace.has_saved_audio ? "Saved audio available" : "No saved audio")}</p>
+          {trace.waits_for_online && <p>{t("Waiting for Online")}</p>}
+          {trace.hold !== null ? (
+            <p>
+              <strong>{t("Download on hold")}</strong>{" "}
+              {diagnosticReason(
+                trace.hold,
+                trace.reason === trace.hold ? trace.http_status : null,
+                t,
+              )}
+            </p>
+          ) : trace.reason !== null ? (
+            <p>{diagnosticReason(trace.reason, trace.http_status, t)}</p>
+          ) : null}
+          {trace.retry_at !== null && (
+            <p>
+              {t("Retry no earlier than {{time}}", { time: formatTime(trace.retry_at, locale) })}
+            </p>
+          )}
+          {trace.events.length === 0 ? (
+            <p>{t("No retained events for this job.")}</p>
+          ) : (
+            <ol className="download-receipts">
+              {trace.events.map((entry) => (
+                <li key={entry.sequence}>
+                  <time dateTime={entry.at}>{formatTime(entry.at, locale)}</time>
+                  {" · "}
+                  {receiptOf(entry, t)}
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="hint">{t("Older events may have expired.")}</p>
+        </>
+      )}
+      {copied === false && (
+        <label>
+          {t("Could not copy. Select and copy the diagnostics manually.")}
+          <textarea
+            readOnly
+            value={exportText}
+            onFocus={(event) => {
+              event.currentTarget.select();
+            }}
+          />
+        </label>
+      )}
+      <footer className="dialog-buttons">
+        {(read.state === "ready" || read.state === "failed") && (
+          <button
+            type="button"
+            className="secondary outline dialog-button"
+            onClick={() => {
+              setRead({ state: "loading" });
+              setCopied(undefined);
+              setRefresh((value) => value + 1);
+            }}
+          >
+            {t("Refresh details")}
+          </button>
+        )}
+        {trace !== undefined && (
+          <button
+            type="button"
+            className="dialog-button"
+            disabled={copying}
+            aria-busy={copying}
+            onClick={() => {
+              setCopying(true);
+              void copyText(exportText).then((worked) => {
+                setCopied(worked);
+                setCopying(false);
+              });
+            }}
+          >
+            <CopyIcon aria-hidden /> {t("Copy diagnostics")}
+          </button>
+        )}
+        {copied === true && <span role="status">{t("Diagnostics copied.")}</span>}
+      </footer>
+    </>
   );
 }
 

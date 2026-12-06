@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type FileRejection, useDropzone } from "react-dropzone";
 
 import { ApiError, api, type Pictured } from "../api";
@@ -117,6 +118,7 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
   const changing = useRef(false);
   const [using, setUsing] = useState(false);
   const [error, setError] = useState<{ readonly cause: unknown }>();
+  const [uploadActions, setUploadActions] = useState<HTMLElement | null>(null);
   const t = useWords();
   const { kind, of, shown, album, artistId, pictured, scopeHelp } = sources;
   const hasAlbum = kind === "cover" && album !== undefined;
@@ -174,6 +176,7 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
     <UploadPanel
       kind={kind}
       busy={using}
+      actions={uploadActions}
       onUse={(image) => void change(() => sources.upload(image))}
     />
   );
@@ -239,128 +242,135 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
       locked={using}
       onClose={onClose}
     >
-      <div className="card">
-        <h2 id={`${id}-title`}>{t(heading)}</h2>
-        <p id={`${id}-of`} className="picture-editor-of">
-          {of}
-        </p>
-        {scopeHelp !== undefined && (
-          <p id={`${id}-scope`} className="hint">
-            {scopeHelp}
+      <div className="card dialog-layout">
+        <div className="dialog-body">
+          <h2 id={`${id}-title`}>{t(heading)}</h2>
+          <p id={`${id}-of`} className="picture-editor-of">
+            {of}
           </p>
-        )}
-        {(hasAlbum || photoId !== undefined || pictured !== undefined) && (
-          <p id={`${id}-sources-help`} className="hint">
-            {t(
-              "Opening MusicBrainz, Deezer, Tavily, or Ask AI may send album or artist details to those services. AI may choose a picture automatically and your provider may charge. Previews may load from other sites; artwork changes only when you choose to use a picture.",
-            )}
-          </p>
-        )}
-        {/* A tab is chosen, not merely focused: opening the dialog focuses its first tab, and
+          {scopeHelp !== undefined && (
+            <p id={`${id}-scope`} className="hint">
+              {scopeHelp}
+            </p>
+          )}
+          {(hasAlbum || photoId !== undefined || pictured !== undefined) && (
+            <p id={`${id}-sources-help`} className="hint">
+              {t(
+                "Opening MusicBrainz, Deezer, Tavily, or Ask AI may send album or artist details to those services. AI may choose a picture automatically and your provider may charge. Previews may load from other sites; artwork changes only when you choose to use a picture.",
+              )}
+            </p>
+          )}
+          {/* A tab is chosen, not merely focused: opening the dialog focuses its first tab, and
             some tabs ask a site or an AI model as soon as they show. */}
-        <Tabs.Root
-          className="picture-editor-tabs"
-          defaultValue={startOn}
-          orientation="vertical"
-          activationMode="manual"
-        >
-          <Tabs.List
-            className="picture-editor-sources"
-            aria-describedby={
-              hasAlbum || photoId !== undefined || pictured !== undefined
-                ? `${id}-sources-help`
-                : undefined
-            }
-            aria-label={t(
-              kind === "cover" ? "Where the cover comes from" : "Where the photo comes from",
-            )}
+          <Tabs.Root
+            className="picture-editor-tabs"
+            defaultValue={startOn}
+            orientation="vertical"
+            activationMode="manual"
           >
-            {tabs.map((tab) => (
-              <Tabs.Trigger
-                key={tab.value}
-                value={tab.value}
-                className="picture-editor-source"
-                disabled={using || tab.why !== undefined}
-                title={tab.why === undefined ? undefined : t(tab.why)}
-              >
-                {tab.icon} {t(tab.label)}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
-          <Tabs.Content value="upload" className="picture-editor-panel">
-            {upload}
-          </Tabs.Content>
-          {googleQuery !== undefined && (
-            <Tabs.Content value="search" className="picture-editor-panel">
-              <ol className="picture-editor-google-steps">
-                <li>
-                  <Trans
-                    t={t}
-                    i18nKey={hasAlbum ? GOOGLE_ALBUM : GOOGLE_ARTIST}
-                    defaults={hasAlbum ? GOOGLE_ALBUM : GOOGLE_ARTIST}
-                    components={{ search: <GoogleImagesLink {...googleQuery} /> }}
-                  />
-                </li>
-                <li>{t("Open the source page and save a picture you have permission to use.")}</li>
-                <li>
-                  {t(kind === "cover" ? "Replace the cover below." : "Replace the photo below.")}
-                </li>
-              </ol>
+            <Tabs.List
+              className="picture-editor-sources"
+              aria-describedby={
+                hasAlbum || photoId !== undefined || pictured !== undefined
+                  ? `${id}-sources-help`
+                  : undefined
+              }
+              aria-label={t(
+                kind === "cover" ? "Where the cover comes from" : "Where the photo comes from",
+              )}
+            >
+              {tabs.map((tab) => (
+                <Tabs.Trigger
+                  key={tab.value}
+                  value={tab.value}
+                  className="picture-editor-source"
+                  disabled={using || tab.why !== undefined}
+                  title={tab.why === undefined ? undefined : t(tab.why)}
+                >
+                  {tab.icon} {t(tab.label)}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+            <Tabs.Content value="upload" className="picture-editor-panel">
               {upload}
             </Tabs.Content>
+            {googleQuery !== undefined && (
+              <Tabs.Content value="search" className="picture-editor-panel">
+                <ol className="picture-editor-google-steps">
+                  <li>
+                    <Trans
+                      t={t}
+                      i18nKey={hasAlbum ? GOOGLE_ALBUM : GOOGLE_ARTIST}
+                      defaults={hasAlbum ? GOOGLE_ALBUM : GOOGLE_ARTIST}
+                      components={{ search: <GoogleImagesLink {...googleQuery} /> }}
+                    />
+                  </li>
+                  <li>
+                    {t("Open the source page and save a picture you have permission to use.")}
+                  </li>
+                  <li>
+                    {t(kind === "cover" ? "Replace the cover below." : "Replace the photo below.")}
+                  </li>
+                </ol>
+                {upload}
+              </Tabs.Content>
+            )}
+            {canSearchTavily && (
+              <Tabs.Content value="tavily" className="picture-editor-panel">
+                <TavilySearch key={JSON.stringify(searchSubject)} {...searchSubject} />
+              </Tabs.Content>
+            )}
+            {hasAlbum && (
+              <Tabs.Content value="musicbrainz" className="picture-editor-panel">
+                <CoverFinder
+                  album={album.album}
+                  artist={album.artist}
+                  shown={shown ?? undefined}
+                  busy={using}
+                  onUse={(cover) => void change(() => sources.use(cover))}
+                />
+              </Tabs.Content>
+            )}
+            {artistId !== undefined && (
+              <Tabs.Content value="deezer" className="picture-editor-panel">
+                <ArtistPictureFinder
+                  artistId={artistId}
+                  shown={shown}
+                  busy={using}
+                  onUse={(cover) => void change(() => sources.use(cover))}
+                />
+              </Tabs.Content>
+            )}
+            {pictured !== undefined && (
+              <Tabs.Content value="ai" className="picture-editor-panel">
+                <ImageLinks
+                  pictured={pictured}
+                  shown={shown}
+                  busy={using}
+                  onUse={(cover) => void change(() => sources.use(cover))}
+                />
+              </Tabs.Content>
+            )}
+          </Tabs.Root>
+        </div>
+        <div className="dialog-actions">
+          {using && (
+            <p className="picture-editor-note" role="status">
+              <CircleNotchIcon weight="bold" className="spin" aria-hidden />{" "}
+              {t(kind === "cover" ? "Saving the cover…" : "Saving the photo…")}
+            </p>
           )}
-          {canSearchTavily && (
-            <Tabs.Content value="tavily" className="picture-editor-panel">
-              <TavilySearch key={JSON.stringify(searchSubject)} {...searchSubject} />
-            </Tabs.Content>
+          {error !== undefined && (
+            <p className="error" role="alert">
+              {error.cause instanceof CoverScopeError
+                ? t(error.cause.reason)
+                : t("Could not save the picture: {{detail}}", {
+                    detail: pictureSaveDetail(error.cause, t),
+                  })}
+            </p>
           )}
-          {hasAlbum && (
-            <Tabs.Content value="musicbrainz" className="picture-editor-panel">
-              <CoverFinder
-                album={album.album}
-                artist={album.artist}
-                shown={shown ?? undefined}
-                busy={using}
-                onUse={(cover) => void change(() => sources.use(cover))}
-              />
-            </Tabs.Content>
-          )}
-          {artistId !== undefined && (
-            <Tabs.Content value="deezer" className="picture-editor-panel">
-              <ArtistPictureFinder
-                artistId={artistId}
-                shown={shown}
-                busy={using}
-                onUse={(cover) => void change(() => sources.use(cover))}
-              />
-            </Tabs.Content>
-          )}
-          {pictured !== undefined && (
-            <Tabs.Content value="ai" className="picture-editor-panel">
-              <ImageLinks
-                pictured={pictured}
-                shown={shown}
-                busy={using}
-                onUse={(cover) => void change(() => sources.use(cover))}
-              />
-            </Tabs.Content>
-          )}
-        </Tabs.Root>
-        {using && (
-          <p className="picture-editor-note" role="status">
-            <CircleNotchIcon weight="bold" className="spin" aria-hidden />{" "}
-            {t(kind === "cover" ? "Saving the cover…" : "Saving the photo…")}
-          </p>
-        )}
-        {error !== undefined && (
-          <p className="error" role="alert">
-            {error.cause instanceof CoverScopeError
-              ? t(error.cause.reason)
-              : t("Could not save the picture: {{detail}}", {
-                  detail: pictureSaveDetail(error.cause, t),
-                })}
-          </p>
-        )}
+          <footer className="dialog-buttons picture-upload-actions" ref={setUploadActions} />
+        </div>
       </div>
     </Modal>
   );
@@ -373,10 +383,12 @@ function PictureEditorForSubject({ sources, startOn = "upload", onClose }: Pictu
 function UploadPanel({
   kind,
   busy,
+  actions,
   onUse,
 }: {
   readonly kind: PictureSources["kind"];
   readonly busy: boolean;
+  readonly actions: HTMLElement | null;
   readonly onUse: (image: File) => void;
 }) {
   const t = useWords();
@@ -413,6 +425,16 @@ function UploadPanel({
       show(rejection === undefined ? image : undefined);
     },
   });
+  const choose = (
+    <button
+      type="button"
+      className={chosen === undefined ? "dialog-button" : "secondary outline dialog-button"}
+      disabled={busy}
+      onClick={open}
+    >
+      {t(chosen === undefined ? "Choose a file…" : "Choose another…")}
+    </button>
+  );
   return (
     <div {...getRootProps({ className: isDragActive ? "upload-drop dragging" : "upload-drop" })}>
       <input
@@ -439,16 +461,10 @@ function UploadPanel({
           {t(refused)}
         </p>
       )}
-      <div className="upload-drop-buttons">
-        <button
-          type="button"
-          className={chosen === undefined ? "dialog-button" : "secondary outline dialog-button"}
-          disabled={busy}
-          onClick={open}
-        >
-          {t(chosen === undefined ? "Choose a file…" : "Choose another…")}
-        </button>
-        {chosen !== undefined && (
+      {choose}
+      {chosen !== undefined &&
+        actions !== null &&
+        createPortal(
           <button
             type="button"
             className="dialog-button"
@@ -458,9 +474,9 @@ function UploadPanel({
             }}
           >
             {t(kind === "cover" ? "Use this cover" : "Use this photo")}
-          </button>
+          </button>,
+          actions,
         )}
-      </div>
     </div>
   );
 }

@@ -45,18 +45,16 @@ async function lookUp(page: Page, text: string) {
 const row = (page: Page, title: string) =>
   page.getByRole("row").filter({ has: page.getByRole("button", { name: title, exact: true }) });
 
-test("a video lookup resumes from Downloaded after reload and stays dismissed", async ({
-  page,
-}) => {
+test("a video lookup resumes from Find after reload and stays dismissed", async ({ page }) => {
   const code = "BVresume";
   const dialog = await lookUp(page, `https://www.bilibili.com/video/${code}`);
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
   await expect(dialog.getByRole("textbox", { name: "Title of part 1" })).toHaveValue(code);
   await dialog.getByRole("button", { name: "Close" }).click();
-  await page.goto("/#/downloaded");
+  await page.goto("/#/downloads?section=find");
   await page.reload();
 
-  const lookups = page.getByRole("region", { name: "Video lookups" });
+  const lookups = page.getByRole("region", { name: "Awaiting your choice" });
   const saved = lookups.getByRole("listitem").filter({ hasText: code });
   await saved.getByRole("button", { name: "Choose parts" }).click();
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
@@ -65,7 +63,10 @@ test("a video lookup resumes from Downloaded after reload and stays dismissed", 
   await saved.getByRole("button", { name: "Dismiss" }).click();
   await expect(saved).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Downloaded", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Find", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(saved).toHaveCount(0);
   await expect(row(page, code)).toHaveCount(0);
 });
@@ -126,7 +127,8 @@ test(
   async ({ page, request }) => {
     const title = "Dismissed download fixture";
     await addBilibili(request, "https://www.bilibili.com/video/BVSignedIn", title, "Blue Room");
-    await page.goto("/#/downloaded");
+    await page.goto("/#/downloads");
+    await page.getByRole("button", { name: "Needs attention" }).click();
     await expect(row(page, title).getByRole("button", { name: /^Download failed/ })).toBeVisible();
 
     const library = await page.context().newPage();
@@ -172,8 +174,24 @@ test("a video that cannot be read is added on the details given, then gets its f
   await page.getByRole("button", { name: "More actions for Side B" }).click();
   await page.getByRole("menuitem", { name: "Add the file yourself…" }).click();
   const adding = page.getByRole("dialog", { name: "Add the file for “Side B”" });
-  await adding.getByLabel("File").setInputFiles(wavFile("side-b.wav", 3));
-  await adding.getByRole("button", { name: "Add", exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const add = adding.getByRole("button", { name: "Add", exact: true });
+  const file = adding.getByLabel("File");
+  const invalidName = `${"long-filename-".repeat(18).slice(0, 251)}.txt`;
+  await file.setInputFiles({
+    name: invalidName,
+    mimeType: "text/plain",
+    buffer: Buffer.from("Not an audio file."),
+  });
+  await add.click();
+  const refusal = adding.getByRole("alert");
+  await expect(refusal).toContainText(invalidName);
+  await expect(file).toBeInViewport({ ratio: 1 });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await expect(file).toHaveAccessibleDescription(await refusal.innerText());
+
+  await file.setInputFiles(wavFile("side-b.wav", 3));
+  await add.click();
   await expect(page.getByText("Added the file for “Side B”.")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Side B", exact: true })).toBeEnabled();
@@ -181,7 +199,7 @@ test("a video that cannot be read is added on the details given, then gets its f
 
 const WIDTHS = [320, 390, 1280];
 
-test("at phone, small phone, and laptop widths the add dialogs never scroll sideways", async ({
+test("the add dialogs fit narrow screens and keep Add in reach in short windows", async ({
   page,
 }) => {
   const sideways = () =>
@@ -201,13 +219,23 @@ test("at phone, small phone, and laptop widths the add dialogs never scroll side
     await expect(unreadable.getByRole("textbox", { name: "Title of part 2" })).toBeVisible();
     expect(await sideways(), `a video that can't be read, ${String(width)} wide`).toBe(false);
     expect(await dialogSideways("Add from Bilibili")).toBe(false);
+    await page.setViewportSize({ width, height: 600 });
+    await expect.soft(unreadable.getByRole("button", { name: "Add 2 songs" })).toBeInViewport({
+      ratio: 1,
+      timeout: 1500,
+    });
     await unreadable.getByRole("button", { name: "Close" }).click();
 
+    await page.setViewportSize({ width, height: 800 });
     const read = await lookUp(page, "https://www.bilibili.com/video/BV17x411w7KC");
     await read.getByRole("checkbox", { name: "Edit titles and artists" }).check();
     await expect(read.getByRole("textbox", { name: "Title of part 3" })).toBeVisible();
     expect(await sideways(), `a video that was read, ${String(width)} wide`).toBe(false);
     expect(await dialogSideways("Add from Bilibili")).toBe(false);
+    await page.setViewportSize({ width, height: 600 });
+    await expect
+      .soft(read.getByRole("button", { name: "Add 3 songs" }))
+      .toBeInViewport({ ratio: 1, timeout: 1500 });
     await read.getByRole("button", { name: "Close" }).click();
   }
 
@@ -224,6 +252,19 @@ test("at phone, small phone, and laptop widths the add dialogs never scroll side
     await expect(adding.getByText("yt-dlp --proxy").first()).toBeVisible();
     expect(await sideways(), `adding a file, ${String(width)} wide`).toBe(false);
     expect(await dialogSideways("Add the file for “Mixtape 1”")).toBe(false);
+    await page.setViewportSize({ width, height: 600 });
+    await adding.getByLabel("File").setInputFiles(wavFile("mixtape.wav", 3));
+    const add = adding.getByRole("button", { name: "Add", exact: true });
+    await expect(add).toHaveAccessibleDescription(
+      "Adding a file replaces any existing file and stops its download.",
+    );
+    await expect.soft(add).toBeInViewport({
+      ratio: 1,
+      timeout: 1500,
+    });
+    await expect(
+      adding.getByText("Adding a file replaces any existing file and stops its download."),
+    ).toBeInViewport({ ratio: 1 });
     await adding.getByRole("button", { name: "Close" }).click();
   }
 });

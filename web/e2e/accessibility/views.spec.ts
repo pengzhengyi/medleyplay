@@ -1,6 +1,8 @@
 /** @file Accessibility checks for browsing, account errors, and dialog states. */
 
-import { expect, test } from "@playwright/test";
+// cspell:ignore filechooser
+
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { scan } from "./scan";
 
@@ -71,9 +73,9 @@ test(
     await expect(main.getByText(/^No favorites yet\./u)).toBeVisible();
     await scan(page, "Empty Favorites playlist", info);
     await page.goto("/#/downloaded");
-    await expect(main.getByRole("heading", { name: "Downloaded", exact: true })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Downloads", exact: true })).toBeVisible();
     await expect(main.getByText(/^Nothing is downloaded yet\./u)).toBeVisible();
-    await scan(page, "Empty Downloaded view", info);
+    await scan(page, "Empty Saved downloads view", info);
   },
 );
 
@@ -139,4 +141,155 @@ test("the host Devices dialog is accessible", { tag: "@devices" }, async ({ page
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
+});
+
+async function tapVisible(page: Page, action: Locator) {
+  await expect(action).toBeInViewport({ ratio: 1 });
+  const box = await action.boundingBox();
+  if (box === null) throw new Error("The action is not visible");
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+test.describe("primary actions on touch screens", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 820, height: 600 } });
+
+  test("Save lyrics can be tapped without scrolling the tablet editor", async ({
+    page,
+    request,
+  }) => {
+    const tracks = (await (await request.get("/api/tracks")).json()) as {
+      readonly id: number;
+      readonly title: string;
+    }[];
+    const track = tracks.find(({ title }) => title === "Alpha");
+    if (track === undefined) throw new Error("Missing the fixture Track");
+    const text = Array.from({ length: 28 }, (_, line) => `Lyric line ${String(line + 1)}`).join(
+      "\n",
+    );
+    expect(
+      (
+        await request.put(`/api/tracks/${String(track.id)}/lyrics`, {
+          data: { text, instrumental: false },
+        })
+      ).ok(),
+    ).toBe(true);
+    await page.goto("/");
+    await page.getByRole("button", { name: "More actions for Alpha" }).tap();
+    await page.getByRole("menuitem", { name: "Edit details…" }).tap();
+    const details = page.getByRole("dialog", { name: "Edit details", exact: true });
+    await details.getByRole("button", { name: "Lyrics", exact: true }).tap();
+    const editor = page.getByRole("dialog", { name: "Lyrics", exact: true });
+    await expect(editor.getByRole("textbox")).toHaveValue(text);
+    const save = editor.getByRole("button", { name: "Save lyrics", exact: true });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await editor.getByRole("button", { name: "Sync to the song" }).tap();
+    const last = editor.getByRole("button", { name: "Lyric line 28", exact: true });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const writes: unknown[] = [];
+    await page.route(`**/api/tracks/${String(track.id)}/lyrics`, async (route) => {
+      if (route.request().method() === "PUT") writes.push(route.request().postDataJSON());
+      await route.continue();
+    });
+
+    await tapVisible(page, save);
+
+    await expect(details).toBeVisible();
+    expect(writes).toHaveLength(1);
+  });
+
+  test("Use this cover stays in reach below a phone-sized preview", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "More actions for Alpha" }).tap();
+    await page.getByRole("menuitem", { name: "Edit details…" }).tap();
+    const details = page.getByRole("dialog", { name: "Edit details", exact: true });
+    await details.getByRole("button", { name: "Add album cover…" }).tap();
+    const picture = page.getByRole("dialog", { name: "Add album cover" });
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      picture.getByRole("button", { name: "Choose a file…" }).press("Enter"),
+    ]);
+    await chooser.setFiles({
+      name: "cover.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+    await expect(picture.getByRole("button", { name: "Choose another…" })).toBeFocused();
+
+    await tapVisible(page, picture.getByRole("button", { name: "Use this cover" }));
+
+    await expect(picture).toBeHidden();
+    await expect(details.getByRole("img", { name: "Cover" })).toHaveAttribute(
+      "src",
+      /^\/api\/covers\//u,
+    );
+  });
+
+  test("Add stays in reach with a long list of playlists", async ({ page }) => {
+    await page.route("**/api/playlists", (route) =>
+      route.fulfill({
+        json: Array.from({ length: 24 }, (_, index) => ({
+          id: `fixture-${String(index + 1)}`,
+          name: `Playlist ${String(index + 1)}`,
+          builtin: null,
+          rules: null,
+          unreadable: "",
+          track_ids: [],
+          keep_downloaded: false,
+        })),
+      }),
+    );
+    await page.goto("/");
+    await page.getByRole("button", { name: "More actions for Alpha" }).tap();
+    await page.getByRole("menuitem", { name: "Add to playlist…" }).tap();
+    const chooser = page.getByRole("dialog", { name: /to playlists/u });
+    const add = chooser.getByRole("button", { name: "Add", exact: true });
+
+    await expect(add).toBeDisabled();
+    await expect(add).toBeInViewport({ ratio: 1 });
+    await chooser.getByRole("checkbox", { name: /^Playlist 24\b/u }).check();
+    await expect(chooser.getByRole("button", { name: "Add to 1 playlist" })).toBeInViewport({
+      ratio: 1,
+    });
+  });
+
+  test("Save stays in reach when track, album, and artist edits are ready on a phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const saveIn = async (editor: Locator) => {
+      const save = editor.getByRole("button", { name: "Save", exact: true });
+      await expect(save).toBeEnabled();
+      await expect(save).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(editor).toBeHidden();
+    };
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "More actions for Alpha" }).tap();
+    await page.getByRole("menuitem", { name: "Edit details…" }).tap();
+    const details = page.getByRole("dialog", { name: "Edit details", exact: true });
+    await details.getByRole("textbox", { name: "Title", exact: true }).fill("Updated title");
+    await saveIn(details);
+
+    await page.goto("/#/album?artist=Fixture%20artist&name=Fixture%20album");
+    await page.locator(".album-heading").getByRole("button", { name: "Edit details" }).tap();
+    const album = page.getByRole("dialog", { name: "Edit album", exact: true });
+    await album.getByRole("textbox", { name: "Album", exact: true }).fill("Updated album");
+    await saveIn(album);
+
+    await page.goto("/#/artists");
+    const library = page.getByRole("main");
+    await library.getByRole("link", { name: /^Fixture artist\b/u }).tap();
+    await library.getByRole("button", { name: "Edit details" }).tap();
+    const artist = page.getByRole("dialog", { name: "Edit artist", exact: true });
+    await artist.getByLabel(/^Shown as/u).fill("Updated artist");
+    await saveIn(artist);
+  });
 });

@@ -187,6 +187,7 @@ export interface Library {
   /** Where a site Track's Download stands. */
   readonly download: (id: number) => Promise<TrackDownload>;
   readonly cancelDownload: (jobId: number) => Promise<void>;
+  readonly retryDownload: (jobId: number) => Promise<void>;
   readonly dismissFailedDownloads: (ids: readonly number[]) => Promise<void>;
   /**
    * Send `file` as the Track's Download, reporting how many bytes went as they do; the
@@ -374,11 +375,13 @@ export function useLibrary(onSignedOut: () => void): Library {
   const endedJobs = useRef(new Set<number>());
   const askedJobs = useRef(new Set<number>());
   const downloadRead = useRef<Map<number, JobEvent> | null>(null);
+  const hasReadDownloads = useRef(false);
   const showDownloading = (next: readonly DownloadUnderWay[]) => {
     underWay.current = next;
     setDownloading(next);
   };
   const loadDownloading = useCallback(() => {
+    hasReadDownloads.current = true;
     const events = new Map<number, JobEvent>();
     downloadRead.current = events;
     api.downloads().then(
@@ -508,8 +511,10 @@ export function useLibrary(onSignedOut: () => void): Library {
     // the rest once they are drawn. Each loads on its own, so Playlists that fail to load
     // don't hide the songs.
     let cancelRest: (() => void) | undefined;
+    let cancelFirstReady: (() => void) | undefined;
     const load = () => {
       cancelRest?.();
+      cancelFirstReady?.();
       let drawn = false;
       const readRest = () => {
         if (!drawn) {
@@ -561,7 +566,13 @@ export function useLibrary(onSignedOut: () => void): Library {
       {
         load,
         refresh,
-        firstReady: loadVideoLookups,
+        firstReady: () => {
+          loadVideoLookups();
+          if (hasReadDownloads.current) loadDownloading();
+          cancelFirstReady = afterNextPaint(() => {
+            void readTracks().catch(() => undefined);
+          });
+        },
         onConnection: setLiveUpdates,
         onReady: () => {
           readLyricsAgain();
@@ -588,6 +599,7 @@ export function useLibrary(onSignedOut: () => void): Library {
     );
     return () => {
       cancelRest?.();
+      cancelFirstReady?.();
       document.removeEventListener("visibilitychange", onShown);
       stopListening();
     };
@@ -864,6 +876,11 @@ export function useLibrary(onSignedOut: () => void): Library {
     cancelDownload: async (jobId) => {
       const job = await signedOutOn401(api.cancelJob(jobId));
       applyDownloadJob({ ...job, kind: DOWNLOAD_KIND });
+    },
+    retryDownload: async (jobId) => {
+      await signedOutOn401(api.retryJob(jobId));
+      reloadTracks();
+      loadDownloading();
     },
     dismissFailedDownloads: (ids) => changeTracks(api.dismissFailedDownloads(ids)),
     addFile: async (id, file, onProgress, signal) => {

@@ -67,7 +67,9 @@ describe("editing an album of songs of their own", () => {
 
       const editor = within(screen.getByRole("dialog", { name: "编辑专辑" }));
       expect(editor.getByText(/应用到这 2 首歌曲/u)).toBeVisible();
-      expect(editor.getByText(/只保存已编辑的字段/u)).toBeVisible();
+      expect(
+        editor.getByText("只保存改动。清空共同的值后，每首歌曲会显示各自的详情。"),
+      ).toBeVisible();
       expect(editor.getByRole("textbox", { name: "专辑" })).toHaveValue("Supercell");
       const year = editor.getByRole("spinbutton", { name: "年份" });
       expect(year).toHaveAttribute("placeholder", "各歌曲的值不同，留空则分别保留");

@@ -241,10 +241,11 @@ describe("the picture editor", () => {
     const file = jpeg("found.jpg");
     const choose = panel.getByLabelText("Choose a cover file");
     expect(instructions).not.toContainElement(choose);
+    expect(dialog.queryByRole("button", { name: "Use this cover" })).toBeNull();
     await user.upload(choose, file);
     expect(await panel.findByRole("img", { name: "The cover chosen" })).toBeVisible();
     expect(sources.upload).not.toHaveBeenCalled();
-    await user.click(panel.getByRole("button", { name: "Use this cover" }));
+    await user.click(dialog.getByRole("button", { name: "Use this cover" }));
     expect(sources.upload).toHaveBeenCalledWith(file);
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledOnce();
@@ -402,10 +403,11 @@ describe("the picture editor", () => {
     expect(search.searchParams.get("udm")).toBe("2");
     expect(panel.getByText(/source page.*permission/u)).toBeVisible();
     const file = jpeg("portrait.jpg");
+    expect(dialog.queryByRole("button", { name: "Use this photo" })).toBeNull();
     await user.upload(panel.getByLabelText("Choose a photo file"), file);
     expect(await panel.findByRole("img", { name: "The photo chosen" })).toBeVisible();
     expect(sources.upload).not.toHaveBeenCalled();
-    await user.click(panel.getByRole("button", { name: "Use this photo" }));
+    await user.click(dialog.getByRole("button", { name: "Use this photo" }));
     expect(sources.upload).toHaveBeenCalledWith(file);
     expect(calls).toEqual([`GET ${PHOTO_SEARCH}`]);
   });

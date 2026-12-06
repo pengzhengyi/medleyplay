@@ -42,6 +42,7 @@ import { Cover } from "./Cover";
 import { type PanelOption, SearchPanel } from "./SearchPanel";
 import { SiteMark } from "./SiteMark";
 import { Hint } from "./Hint";
+import { VoiceSearch } from "./VoiceSearch";
 
 /** How long after typing stops the search runs. */
 const SETTLE_MS = 150;
@@ -574,7 +575,7 @@ export function SearchBox({
           ))}
         </div>
       )}
-      <label
+      <div
         className="search-field"
         onPointerEnter={() => {
           clearTimeout(resting.current);
@@ -827,12 +828,33 @@ export function SearchBox({
             <XIcon aria-hidden />
           </button>
         )}
+        <VoiceSearch
+          input={box}
+          label={t("Search")}
+          scope={`${scope}:${hrefOf(route)}`}
+          value={query}
+          onText={(text) => {
+            if (tagging && !tagged && settingsWords(text) !== undefined) {
+              onSearchEdited?.();
+              clearTimeout(settling.current);
+              setQuery(text);
+              setHelping(false);
+              setSuggesting(true);
+              setActive(0);
+            } else if (tagging) {
+              change({ tokens, field, query: text });
+            } else {
+              onSearchEdited?.();
+              setQuery(text);
+            }
+          }}
+        />
         <span className="visually-hidden" aria-live="polite">
           {pickedTag === undefined
             ? noticeText()
             : t("Tag chosen. Press Backspace again to remove it.")}
         </span>
-      </label>
+      </div>
       {open && (
         <SearchPanel
           id={panelId}

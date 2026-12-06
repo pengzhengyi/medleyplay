@@ -20,6 +20,7 @@
 - [Now Playing](#now-playing)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Search](#search)
+  - [Voice input for search](#voice-input-for-search)
 - [Favorites and ratings](#favorites-and-ratings)
 - [Settings](#settings)
 - [Listening on another device](#listening-on-another-device)
@@ -892,6 +893,95 @@ setting.
   when a song the tags keep is its, so `rating:4` lists albums with their full
   counts; under `artist:`, only the artists the tag names are listed. A `kind:`
   value it doesn't know, as one still being typed, is ignored.
+
+### Voice input for search
+
+> [!NOTE]
+> **Status: implemented as an opt-in experiment.** Voice input edits
+> free-text search without changing its scope or submitting a provider request.
+
+| Search surface | What voice input does |
+| --- | --- |
+| Header: Library and `settings:` | Update the editable search text while preserving existing tags. Keep ordinary results and suggestions. A spoken command never opens a Settings section by itself. |
+| Header: Bilibili | Fill the editable link or code. Keep the current scope and wait for explicit submission before looking up a video. |
+| Downloads: Filter activity | Filter the visible activity tab using the same rules as typed input. Neither saved audio nor video lookups are filtered. |
+| Settings: Imported ratings | Filter the imported list by artist or album, as typing does. |
+| Lyrics finder: Title and Artist | Fill only the selected field. **Find** submits the edited query. The existing first lookup on open still uses the song's original title and artist, not an edit made while its state loads. |
+
+This covers free-text queries and filters, not menus of fixed choices, AI
+notes, metadata editors, credentials, or actions with no query field.
+All fields accept ordinary text input, including keyboard dictation
+where the device provides it. Device dictation follows the same text
+handling as typing.
+
+**Decision:** Use browser-native on-device recognition when verified.
+The in-app mic is off by default. On a compatible browser, turn on
+**Try on-device voice input** under **Settings → Appearance**. Browser
+capability checks do not establish that speech recognition will work.
+On plain HTTP over the LAN, in the current Electron player, or when the
+browser cannot provide local recognition, the player does not show its
+own microphone button. Keep the text field and link to device dictation
+help without adding a nonworking mic. Device dictation has its own
+privacy settings and may use an online service.
+
+The shared control asks for one utterance, not continuous listening.
+Give the mic a localized accessible name and a tooltip, and show and
+announce listening, an empty result, or a failure at the field. Make
+**Stop** available while listening, and let Escape cancel. In the header,
+Escape cancels active voice input before it can close suggestions or
+clear the query. Never start on focus or ask for camera access. The
+speech language defaults to the interface language: English (`en-US`)
+or Simplified Chinese (`zh-CN`). Offer an independent device-level
+choice between them, so changing the speech language doesn't change
+the interface.
+
+Gate the in-app mic on a secure origin, a supported browser, and
+[on-device mode](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally).
+Check one language with `available({ langs: [language], processLocally: true })`.
+Enable the mic only for `available`. Set `processLocally = true` on the
+recognizer before `start()`. If the check reports `downloadable`, show
+**Set up voice input** in place of the mic. Its click calls
+[`install()`](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/install_static)
+and checks availability again on success. Setup never starts the mic.
+For `downloading`, show progress without enabling the mic. For `unavailable`,
+denied permission, or failed setup, keep text input and device dictation help.
+Do not try remote recognition, upload audio, or add a server endpoint.
+
+One client coordinator owns the active field and session. Each field
+applies a final transcript as editable text, not a synthetic Enter
+key. It replaces the current selection or inserts at the caret. The
+header keeps its existing tags and scope, and does not interpret spoken
+text as a scope switch. Ignore results
+from a session that was cancelled, superseded, or whose field was edited.
+Abort when focus moves away from the field and its control, on route,
+search scope, or tab change, and when the page or field is hidden or the
+field is disabled or unmounted. Do not save
+audio, interim results, or a separate transcript history. The resulting
+query is treated as ordinary text, including existing search history
+and navigation.
+
+| Approach | Why use or set it aside |
+| --- | --- |
+| Native API and device dictation | Small shared app adapter, no bundled engine or model, and no microphone permission changes in the desktop host. The in-app mic needs a compatible browser and a usable local language pack. |
+| React Speech Recognition 4.0.1 | The wrapper's start options do not enforce local recognition. A scratch test confirmed it forwards the language but ignores the local-only option. A custom recognizer would still need the native adapter. |
+| Transformers.js 4.3.2 or Sherpa WebAssembly | Client-side engines can avoid a browser speech service, but they do not let an HTTP LAN page capture a microphone. A Transformers.js Whisper tiny configuration needs about 41 MB of model weights before runtime files. Treat a bundled engine as a separate deployment decision. |
+
+Chrome reported both packs as available after installation on a
+disposable localhost profile. With synthetic microphone audio, the
+recognizer did not deliver speech events in the headless run. The
+WebKit test build did not expose local mode. Neither engine exposed
+capture on the simulated HTTP LAN origin. Both accepted English and
+Chinese text there. These results do not qualify real device dictation
+or a production speech rollout.
+
+Before enabling the mic by default in a browser, verify local recognition of
+synthetic English and Mandarin phrases with networking blocked after
+setup. Cover final versus empty results, denial, no speech, cancellation,
+and rapid switches between fields with a fake recognizer. In headless
+browser tests, verify text input on the LAN and both languages, existing
+shortcuts, focus, and that provider requests still require submission.
+On-device recognition on the LAN would require a secure origin and a
+verified recognizer. Transport and desktop permissions are unchanged.
 
 ### Selective search computation
 

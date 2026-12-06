@@ -6,6 +6,8 @@
 > the full image. It follows [Cheap reloads](Cheap%20reloads.md), and runs ffmpeg
 > through a plugin and a Job as [Plugin host](Plugin%20host.md) and [Jobs](Jobs.md)
 > describe them.
+> [Adaptive artwork](#adaptive-artwork-approved-design) is an approved extension, not
+> implemented behavior.
 
 ## Contents
 
@@ -20,6 +22,7 @@
 - [Boundary cases](#boundary-cases)
 - [Testing](#testing)
 - [Measuring](#measuring)
+- [Adaptive artwork (approved design)](#adaptive-artwork-approved-design)
 - [Left out](#left-out)
 
 ## Why
@@ -300,6 +303,244 @@ and the ranges cover the rest.
 - **Making thumbnails:** one Job made all 254 in 34 s: 254 small ones (1.7 MB, a
   median of 7 kB) and 172 medium ones (10.2 MB, a median of 59 kB). The other 82
   are no larger than 512 pixels.
+
+## Adaptive artwork (approved design)
+
+> [!IMPORTANT]
+> **Status: approved; implementation in progress.** Add a 256-pixel
+> `compact` thumbnail for artwork whose displayed size needs no more pixels.
+> Keep the existing 128-pixel `small`, 512-pixel `medium`, and original images.
+> No new package, database migration, or deployment is part of this design.
+
+### Goal and scope
+
+Reduce cold artwork transfer and visible-image readiness time without reducing
+sharpness or delaying interaction. Adapt the Artists gallery and both display
+modes of the Albums gallery. Apply the same size choice to their album and artist page
+headings so opening a detail page can reuse a suitable cached thumbnail.
+This header integration preserves cache reuse; it is not a claim that detail
+pages independently need optimization.
+
+Search results, song rows, the queue, finders, editors, Now Playing, downloads
+of original artwork, and media controls retain their current sizes. Native
+lazy loading, async decoding, gallery geometry, windowed Albums, the complete
+Artists list, keyboard behavior, and Account boundaries remain unchanged.
+
+### Evidence and limits
+
+An exploratory synthetic catalog has 240 albums, 120 artists, and 1,920 songs.
+In a headless Chrome window at 1,280 by 844 CSS pixels and device pixel ratio
+1, visible gallery covers are 142 pixels wide. The browser requests 512-pixel
+thumbnails, larger than that display needs.
+
+Three alternating pairs compare those thumbnails with 256-pixel substitutes
+over a simulated 60 ms, 1 MiB/s link:
+
+| Gallery | Median transferred image bytes, 512 / 256 | Median paired visible-image saving |
+| --- | ---: | ---: |
+| Artists | 717,401 / 259,702 | 186.2 ms (35.8%) |
+| Albums | 396,886 / 143,634 | 267.4 ms (38.9%) |
+
+All three cold pairs improve for each gallery. Request counts, image identities,
+mounted counts, and visible geometry match. Warm visits transfer no image bytes
+in either variant; their timing differences are mixed, so no warm improvement is
+claimed.
+
+These are image-cache-cold navigations inside an already loaded application,
+not startup measurements. The substitutes use the same URLs in separate,
+cache-cleared browser contexts; that is an experiment, not the proposed serving
+contract. DOM checks followed by animation frames approximate readiness, not
+pixel presentation, LCP, or INP. A shared host, synthetic square JPEGs, one browser,
+and three pairs establish a direction, not release acceptance.
+
+At device pixel ratio 2, a 142-pixel cover needs 284 pixels: it must keep
+`medium`. The design does not promise the measured gain on high-density screens.
+The eligible share of each supported viewport/density combination must be
+reported with the implemented comparison.
+
+### Size selection and cache reuse
+
+Use the existing shorter-side convention for `compact`, including aspect ratio,
+orientation, transparency, quality, and the long-side limit. Do not crop images
+to squares or relabel these files with inaccurate `256w` or `512w` descriptors:
+the named pixel size is the shorter side, not necessarily the width.
+
+Choose an explicit URL from the reserved artwork box:
+
+```text
+if existing playback prefetch requests this image at medium: use medium
+required pixels = ceil(max(box width, box height)
+                       * devicePixelRatio * pinch scale)
+compact when required pixels <= 256; otherwise medium
+```
+
+Share the existing current/next medium-prefetch set with adaptive consumers.
+When first selecting a source, prefer that medium URL whether its prefetch is
+complete or still running. Do not request a separate compact image in parallel.
+Retain the existing prefetch URLs and scope; do not add general cache tracking.
+Pass each image's preference to memoized artwork, without rebuilding unaffected
+cards when playback changes.
+
+The conservative larger box dimension also covers non-square layouts.
+This retains the current 512-pixel ceiling where even `medium` is smaller
+than the physical display requirement; it does not silently upgrade to originals.
+
+One size observer per gallery observes a representative reserved cover box;
+a page heading observes its own box. Share the result across its images rather
+than allocating an observer per card. Read the initial box during layout before
+assigning an image source, retaining the existing placeholder geometry. Never
+request `medium` speculatively and immediately replace it with `compact`.
+If measurement or the required browser APIs are unavailable, use `medium`
+rather than leaving artwork without a source.
+
+Resize, enlarged text, rail changes, page zoom, display-density changes, and
+pinch zoom recompute the choice. Observe box changes with `ResizeObserver`,
+density changes with a renewed resolution media query, and pinch scale through
+`visualViewport` where available. Disconnect observers and listeners on unmount.
+Source selection must not change box geometry or cause an observation loop.
+
+An image already requested at `medium` stays there for that mount when the
+display becomes smaller. A `compact` image upgrades when more pixels are needed.
+Changing the image resets that decision. Repeated toggles must not alternate
+downloads, and a compact-image failure tries the existing medium URL once
+before using the normal stand-in.
+
+### Additive backfill, not a new recipe
+
+Keep recipe 2 and its existing files and URLs byte-for-byte. A new `compact`
+label is an additional representation, not a changed recipe for `small` or
+`medium`. The existing thumbnailer already accepts a bounded list of named
+sizes; no plugin API extension is needed.
+
+The existing image-wide completion markers remain authoritative for the legacy
+sizes. Add size-specific completion markers for compact work:
+
+| State | Scheduling and publication |
+| --- | --- |
+| No legacy completion marker | Request all three sizes in one decode, before compact-only backfill. |
+| Legacy `.made`, no compact completion | Request only `compact`; leave existing files and markers untouched. |
+| `.compact-made` or `.compact-unreadable` | Compact work is complete, even when the source needs no smaller copy. |
+| Legacy `.unreadable` | Keep the established fallback; do not retry the same unreadable source merely for a new size. |
+
+Keep the existing one-active-Job target, batch limit, offline capability,
+reconcile delay, timeout handling, and missing-program pause. Determine which
+sizes a completion covers from the persisted Job request, not from the returned
+`made` labels: an image too small to resize returns no file.
+
+Write each completion marker only after validating and publishing its requested
+outputs. Reject output labels not present in the Job request without publishing
+them. Compact-only failure must not change legacy success into failure.
+Repeated completion preserves already published valid bytes. Jobs queued by
+the existing code complete only the sizes they actually requested; a subsequent
+sweep supplies compact work. No new persisted request or result fields are needed.
+
+Tidying removes the new files and markers when their original is no longer kept.
+It does not delete recipe 2 as an upgrade step. Additional storage is bounded to
+one compact file and its completion marker per image, subject to the existing
+per-file size limit. Measure added bytes and generation time before retention;
+the exploratory median compact JPEG is about 6.6 kB, not a storage guarantee.
+
+### Serving and rollout
+
+The new URL is `/api/covers/{name}?size=compact&recipe=2`. Existing sizes and
+their authentication, content checks, cache headers, and error behavior keep
+their current contract.
+
+```mermaid
+flowchart TD
+  A[Compact request] --> B{Compact file exists?}
+  B -- yes --> C[Serve compact with immutable caching]
+  B -- no --> D{Current medium file exists?}
+  D -- yes --> E[Redirect to the existing medium URL]
+  D -- no --> F[Use the existing original fallback]
+  E --> G{Compact work complete?}
+  F --> G
+  G -- no --> H[Do not cache the redirect]
+  G -- yes --> I[Cache the final redirect]
+```
+
+The compact redirect is `307` and `no-store` while its work is incomplete;
+once that work cannot produce a compact file, keep the final redirect as today.
+Do not serve temporary medium bytes under an immutable compact response.
+An available medium file takes precedence over the original during backfill,
+when the plugin is off, and after a compact-only failure.
+
+Pending work can add a redirect round trip; this design does not hide that cost.
+In the exploratory missing-thumbnail control, falling back to originals instead
+transfers 2.37 MB and takes 2.8 seconds for Albums. Preserving existing medium
+files avoids that unnecessary transition. No household thumbnail coverage was
+measured.
+
+Do not refresh the Library or force image replacement after a thumbnail Job.
+An open page may retain its larger fallback until a natural revisit or reload.
+Old clients continue requesting their unchanged sizes. Reverting the adaptive
+client leaves the additional compact files harmless; backward compatibility
+with pending Jobs must be checked before any server rollback is proposed.
+
+### Interfaces and implementation order
+
+| Area | Responsibility |
+| --- | --- |
+| Domain size and client URL types | Add `compact = 256`; preserve existing labels and recipe number. |
+| Thumbnail service and completion | Separate legacy completion from compact completion; backfill only missing work. |
+| Cover route | Prefer the existing medium URL for a compact miss, with completion-aware redirect caching. |
+| Shared artwork sizing and gallery/header adapters | Select a sufficient source without changing generic `Cover` callers or starting duplicate requests. |
+
+Implement and review the additive server behavior first, then the bounded client
+integration, then the measured comparison. Backend support alone changes no
+client request. Each increment uses failing behavior tests before implementation.
+
+### Acceptance and retention
+
+- [ ] Preserve existing thumbnail URLs, bytes, authorization, and original access.
+- [ ] Cover legacy completed and queued work, fresh images, compact-only success,
+      invalid output, timeout, missing tools, restart, repeated completion, and
+      source removal. Verify marker meaning and unchanged legacy files.
+- [ ] Exercise pending and final redirects with medium present and absent,
+      small originals, transparent and non-square images, and malformed requests.
+- [ ] Verify selection boundaries, initial source assignment, fallback, density
+      and zoom changes, resizing, image replacement, and observer cleanup.
+- [ ] Open gallery and detail artwork with medium already prefetched but compact
+      absent, including an in-flight prefetch. Reuse medium without requesting
+      compact. Changing the current/next set must preserve unaffected cards and
+      must not downgrade an image already requested at medium.
+- [ ] Check both gallery modes and their detail headings in the existing Chrome,
+      Edge, and WebKit lanes, including phone layouts and keyboard navigation.
+      No layout, focus, accessibility, or sharpness regression is acceptable.
+- [ ] Compare implemented baseline and candidate in at least seven alternating
+      pairs per gallery on one controlled host. At the explored eligible desktop
+      configuration, require median paired artwork-readiness savings of at least
+      20% and 50 ms, at least six improving pairs, and at least 40% fewer cold
+      image bytes. Keep the workload, observation window, and cache policy fixed.
+- [ ] Report eligibility and correctness at device pixel ratios 1, 2, and 3,
+      desktop and phone widths, zoom, and non-square images. At ineligible sizes,
+      retain medium URLs without a compact pre-request.
+- [ ] Check warm gallery visits, native-link latency, scrolling, playback input,
+      and gallery-to-detail-to-gallery journeys separately. Investigate repeatable
+      regressions exceeding both 10% and 5 ms; do not accept a slower detail
+      image merely because the gallery became faster.
+- [ ] During compact backfill, require existing-medium fallback rather than
+      originals and unchanged medium body bytes. At the fixed 60 ms link, allow
+      at most 150 ms of median paired cold-gallery delay from the extra redirect.
+      Report that temporary cost separately; warm revisits must reuse the
+      canonical medium response without downloading its body again.
+- [ ] Report generation time, incremental storage, CPU, and cache reuse. Obtain
+      independent implementation and evidence review before retention.
+
+Use existing `pytest`, Vitest, Playwright, and FFmpeg checks. Synthetic data,
+headless muted browsers, and passive request observation remain mandatory.
+Do not benchmark the household server. If supported displays seldom qualify,
+the source-selection overhead cancels the gain, or safe backfill becomes too
+complex, retain the current renderer rather than expanding the feature.
+
+The owner approves this design, including its backfill-latency allowance.
+Implementation proceeds in reviewed procedural increments. Publication and
+deployment remain separately authorized actions.
+
+Browser behavior references:
+[pixel density and page zoom](https://developer.mozilla.org/en-US/docs/Web/API/Window/devicePixelRatio),
+[element resizing](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserver),
+and [pinch scale](https://developer.mozilla.org/en-US/docs/Web/API/VisualViewport/scale).
 
 ## Left out
 

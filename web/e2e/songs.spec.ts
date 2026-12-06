@@ -176,6 +176,60 @@ test("saving song boundaries updates the album and playing timeline in another t
   }
 });
 
+test("renaming a split album follows its songs in both open tabs", async ({ page, request }) => {
+  const tracks = (await (await request.get("/api/tracks")).json()) as Track[];
+  const file = tracks.find((track) => track.title === "Alpha");
+  if (file === undefined) throw new Error("Missing Alpha fixture.");
+  const details = "/api/tracks/details";
+  const songs = `/api/tracks/${String(file.id)}/songs`;
+  const old = "Provisional album";
+  const renamed = "Renamed album";
+  const albumUrl = (name: string) =>
+    `/#/album?${new URLSearchParams({ artist: "", name }).toString()}`;
+  const editing = await page.context().newPage();
+  try {
+    await expect(
+      await request.post(details, { data: { track_ids: [file.id], values: { album: old } } }),
+    ).toBeOK();
+    await expect(
+      await request.put(songs, {
+        data: {
+          rows: [
+            { start_ms: 0, title: "Opening song" },
+            { start_ms: 30_000, title: "Closing song" },
+          ],
+        },
+      }),
+    ).toBeOK();
+    await page.goto("/#/albums");
+    await page.getByRole("link", { name: /Provisional album/u }).click();
+    await editing.goto(albumUrl(old));
+    await expect(row(page, "Opening song")).toBeVisible();
+    await editing.getByRole("button", { name: "Edit details", exact: true }).click();
+    const editor = editing.getByRole("dialog", { name: "Edit details" });
+    await editor.getByRole("textbox", { name: "Album", exact: true }).fill(renamed);
+
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(editor.getByRole("status").filter({ hasText: /^Saved$/u })).toBeVisible();
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
+
+    for (const tab of [page, editing]) {
+      await expect(tab).toHaveURL(albumUrl(renamed));
+      await expect(tab.getByRole("heading", { name: renamed, exact: true })).toBeVisible();
+      await expect(row(tab, "Opening song")).toBeVisible();
+      await expect(row(tab, "Closing song")).toBeVisible();
+    }
+    await page.goBack();
+    await expect(page).toHaveURL("/#/albums");
+  } finally {
+    await editing.close();
+    await expect(await request.delete(songs)).toBeOK();
+    await expect(
+      await request.post(details, { data: { track_ids: [file.id], values: { album: null } } }),
+    ).toBeOK();
+  }
+});
+
 test("saving edited songs keeps an upcoming album together", async ({ page, request }) => {
   const tracks = (await (await request.get("/api/tracks")).json()) as Track[];
   const file = tracks.find((track) => track.title === "Bravo");

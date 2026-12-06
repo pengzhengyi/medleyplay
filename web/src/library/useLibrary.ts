@@ -344,8 +344,9 @@ export function useLibrary(onSignedOut: () => void): Library {
   const asking = useRef(new Set<number>());
   const stoppedEarly = useRef(new Set<number>());
   const writes = useRef(0);
-  // The latest change of each Track's details, so an older read-back can't land after it.
-  const latestSave = useRef(new Map<number, number>());
+  const trackReads = useRef(0);
+  const latestCatalogRead = useRef(0);
+  const latestDetailReads = useRef(new Map<number, number>());
 
   const failed = (failure: unknown) => {
     if (failure instanceof ApiError && failure.status === 401) {
@@ -492,6 +493,16 @@ export function useLibrary(onSignedOut: () => void): Library {
     }
   }, []);
 
+  const readTracks = useCallback(() => {
+    const read = ++trackReads.current;
+    return api.tracks().then((tracks) => {
+      if (read < latestCatalogRead.current) return;
+      latestCatalogRead.current = read;
+      dispatch({ type: "loaded", tracks });
+      refresh();
+    });
+  }, [refresh]);
+
   useEffect(() => {
     // The songs are read first and alone, as the server answers one read faster than many;
     // the rest once they are drawn. Each loads on its own, so Playlists that fail to load
@@ -506,18 +517,11 @@ export function useLibrary(onSignedOut: () => void): Library {
           cancelRest = afterNextPaint(loadRest);
         }
       };
-      api.tracks().then(
-        (tracks) => {
-          dispatch({ type: "loaded", tracks });
-          refresh();
-          readRest();
-        },
-        (failure: unknown) => {
-          onFailure(failure);
-          refresh();
-          readRest();
-        },
-      );
+      readTracks().then(readRest, (failure: unknown) => {
+        onFailure(failure);
+        refresh();
+        readRest();
+      });
       api.favorites().then(
         (read) => {
           if (favoritesUnanswered.current === 0) {
@@ -587,17 +591,11 @@ export function useLibrary(onSignedOut: () => void): Library {
       document.removeEventListener("visibilitychange", onShown);
       stopListening();
     };
-  }, [loadFindable, loadFeatures, loadDownloading, loadVideoLookups, refresh]);
+  }, [loadFindable, loadFeatures, loadDownloading, loadVideoLookups, readTracks, refresh]);
 
   /** Ask for the Tracks again; one that can't be read now shows on the next load. */
   const reloadTracks = () => {
-    api.tracks().then(
-      (tracks) => {
-        dispatch({ type: "loaded", tracks });
-        refresh();
-      },
-      () => undefined,
-    );
+    readTracks().catch(() => undefined);
   };
 
   // A Download can be for a song added since the Tracks were read, as one just added is.
@@ -634,11 +632,11 @@ export function useLibrary(onSignedOut: () => void): Library {
       return answer;
     }
     // Changed; a Track that can't be read back now shows its new details on the next load.
-    const seq = ++writes.current;
-    latestSave.current.set(id, seq);
+    const read = ++trackReads.current;
+    latestDetailReads.current.set(id, read);
     api.track(id).then(
       (track) => {
-        if (latestSave.current.get(id) === seq) {
+        if (latestDetailReads.current.get(id) === read && latestCatalogRead.current < read) {
           dispatch({ type: "details", track });
           refresh();
         }
@@ -990,7 +988,6 @@ function listen(
     onMode(mode);
   });
   events.addEventListener("tracks", () => {
-    // A setting changed how Tracks show, such as which are albums.
     load();
   });
   events.addEventListener("lyrics-saved", (event: MessageEvent<string>) => {

@@ -21,6 +21,7 @@ import { LOOKUPS, type Lookup, coverStatusOf } from "../library/lookups";
 import { albumPageOf } from "../library/playingPages";
 import type { CoverAlbum } from "./PictureEditor";
 import { afterNextPaint } from "../library/stages";
+import { useAlbumRoute } from "../library/useAlbumRoute";
 import { useLibrary } from "../library/useLibrary";
 import { LyricsAvailabilityProvider } from "./LyricsAvailabilityProvider";
 import { useLookAhead } from "../library/useLookAhead";
@@ -125,7 +126,7 @@ export function Library({
   readonly connection: DeviceConnection;
   readonly onSignedOut: () => void;
 }) {
-  const route = useRoute();
+  const requestedRoute = useRoute();
   const t = useWords();
   const locale = useFormattingLocale();
   const listFormat = useMemo(() => new Intl.ListFormat(locale, { type: "conjunction" }), [locale]);
@@ -136,6 +137,7 @@ export function Library({
     [catalog],
   );
   const tracks = useMemo(() => [...byId.values()], [byId]);
+  const route = useAlbumRoute(requestedRoute, library.loaded ? tracks : undefined);
   const admin = account.role === "admin";
   const { refreshFeatures } = library;
   const aiSetUp = useMemo(
@@ -1124,7 +1126,6 @@ export function Library({
           onUseCover={(cover) => setAlbumCover(editingAlbum, cover)}
           onUploadCover={(image) => uploadAlbumCover(editingAlbum, image)}
           onSave={async (changes) => {
-            const [first] = editingAlbum;
             await library.setDetailsOn(
               editingAlbum.map(({ id }) => id),
               changes,
@@ -1134,17 +1135,6 @@ export function Library({
               key: "Saved the album of {{count}} songs.",
               values: { count: editingAlbum.length },
             });
-            // A renamed album is found under its new name; one whose name was emptied, in Albums.
-            if (first !== undefined && ("album" in changes || "album_artist" in changes)) {
-              const name = changes.album === undefined ? first.album : changes.album;
-              const artist =
-                changes.album_artist === undefined ? albumArtistOf(first) : changes.album_artist;
-              navigate(
-                typeof name === "string" && typeof artist === "string"
-                  ? { view: "album", artist, name }
-                  : { view: "albums" },
-              );
-            }
           }}
           onClose={() => {
             setEditingAlbum(undefined);

@@ -561,6 +561,35 @@ describe("saving a song's details", () => {
     expect(result.current.tracks.get(7)?.title).toBe("ケビョウニンゲン");
   });
 
+  it("keeps a newer catalog rename when an older detail read answers last", async () => {
+    const original = trackOf(7, "Melt", { album: "Original album" });
+    let catalog = [original];
+    let finishRead: () => void = () => undefined;
+    const after = new Promise<void>((resolve) => {
+      finishRead = resolve;
+    });
+    const result = await libraryOf({
+      "GET /api/tracks": () => ({ body: catalog }),
+      "POST /api/tracks/details": { body: { changed: 1 } },
+      "GET /api/tracks/7": { after, body: { ...original, album: "First rename" } },
+    });
+    await act(() => result.current.saveDetails(7, { album: "First rename" }));
+
+    catalog = [{ ...original, album: "Second rename" }];
+    act(() => {
+      stream().send("tracks");
+    });
+    await waitFor(() => {
+      expect(result.current.tracks.get(7)?.album).toBe("Second rename");
+    });
+    await act(async () => {
+      finishRead();
+      await after;
+    });
+
+    expect(result.current.tracks.get(7)?.album).toBe("Second rename");
+  });
+
   it("reads a pasted video's text, then shows the Track as the server now has it", async () => {
     const sent: unknown[] = [];
     const result = await libraryOf({

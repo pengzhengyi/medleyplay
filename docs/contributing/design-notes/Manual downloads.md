@@ -183,8 +183,8 @@ child output. Read APIs use controlled messages even for old Job rows.
   a percentage when known, and the part being fetched or joined for a joined file.
   The list follows each `download_source` Job on the event stream. See
   [Downloads workspace](Downloads%20workspace.md) for routing and refresh behavior.
-- **The Downloading row menu** opens the song in the Library or links to the
-  source video. The Account that requested the Job or an admin can cancel it.
+- **The Downloading row menu** lets the Account that requested the Job or
+  an admin inspect or cancel it.
   Cancellation removes the active row once the server confirms the Job has
   ended; it leaves the song in the Library. Retry remains in the failed
   download menu; an active download cannot be paused or retried.

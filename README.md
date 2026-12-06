@@ -66,7 +66,8 @@ It is off by default because yt-dlp
 can't read Bilibili until an upstream fix ships. Then save your Bilibili login
 from an exported cookies file with `PUT /api/me/linked-accounts/bilibili`.
 Choose *Bilibili* in the search box and paste a video link or code. Choose
-which parts to add now, or resume the lookup from *Downloaded* after a restart.
+which parts to add now, or resume the lookup from **Downloads → Find** after a
+restart.
 Only the parts you confirm start downloading. The login stays in the macOS
 Keychain. See [Manual downloads](docs/contributing/design-notes/Manual%20downloads.md)
 for the API and manual entry.

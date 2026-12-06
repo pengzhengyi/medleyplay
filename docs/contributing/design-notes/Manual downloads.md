@@ -28,7 +28,7 @@
   they would rather.
 - **A file the household adds is a Download like any other,** a *manual
   Download*: it plays, joins the queue and the lock screen, works Offline, and
-  shows in *Downloaded*. Nothing after it knows how it was made, except its
+  shows in **Downloads → Saved**. Nothing after it knows how it was made, except its
   backend, `manual`.
 - **medleyplay never runs another tool.** The other ways it lists are for the
   household to run on their own computer; a refusal from the site is never
@@ -40,7 +40,7 @@
 
 - **The interactive lookup is an Account's Job.** Submitting it keeps only the
   video or short link and its part number. A refresh or server restart does not
-  lose the lookup. *Downloaded* lists the Account's unfinished choices, including
+  lose the lookup. **Downloads → Find** lists the Account's unfinished choices, including
   failures. *Choose parts* opens the saved result without asking the site again.
   Closing the dialog keeps the result; adding the chosen parts or explicitly
   dismissing the lookup removes it. Looking up a video never adds a Track.
@@ -96,7 +96,7 @@
 
 ## Download details
 
-The Downloaded menus open **Download details** for an active or finished
+Download menus open **Download details** for an active or finished
 download Job. The dialog shows the saved-audio record separately from the
 Job state, and distinguishes a scheduled retry from a Hold. The server
 sends the snapshot only to the requester or an admin. **Copy diagnostics**
@@ -174,17 +174,14 @@ child output. Read APIs use controlled messages even for old Job rows.
   remove one.
 - **After adding,** the dialog closes and says how many Tracks were added and
   that they are downloading, or waiting for Online when the Mode is Offline.
-- ***Downloaded* shows the songs downloading** above those downloaded: each
+- **Downloads → Activity shows the songs downloading:** each
   one's cover, title, artist, and state over a bar. *Queued*, *Waiting for
-  Online*, and *Retry scheduled* are distinct. A retry's tooltip gives its
+  Online*, and scheduled retries are distinct. A retry shows its
   earliest start time and any failure the Account may read. The bar stays empty
   while a Job waits; while running it shows stages such as *Preparing download*,
   a percentage when known, and the part being fetched or joined for a joined file.
-  The list is read once, then follows each `download_source` Job on the event
-  stream: its progress moves the bar, its end drops the song, and a Job the list
-  doesn't hold reads the list again, once for each such Job. Only the latest read
-  shows, with progress events received during that read applied over it. Jobs
-  that have already ended do not reappear.
+  The list follows each `download_source` Job on the event stream. See
+  [Downloads workspace](Downloads%20workspace.md) for routing and refresh behavior.
 - **The Downloading row menu** opens the song in the Library or links to the
   source video. The Account that requested the Job or an admin can cancel it.
   Cancellation removes the active row once the server confirms the Job has
@@ -198,7 +195,7 @@ child output. Read APIs use controlled messages even for old Job rows.
   Job again; the menu stays open until the server answers, and says why if it
   refuses, such as to an Account that didn't ask for the Download. The Track's
   menu has *Add the file yourself…* for any site Track, failed or not.
-- **In *Downloaded*,** *Dismiss failed download* in the warning menu hides that
+- **In Needs attention,** *Dismiss failed download* in the warning menu hides that
   failed attempt for the household. *Dismiss all failed downloads* hides those
   shown in the view. When the latest failure is dismissed and the Track has no
   saved Download or Library file, the Library hides it and the player removes
@@ -236,7 +233,7 @@ child output. Read APIs use controlled messages even for old Job rows.
 | `POST /api/downloads/failed/dismiss` | Signed in | Hide the failed download Jobs named by `job_ids`; other Jobs and saved files are unchanged |
 
 Tracks in every list include `download_failed`, `site`, and `download_failure_job_id`
-for a failed attempt still shown in *Downloaded*. `download_dismissed` marks
+for a failed attempt still shown in Needs attention. `download_dismissed` marks
 Tracks that the Library and player hide, regardless of when they were dismissed.
 On a readable saved lookup, `retry_job_id` identifies a dismissed sign-in
 failure after the requester or admin saves a valid login. On retry, the server

@@ -69,7 +69,7 @@ describe("moving between views", () => {
       "Albums",
       "Radio",
       "Playlists",
-      "Downloaded",
+      "Downloads",
       "Insights",
       "Clean up",
       "Settings",
@@ -91,7 +91,7 @@ describe("moving between views", () => {
       "Playlists",
       "Insights",
       "Clean up",
-      "Downloaded",
+      "Downloads",
       "Settings",
     ]);
   });
@@ -104,12 +104,12 @@ describe("moving between views", () => {
     expect(insights).toHaveTextContent("Insights 1");
   });
 
-  it("says on Downloaded how many songs download", () => {
+  it("says on Downloads how many songs download", () => {
     render(<Nav route={{ view: "library" }} downloading={2} />);
 
-    const downloaded = screen.getByRole("link", { name: "Downloaded, 2 songs downloading" });
+    const downloaded = screen.getByRole("link", { name: "Downloads, 2 songs downloading" });
 
-    expect(downloaded).toHaveTextContent("Downloaded 2");
+    expect(downloaded).toHaveTextContent("Downloads 2");
   });
 
   it("names the minimized menu items with their visible counts", async () => {
@@ -122,8 +122,8 @@ describe("moving between views", () => {
     );
 
     expect(
-      screen.getByRole("menuitem", { name: "Downloaded, 1 song downloading" }),
-    ).toHaveTextContent("Downloaded 1");
+      screen.getByRole("menuitem", { name: "Downloads, 1 song downloading" }),
+    ).toHaveTextContent("Downloads 1");
     expect(screen.getByRole("menuitem", { name: "Clean up, 2 to clean up" })).toHaveTextContent(
       "Clean up 2",
     );
@@ -133,7 +133,7 @@ describe("moving between views", () => {
     render(<Nav route={{ view: "clean-up" }} />);
 
     expect(screen.getByRole("link", { name: "Clean up" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Downloaded" })).toHaveTextContent(/^Downloaded$/u);
+    expect(screen.getByRole("link", { name: "Downloads" })).toHaveTextContent(/^Downloads$/u);
     expect(screen.getByRole("link", { name: "Insights" })).toBeInTheDocument();
   });
 

@@ -695,7 +695,10 @@ function Usage({ storage }: { readonly storage: Storage }) {
         <div {...legend.entry("downloads")}>
           <dt>
             <span className="swatch downloads" aria-hidden />
-            <a href={hrefOf({ view: "downloaded" })} title={t("Show the songs downloaded")}>
+            <a
+              href={hrefOf({ view: "downloads", section: "saved" })}
+              title={t("Show the songs downloaded")}
+            >
               {t("Downloads")}
             </a>
           </dt>
@@ -712,7 +715,7 @@ function Usage({ storage }: { readonly storage: Storage }) {
           <div {...legend.entry("reserved")}>
             <dt>
               <span className="swatch reserved" aria-hidden />
-              <a href={hrefOf({ view: "downloaded" })} title={t("Show the songs downloading")}>
+              <a href={hrefOf({ view: "downloads" })} title={t("Show the songs downloading")}>
                 {t("Downloading")}
               </a>
             </dt>

@@ -3,7 +3,7 @@
  *
  * *Clean up* sits under Insights, with how many names and files wait. A phone's tab bar has no
  * room for it, so there Insights carries the count, and opens with a way to it.
- * *Downloaded* says how many songs download now.
+ * *Downloads* says how many songs download now.
  *
  * The rail can collapse to its icons, to leave the page more room; each then names its
  * view on hover, as its accessible name always does. Or it minimizes to the view
@@ -48,11 +48,17 @@ function topOf(route: Route): Top | undefined {
       return "albums";
     case "playlist":
       return "playlists";
+    case "downloads":
+      return "downloaded";
     case "search":
       return undefined;
     default:
       return route.view;
   }
+}
+
+function hrefOfTop(view: Top): string {
+  return hrefOf({ view: view === "downloaded" ? "downloads" : view });
 }
 
 /** Who is signed in, and how to sign out. */
@@ -118,7 +124,7 @@ export const Nav = memo(function Nav({
     return (
       <a
         className="view-link"
-        href={hrefOf({ view })}
+        href={hrefOfTop(view)}
         aria-current={current ? "page" : undefined}
         aria-label={counted ? named : undefined}
         aria-describedby={describedBy}
@@ -264,7 +270,7 @@ function ViewMenu({
             return (
               <Menu.Item key={view} className="track-menu-item" asChild>
                 <a
-                  href={hrefOf({ view })}
+                  href={hrefOfTop(view)}
                   aria-current={view === top ? "page" : undefined}
                   aria-label={count > 0 ? `${t(name)}, ${note}` : undefined}
                 >

@@ -85,11 +85,12 @@ describe("lyrics availability marks", () => {
     const track = trackOf(1, "First light", { has_lyrics: true });
     const { container } = render(
       <Downloading
-        tracks={[track]}
+        tracks={new Map([[track.id, track]])}
         downloads={[downloadUnderWayOf(track.id)]}
         admin={false}
         accountId={1}
         cancelDownload={() => Promise.resolve()}
+        openDetails={vi.fn()}
       />,
     );
 

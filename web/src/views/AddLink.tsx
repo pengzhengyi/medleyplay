@@ -34,7 +34,7 @@ import { OtherWays } from "./OtherWays";
 
 const MAX_PART_NUMBER = 9999;
 const BEST = "best";
-const LOOKUP_HELP = "Choose parts here or later in <downloaded>Downloaded</downloaded>.";
+const LOOKUP_HELP = "Choose parts here or <find>choose parts later</find>.";
 type AlbumDestination =
   Extract<Route, { view: "album" }> | { readonly view: "library"; readonly focus: number };
 const WHY = {
@@ -190,7 +190,7 @@ export function AddLink({
                 i18nKey={LOOKUP_HELP}
                 defaults={LOOKUP_HELP}
                 components={{
-                  downloaded: <a href={hrefOf({ view: "downloaded" })} onClick={close} />,
+                  find: <a href={hrefOf({ view: "downloads", section: "find" })} onClick={close} />,
                 }}
               />
             </p>

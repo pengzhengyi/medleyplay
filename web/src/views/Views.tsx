@@ -48,7 +48,6 @@ import {
   albumYearOf,
   artistsCalled,
   artistsOf,
-  downloadedOf,
   favoritesOf,
   fold,
   search,
@@ -73,8 +72,7 @@ import { ArtistFacts, ArtistPicture } from "./ArtistAbout";
 import { AlbumArtistCredit } from "./ArtistCreditLinks";
 import { LocalArtistProfiles } from "./artistProfilesContext";
 import { Cover } from "./Cover";
-import { Downloading } from "./Downloading";
-import { StorageFolderLocation } from "./StorageFolderLocation";
+import { DownloadsWorkspace } from "./DownloadsWorkspace";
 import { FavoriteHeart } from "./FavoriteHeart";
 import { Hint } from "./Hint";
 import { LazyPart } from "./LazyPart";
@@ -116,8 +114,10 @@ export interface ViewProps {
   /** The Downloads under way, oldest first; none, unless given. */
   readonly downloading?: readonly DownloadUnderWay[];
   readonly cancelDownload: (jobId: number) => Promise<void>;
+  readonly retryDownload?: (jobId: number) => Promise<void>;
   readonly dismissFailedDownloads?: (ids: readonly number[]) => Promise<void>;
   readonly videoLookups?: ReactNode;
+  readonly onFindVideo?: ((link: string) => void) | undefined;
   /** The station playing, and a way to start one. */
   readonly station: Station;
   readonly accountId: number;
@@ -510,41 +510,24 @@ function viewOf(
         />
       );
     }
-    case "downloaded": {
-      const shown = downloadedOf(props.tracks);
-      const dismiss = props.dismissFailedDownloads;
+    case "downloads":
       return (
-        <Songs
-          title={t("Downloaded")}
-          railNamed
-          {...props}
-          actions={{ ...props.actions, dismissFailedDownloads: dismiss }}
-          about={
-            <>
-              <StorageFolderLocation />
-              {given.videoLookups}
-              <Downloading
-                downloads={given.downloading ?? []}
-                tracks={given.tracks}
-                admin={given.admin}
-                accountId={given.accountId}
-                cancelDownload={given.cancelDownload}
-              />
-              {dismiss !== undefined && <DismissFailedDownloads tracks={shown} dismiss={dismiss} />}
-            </>
-          }
-          empty={
-            <p className="empty">
-              {t(
-                "Nothing is downloaded yet. A song you add from a music site shows here as soon as it is added, while it downloads and after.",
-              )}
-            </p>
-          }
-        >
-          {shown}
-        </Songs>
+        <DownloadsWorkspace
+          section={route.section}
+          tracks={props.tracks}
+          catalog={given.tracks}
+          playingId={props.playingId}
+          actions={props.actions}
+          downloads={given.downloading ?? []}
+          admin={given.admin}
+          accountId={given.accountId}
+          cancelDownload={given.cancelDownload}
+          retryDownload={given.retryDownload}
+          dismissFailedDownloads={given.dismissFailedDownloads}
+          videoLookups={given.videoLookups}
+          onFindVideo={given.onFindVideo}
+        />
       );
-    }
     case "playlists":
       return <Playlists tracks={given.tracks} playlists={props.playlists} />;
     case "playlist":
@@ -662,47 +645,6 @@ function LibraryItems({ tracks, playingId, actions, route, links }: ViewProps) {
 const showFocused = () => {
   navigate({ view: "library" }, { replace: true });
 };
-
-function DismissFailedDownloads({
-  tracks,
-  dismiss,
-}: {
-  readonly tracks: readonly Track[];
-  readonly dismiss: (ids: readonly number[]) => Promise<void>;
-}) {
-  const words = useWords();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const jobs = [
-    ...new Set(tracks.flatMap(({ download_failure_job_id: id }) => (id === null ? [] : [id]))),
-  ];
-  if (jobs.length === 0) return null;
-  return (
-    <div className="failed-download-actions">
-      {error !== "" && <span role="alert">{error}</span>}
-      <button
-        type="button"
-        className="text"
-        title={words("Songs stay in your Library.")}
-        aria-busy={busy}
-        disabled={busy}
-        onClick={() => {
-          setBusy(true);
-          setError("");
-          dismiss(jobs)
-            .catch((failure: unknown) => {
-              setError(failure instanceof Error ? failure.message : String(failure));
-            })
-            .finally(() => {
-              setBusy(false);
-            });
-        }}
-      >
-        {words("Dismiss all failed downloads")}
-      </button>
-    </div>
-  );
-}
 
 /** A heading, and Tracks in the song table. */
 function Songs({

@@ -68,7 +68,8 @@ for (const width of [390, 1280]) {
     ).toBe(true);
 
     await page.goto("/#/downloaded");
-    await expect(main.getByText(/从音乐网站添加歌曲后/u)).toBeVisible();
+    await expect(main.getByText("暂无已下载的歌曲。")).toBeVisible();
+    await expect(main.getByRole("navigation", { name: "下载视图" })).toBeVisible();
     await page.goto("/");
     await expect(main.getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "搜索" })).toBeVisible();

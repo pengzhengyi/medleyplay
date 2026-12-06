@@ -48,12 +48,41 @@ def test_the_artist_names_in_the_library_are_listed(
                 "finding": False,
                 "recommendation": None,
                 "artist_ids": [artist_id],
+                "shown_as": None,
             }
         ],
         "artists": [],
         "profiles": {},
         "recommending": False,
     }
+
+
+def test_a_profile_rename_refreshes_the_display_name_without_renaming_the_credit(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    song = _song_by(catalog, "Starlight Ensembles")
+    [artist_id] = client.get(f"/api/tracks/{song}").json()["artist_ids"]
+    before = client.get("/api/artist-names")
+
+    saved = client.put(f"/api/artists/{artist_id}/details", json={"shown_as": "Starlight Ensemble"})
+    renamed = client.get("/api/artist-names", headers={"If-None-Match": before.headers["etag"]})
+
+    assert saved.status_code == 204
+    assert renamed.status_code == 200
+    [named] = renamed.json()["names"]
+    assert (named["name"], named["key"], named["shown_as"]) == (
+        "Starlight Ensembles",
+        "starlight ensembles",
+        "Starlight Ensemble",
+    )
+    assert client.get(f"/api/tracks/{song}").json()["artist"] == "Starlight Ensembles"
+    assert (
+        client.put(f"/api/artists/{artist_id}/details", json={"shown_as": None}).status_code == 204
+    )
+    reset = client.get("/api/artist-names", headers={"If-None-Match": renamed.headers["etag"]})
+    assert reset.status_code == 200
+    assert reset.json()["names"][0]["shown_as"] is None
 
 
 def test_unlinked_artist_photo_is_served_without_changing_the_track_cover(

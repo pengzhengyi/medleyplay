@@ -512,6 +512,7 @@ export interface ArtistName {
   readonly recommendation?: ArtistRecommendation | null;
   /** The Library's artists the name names, its first first; several when artists share it. */
   readonly artist_ids?: readonly string[];
+  readonly shown_as?: string | null;
 }
 
 /** Every artist name the Library shows, most Tracks first, and the artists they name. */

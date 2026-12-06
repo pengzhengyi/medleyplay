@@ -54,6 +54,24 @@ const rowOf = (list: HTMLElement, name: string) =>
     .find((row) => within(row).queryByText(name, { selector: "strong" }) !== null) ?? document.body;
 
 describe("linking names to artists", () => {
+  it("shows the saved artist name without changing the credit that is looked up", async () => {
+    const sent: unknown[] = [];
+    serve({
+      "POST /api/artist-names/look-up": (body) => {
+        sent.push(body);
+        return { body: { asked: 1 } };
+      },
+    });
+    const named = { ...artistNameOf("Starlight Ensembles"), shown_as: "Starlight Ensemble" };
+    const { list } = openList(namesOf(named));
+    const row = within(rowOf(list, "Starlight Ensemble"));
+
+    expect(row.getByText("Credited as Starlight Ensembles")).toBeVisible();
+    await userEvent.click(row.getByRole("button", { name: "Look up Starlight Ensembles" }));
+
+    expect(sent).toEqual([{ names: ["Starlight Ensembles"] }]);
+  });
+
   it("lists the names ready to link first, then those to choose for, those to look up, and the linked last", () => {
     const choosing: ArtistName = {
       ...artistNameOf("Fab Four"),

@@ -48,6 +48,38 @@ def test_the_artist_names_list_every_artist_a_name_names(
     assert named["artist_ids"][0] == client.get(f"/api/tracks/{kept}").json()["artist_ids"][0]
 
 
+def test_a_shared_credit_uses_a_display_name_only_when_one_artist_still_uses_it(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    chosen, kept = _two_songs(catalog)
+    [first] = client.get(f"/api/tracks/{kept}").json()["artist_ids"]
+    split = client.put(
+        f"/api/tracks/{chosen}/namesake", json={"name": "The Band", "artist_id": None}
+    )
+    assert split.status_code == 200
+    another = split.json()["artists"][0]["artist_id"]
+    assert (
+        client.put(f"/api/artists/{first}/details", json={"shown_as": "First Band"}).status_code
+        == 204
+    )
+    assert (
+        client.put(f"/api/artists/{another}/details", json={"shown_as": "Second Band"}).status_code
+        == 204
+    )
+
+    [shared] = client.get("/api/artist-names").json()["names"]
+    moved = client.put(
+        f"/api/tracks/{chosen}/namesake", json={"name": "The Band", "artist_id": first}
+    )
+    [remaining] = client.get("/api/artist-names").json()["names"]
+
+    assert shared["shown_as"] is None
+    assert moved.status_code == 200
+    assert remaining["artist_ids"] == [first, another]
+    assert remaining["shown_as"] == "First Band"
+
+
 def test_choosing_an_artist_not_called_the_name_is_not_found(
     client: TestClient, catalog: CatalogService
 ) -> None:

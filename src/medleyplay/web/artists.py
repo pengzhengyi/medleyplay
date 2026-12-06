@@ -137,6 +137,9 @@ class ArtistNameOut(BaseModel):
         default_factory=list,
         description="The Library's artists the name names, its first first; several share it.",
     )
+    shown_as: str | None = Field(
+        default=None, description="The saved display name when one Library artist uses this credit."
+    )
 
     @classmethod
     def of(cls, named: ArtistName) -> "ArtistNameOut":
@@ -153,6 +156,7 @@ class ArtistNameOut(BaseModel):
             suggested=named.suggested,
             finding=named.finding,
             artist_ids=list(named.artist_ids),
+            shown_as=named.shown_as,
             recommendation=None
             if named.recommendation is None
             else RecommendationOut(

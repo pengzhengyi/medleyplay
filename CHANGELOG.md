@@ -1095,6 +1095,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Link artist names** shows a saved artist display name alongside the
+  original credit when it belongs to one artist. Linking still uses the
+  original credit.
+
 - Save and Add stay in view in long editor dialogs, including Lyrics on
   tablets. The Lyrics editor uses a compact source tag and shows its format
   example inside an empty field.

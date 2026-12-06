@@ -347,7 +347,12 @@ function NameRow({
   return (
     <li className="tidy-row link-row">
       <div className="tidy-names-pair link-songs-anchor">
-        <strong className="tidy-name">{named.name}</strong>
+        <strong className="tidy-name">{named.shown_as ?? named.name}</strong>
+        {named.shown_as != null && named.shown_as !== named.name && (
+          <small className="link-tag link-written">
+            {t("Credited as {{name}}", { name: named.name })}
+          </small>
+        )}
         <NameSongs count={count} songs={songs} name={named.name} />
       </div>
       <div className="link-state">

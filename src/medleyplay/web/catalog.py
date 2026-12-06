@@ -73,7 +73,11 @@ class TrackOut(BaseModel):
     last_played_at: datetime | None
     availability: Availability
     downloaded: bool = Field(
-        description="Whether a Source of the Track has a Download kept on the server."
+        description="Whether the server keeps a Download for the Track's audio."
+    )
+    downloaded_at: datetime | None = Field(
+        default=None,
+        description="When the server saved its newest Download, including shared album audio.",
     )
     download_failed: bool = Field(
         description="Whether the Track has no Download, and the last Job downloading it failed."
@@ -141,6 +145,7 @@ class TrackOut(BaseModel):
             last_played_at=track.last_played_at,
             availability=track.availability,
             downloaded=track.downloaded,
+            downloaded_at=track.downloaded_at,
             download_failed=track.download_failed,
             download_failure_job_id=track.download_failure_job_id,
             download_dismissed=track.download_dismissed,

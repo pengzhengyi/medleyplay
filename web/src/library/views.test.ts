@@ -358,6 +358,28 @@ describe("lists made from the Tracks", () => {
 
     expect(titles(downloadedOf(tracks))).toEqual(["B"]);
   });
+
+  it("orders saved audio by publication time and keeps songs of one file in segment order", () => {
+    const shared = { downloaded: true, downloaded_at: "2026-12-01T00:00:00Z", segment_of: 1 };
+    const tracks = [
+      trackOf(2, "Finale", { ...shared, segment_start_ms: 240_000 }),
+      trackOf(3, "Older server", { downloaded: true, added_at: "2026-12-03T00:00:00Z" }),
+      trackOf(6, "Separate recording", {
+        downloaded: true,
+        downloaded_at: "2026-12-01T00:00:00.000001Z",
+      }),
+      trackOf(8, "Intro", { ...shared, segment_start_ms: 0 }),
+      trackOf(9, "Earlier download", { downloaded: true, downloaded_at: "2026-11-01T00:00:00Z" }),
+    ];
+
+    expect(titles(downloadedOf(tracks))).toEqual([
+      "Separate recording",
+      "Intro",
+      "Finale",
+      "Earlier download",
+      "Older server",
+    ]);
+  });
 });
 
 describe("search", () => {

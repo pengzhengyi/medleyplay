@@ -76,6 +76,7 @@ import { Nav } from "./Nav";
 import { PlayOn } from "./PlayOn";
 import { PlayerBar } from "./PlayerBar";
 import { QueuePanel } from "./QueuePanel";
+import type { SearchBoxHandle } from "./SearchBox";
 import { HoldForShortcuts, ShortcutList } from "./ShortcutList";
 import { type ShortcutHandlers, Shortcuts } from "./Shortcuts";
 import { REPEATS, shuffleSaid } from "./playModes";
@@ -351,6 +352,7 @@ export function Library({
   );
   // The header stays at the top, so what else stays there sits under it, however tall it is.
   const top = useRef<HTMLElement>(null);
+  const searchBox = useRef<SearchBoxHandle>(null);
   const content = useRef<HTMLElement>(null);
   const deck = useRef<HTMLElement>(null);
   const queueHeader = useRef<HTMLElement>(null);
@@ -909,6 +911,7 @@ export function Library({
       </a>
       <LibraryHeader
         headerRef={top}
+        searchRef={searchBox}
         devicesButtonRef={devicesButton}
         route={route}
         admin={admin}
@@ -959,12 +962,18 @@ export function Library({
             cancelDownload={library.cancelDownload}
             retryDownload={library.retryDownload}
             dismissFailedDownloads={library.dismissFailedDownloads}
-            onFindVideo={
-              library.providers.includes("bilibili") ? navigationActions.onLookUp : undefined
+            onSearchBilibili={
+              library.providers.includes("bilibili")
+                ? () => {
+                    searchBox.current?.openBilibili();
+                  }
+                : undefined
             }
             videoLookups={
               <VideoLookups
                 rows={library.videoLookups}
+                status={library.videoLookupsStatus}
+                reload={library.reloadVideoLookups}
                 offline={library.mode?.online === false}
                 choose={(id) => {
                   openVideo(library.videoLookup(id));

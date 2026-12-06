@@ -28,7 +28,7 @@
   they would rather.
 - **A file the household adds is a Download like any other,** a *manual
   Download*: it plays, joins the queue and the lock screen, works Offline, and
-  shows in **Downloads → Saved**. Nothing after it knows how it was made, except its
+  shows in **Downloads → Downloaded**. Nothing after it knows how it was made, except its
   backend, `manual`.
 - **medleyplay never runs another tool.** The other ways it lists are for the
   household to run on their own computer; a refusal from the site is never
@@ -40,8 +40,9 @@
 
 - **The interactive lookup is an Account's Job.** Submitting it keeps only the
   video or short link and its part number. A refresh or server restart does not
-  lose the lookup. **Downloads → Find** lists the Account's unfinished choices, including
-  failures. *Choose parts* opens the saved result without asking the site again.
+  lose the lookup. **Downloads → Action needed** lists the Account's unfinished
+  choices under **Awaiting your choice**, including failures. *Choose parts*
+  opens the saved result without asking the site again.
   Closing the dialog keeps the result; adding the chosen parts or explicitly
   dismissing the lookup removes it. Looking up a video never adds a Track.
 - **The lookup takes a code as well as a link:** a bare `BV` or `av` id, such as
@@ -174,7 +175,7 @@ child output. Read APIs use controlled messages even for old Job rows.
   remove one.
 - **After adding,** the dialog closes and says how many Tracks were added and
   that they are downloading, or waiting for Online when the Mode is Offline.
-- **Downloads → Activity shows the songs downloading:** each
+- **Downloading** shows the songs downloading: each
   one's cover, title, artist, and state over a bar. *Queued*, *Waiting for
   Online*, and scheduled retries are distinct. A retry shows its
   earliest start time and any failure the Account may read. The bar stays empty
@@ -195,7 +196,7 @@ child output. Read APIs use controlled messages even for old Job rows.
   Job again; the menu stays open until the server answers, and says why if it
   refuses, such as to an Account that didn't ask for the Download. The Track's
   menu has *Add the file yourself…* for any site Track, failed or not.
-- **In Needs attention,** *Dismiss failed download* in the warning menu hides that
+- **In Action needed,** *Dismiss failed download* in the warning menu hides that
   failed attempt for the household. *Dismiss all failed downloads* hides those
   shown in the view. When the latest failure is dismissed and the Track has no
   saved Download or Library file, the Library hides it and the player removes
@@ -233,7 +234,7 @@ child output. Read APIs use controlled messages even for old Job rows.
 | `POST /api/downloads/failed/dismiss` | Signed in | Hide the failed download Jobs named by `job_ids`; other Jobs and saved files are unchanged |
 
 Tracks in every list include `download_failed`, `site`, and `download_failure_job_id`
-for a failed attempt still shown in Needs attention. `download_dismissed` marks
+for a failed attempt still shown in Action needed. `download_dismissed` marks
 Tracks that the Library and player hide, regardless of when they were dismissed.
 On a readable saved lookup, `retry_job_id` identifies a dismissed sign-in
 failure after the requester or admin saves a valid login. On retry, the server

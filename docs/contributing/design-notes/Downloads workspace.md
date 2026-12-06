@@ -1,92 +1,125 @@
 # Downloads workspace
 
 > [!NOTE]
-> **Status: implemented.** The workspace brings existing download tools into one
-> workspace. It does not add provider search, job history, or file removal.
+> **Status: implemented.** Downloads brings transfers, recovery, and saved
+> audio into one page in the browser and Mac app.
 
-## Scope
+- [Navigation](#navigation)
+- [Activity and recovery](#activity-and-recovery)
+- [Downloaded order](#downloaded-order)
+- [Acceptance checks](#acceptance-checks)
+- [Out of scope](#out-of-scope)
 
-Put **Activity**, **Find**, **Saved**, and **Storage** under **Downloads** in the
-Library navigation used by both the browser and the Mac app. Open Activity by
-default. Keep the song table in Saved, and keep Downloaded bookmarks working.
-The first component needs no new dependency, API route, or database change.
+## Navigation
 
-## Behavior
+Downloads shows **Downloading**, **Action needed**, and **Downloaded** in
+that order. The shortcut bar stays beneath the global header. It places
+**Search**, the Settings-style section links, and **Inspect storage** next
+to one another. The actions have neither a background nor a border at
+rest. When space runs out, only the section links scroll horizontally.
+On a narrow page, the two actions show only icons, with accessible names,
+tooltips, and touch targets. The outward arrow appears only beside the
+visible **Inspect storage** label.
 
-| View | What it shows |
+| Entry point | Behavior |
 | --- | --- |
-| Activity | **Active** shows the current download Jobs. **Needs attention** shows download failures that haven't been dismissed, with their recovery actions. A title and artist filter searches only the current list. |
-| Find | Paste a supported link or video ID and use the existing part and quality picker. **Awaiting your choice** lists this Account's unfinished lookups, including failed lookups. Reopen a saved result without another request to the provider. Confirming an add starts Downloads for the chosen parts; retrying an eligible part starts a Job for an existing Track without adding a duplicate or closing the lookup. |
-| Saved | Keep the song table's filters, playback, and row actions. List Tracks with saved Downloads, not Tracks shown only because a download failed. |
-| Storage | Show the Downloads folder location as permitted and the existing admin-only managed-file measurement. Link to storage settings for the existing quota controls. No workspace action removes a saved copy. |
+| **Search** | Select Bilibili and focus global search. Cancel a pending Library search without submitting or leaving Downloads. Hide the action if the Bilibili resolver is unavailable. |
+| Section links | Scroll to and focus a heading below the sticky bar without hiding other sections or clearing their filters. The focused link stays in view while using the keyboard. A jump closes an open inspector before focusing the heading. Back and Forward return to the linked headings. |
+| **Inspect storage** | Open **Settings → Downloads and storage** in the same browser tab, with the section expanded. The folder path, Copy, and Show in Finder don't depend on the settings or usage reads. Existing local and admin restrictions apply to Finder; only admins can inspect managed files. |
 
-Keep **Queued**, **Waiting for Online**, **Retry scheduled**, and a **Hold**
-distinct. Say when a retry can start at the earliest, not when it will start.
-Show the current stage and a percentage only when that stage reports one.
-The stream does not replay events from before the first connection. After
-the first ready event and the next paint, reread the catalog so a Job that
-finished in the gap appears in Saved or Needs attention. If an active-list
-read already started, reconcile it through the shared loader as well. On
-reconnect, use the Library's existing refresh. There is no separate event
-stream or poller.
-A completed or cancelled Job leaves Active; the workspace does not yet list all
-finished Jobs.
+The rail opens `#/downloads` and keeps the stored `downloaded` key for
+reordering preferences. The section links use `section=downloading`,
+`attention`, and `downloaded`. `#/downloaded` and `#/downloads?section=saved`
+jump to the **Downloaded** heading. `#/downloads?section=find` jumps to **Awaiting your
+choice**, and `#/downloads?section=storage` opens the storage settings.
 
-Open **Download details** beside Activity when there is room, or as a
-full-width view on a phone. **Back to activity** preserves the filter and
-return focus to the opening control, or to the Activity heading if the row
-ended or disappeared. Keep the inspector keyed by Job ID, independent of the
-row, so it stays open and can refresh if that Job ends. When another Job is
-selected, immediately clear the old snapshot and Copy action. Ignore responses
-from an earlier selection. Unavailable details and empty receipts are
-different states. **Copy diagnostics** copies only the current Job's sanitized
-snapshot, not raw logs, credentials, or local paths.
+## Activity and recovery
 
-## Integration and constraints
+**Filter activity** searches ongoing and failed downloads by title and
+artist. It doesn't affect video lookups or the Downloaded table.
 
-| Boundary | Decision |
-| --- | --- |
-| Hash routes and rail | Use `#/downloads` for Activity and `#/downloads?section=find`, `saved`, or `storage` for the other views. Parse `#/downloaded` as Saved. Keep the stored `downloaded` rail key so reordering preferences survive. Point progress links to Activity, saved-file links to Saved, and **Choose parts later** to Find. |
-| Library data | Reuse the current active Jobs, Track state, private lookup list, and event stream reconciliation. Do not poll a second list or use the generic Jobs feed to construct History. Keep Add link and Choose parts on the existing Library flow. |
-| Details and actions | One details body serves the workspace and the dialog elsewhere. The server authorizes diagnostics, cancel, and retry for the requester or an admin, and saved lookups for their owner. The workspace reads Job ownership when a member opens a failure menu; it does not guess permissions from the Track. |
-| Failed downloads | Needs attention uses `download_failure_job_id`, not `download_failed`; Saved uses `downloaded`. Split songs use their owning album file for source recovery. If the file is missing, hide source recovery. A retry refreshes the catalog and active Jobs; Needs attention excludes songs whose source file is downloading. The failure warning is the only entry to the Job's inspector. |
-| Failure dismissal | Activity uses one title and artist filter; Needs attention does not expose additional song-table filters. Dismiss each matching Job once. Dismissing a household failure can hide unsaved Tracks from the Library and remove them from Up next, including siblings outside the filter that share the Job. It neither deletes files nor erases diagnostics. |
-| Storage privileges | Keep the existing local/admin restrictions on opening Finder and the admin restriction on server-wide inspection. A non-admin view never requests the admin measurement. |
+- **Downloading** shows active Jobs, stages, and progress when known.
+  **Queued**, **Waiting for Online**, scheduled retries, and Holds are
+  distinct. A retry shows its earliest start time, not a promise.
+- **Action needed** shows Tracks with a `download_failure_job_id`.
+  It excludes failures dismissed from the list and those whose source is
+  downloading again. Split songs use their owning album file for recovery;
+  if it is missing, source recovery is unavailable. Dismiss each matching
+  Job once. Dismissing a failed Download can hide unsaved Tracks from the
+  Library and Up next, including siblings outside the filter. It neither
+  deletes files nor erases diagnostics.
+- **Awaiting your choice** under **Action needed** lists the signed-in
+  Account's unfinished video lookups, including failures. A ready lookup shows
+  the video title, or the lookup link if no title is available, beside
+  **Choose parts**. If the list cannot be read, it shows an error and a way
+  to retry. Reopening a saved result doesn't contact the provider again.
+  **Choose parts later** closes the picker and focuses the lookup heading
+  even if the address is unchanged or the lookups are still loading. It
+  doesn't switch search scope or submit another lookup.
 
-See [Manual downloads](Manual%20downloads.md) for the existing lookup,
-diagnostic, and dismissal rules. [Download policy](Download%20policy.md#storage-use)
-defines the storage measurements and owns eviction behavior.
+An ended Job leaves Downloading. The workspace reuses the Library's
+catalog, private lookups, active Jobs, and event stream. The stream doesn't
+replay events from before the first connection. On the first ready event,
+reconcile the active list if its read has started. Reread the catalog after
+the next paint to pick up work that ended in the gap. Use the Library's
+refresh on reconnect. There is no other event stream or poller.
+
+Open **Download details** beside the activity lists when there is room,
+or in place of those lists on a phone. **Back to activity** preserves the
+filter and returns focus to the opening control or its section heading
+if the row is gone. The inspector follows the Job ID instead of the row,
+so it stays open and can refresh if the Job ends. Switching Jobs clears
+the old snapshot and Copy action; late responses from an earlier
+selection are ignored. Unavailable details and empty receipts are
+different states. **Copy diagnostics** copies only the current Job's
+sanitized snapshot.
+
+The requester or an admin can inspect, cancel, or retry eligible download
+Jobs. Only a lookup's owner can read it. A member's failure menu checks
+Job ownership instead of inferring it from the Track. See [Manual
+downloads](Manual%20downloads.md) for lookup, diagnostic, and dismissal
+rules and [Download policy](Download%20policy.md#storage-use) for storage
+measurements and eviction.
+
+## Downloaded order
+
+Downloaded uses the regular track table with **Filter**, **Columns**,
+**Group by**, and sortable headers. It lists only Tracks whose
+`downloaded` flag is set and starts with the most recently saved audio.
+An explicit table sort takes precedence.
+
+Track list and detail responses expose `downloaded_at` from the existing
+Download data, read with the Sources rather than queried per Track. The
+time records when the server saved the audio, including a manual upload
+or replacement. It is not the Job's finish time, the Track's added time,
+or the time a cache copy was made. A Track with several saved Sources
+uses the newest time. Songs can inherit the time of their album file.
+
+For equal timestamps, order by the ID of the Track or its album file,
+then keep songs of the same file in segment order. Track IDs break
+remaining ties. A saved Track from an older server that omits the
+timestamp appears after dated rows.
 
 ## Acceptance checks
 
-- [x] Routes round-trip, the rail opens Activity, and `#/downloaded` opens
-  Saved. Back and Forward preserve the selected workspace section.
-- [x] Active shows live progress, distinguishes waiting and retry states, and
-  removes terminal Jobs after a refresh, including a Job that completed before
-  the first ready event. Saved or Needs attention shows its outcome, and a
-  late response cannot bring the ended Job back.
-- [x] Needs attention excludes dismissed failures; Saved includes only saved
-  Tracks. Two split songs sharing one failed Job use the owning file for
-  recovery and dismiss the Job once, even if the filter shows only one song.
-  An unrelated Job stays untouched. Retry moves those songs out of Needs
-  attention while the replacement Job is active.
-- [x] Authorized details refresh and copy. Switching from a loaded trace to
-  a different Job that later returns unavailable exposes no old trace. Closing
-  details restores focus with or without the opening row.
-- [x] **Choose parts later** leads to Find, where the Account can reopen its
-  saved lookup and confirm parts through the existing picker. Storage shows
-  only the permitted actions and measurements.
-- [x] Desktop and phone flows are keyboard-usable, and new visible copy is
-  available in English and Simplified Chinese.
-
-Use Vitest around routes and views with the existing fetch fakes. Add a
-focused headless Playwright case for switching sections and returning from
-details on a phone. Keep the full suites on pull-request CI.
+- [x] Section links and saved-audio bookmarks focus their destinations.
+  On a phone, only the section links scroll, the actions remain visible,
+  and a jump closes the inspector without clearing the activity filter.
+- [x] Search chooses Bilibili without submitting and cancels any pending
+  Library navigation. Existing lookups can be reopened, and **Choose
+  parts later** works at the same address.
+- [x] The storage settings link opens the right section. The folder
+  remains available if the usage read fails; member and admin controls
+  follow the existing permissions.
+- [x] Progress, split-album recovery, dismissal, and inspector focus
+  continue to work. A newly saved Track appears in Downloaded without
+  reopening the view.
+- [x] Catalog and detail agree on publication times for unsaved, replaced,
+  and split audio. Downloaded starts newest first, keeps equal-time split
+  songs in order, and honors an explicit sort.
 
 ## Out of scope
 
-Search by keyword at a provider needs a provider and privacy design. History
-needs a download-specific paged read with a stated retention scope. Removing
-selected saved copies needs a separate, reviewed design for eligibility,
-confirmation, and playback safety. Do not show empty controls for any of these
-capabilities in this component.
+Provider keyword search, a paged history of ended Jobs, and removing saved
+copies need separate designs. Downloads adds no dependency, API route, or
+database migration.

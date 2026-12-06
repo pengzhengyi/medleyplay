@@ -28,8 +28,10 @@ export interface Track {
   readonly play_count: number;
   readonly last_played_at: string | null;
   readonly availability: Availability;
-  /** Whether a Source of the Track has a Download kept on the server. */
+  /** Whether the server keeps a Download for the Track's audio. */
   readonly downloaded: boolean;
+  /** When the server saved its newest Download, as an ISO 8601 UTC timestamp. */
+  readonly downloaded_at?: string | null;
   /** Whether the Track has no Download, and the last Job downloading it failed. */
   readonly download_failed: boolean;
   /** The failed download Job if it has not been dismissed from Downloaded. */

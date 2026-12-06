@@ -18,11 +18,12 @@ describe("routes", () => {
     ["#/artist?id=a1", { view: "artist", id: "a1", name: "" }],
     ["#/albums", { view: "albums" }],
     ["#/album?artist=ryo&name=Supercell", { view: "album", artist: "ryo", name: "Supercell" }],
-    ["#/downloaded", { view: "downloads", section: "saved" }],
+    ["#/downloaded", { view: "downloads", section: "downloaded" }],
     ["#/downloads", { view: "downloads" }],
     ["#/downloads?section=activity", { view: "downloads" }],
-    ["#/downloads?section=find", { view: "downloads", section: "find" }],
-    ["#/downloads?section=storage", { view: "downloads", section: "storage" }],
+    ["#/downloads?section=find", { view: "downloads", section: "lookups" }],
+    ["#/downloads?section=saved", { view: "downloads", section: "downloaded" }],
+    ["#/downloads?section=storage", { view: "settings", section: "storage" }],
     ["#/downloads?section=history", { view: "downloads" }],
     ["#/playlists", { view: "playlists" }],
     ["#/playlist?id=favorites", { view: "playlist", id: "favorites" }],
@@ -58,7 +59,8 @@ describe("routes", () => {
     { view: "settings", section: "ai" },
     { view: "library", artist: "AC/DC & Friends", group: "album" },
     { view: "albums", artist: "初音ミク/米津玄師" },
-    { view: "downloads", section: "saved" },
+    { view: "downloads", section: "downloaded" },
+    { view: "downloads", section: "attention" },
   ])("writes and reads back %o, whatever its names hold", (route) => {
     expect(routeOf(hrefOf(route))).toEqual(route);
   });

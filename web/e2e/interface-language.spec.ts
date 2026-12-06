@@ -69,7 +69,16 @@ for (const width of [390, 1280]) {
 
     await page.goto("/#/downloaded");
     await expect(main.getByText("暂无已下载的歌曲。")).toBeVisible();
-    await expect(main.getByRole("navigation", { name: "下载视图" })).toBeVisible();
+    const downloads = main.getByRole("navigation", { name: "下载页面快捷导航" });
+    await expect(downloads).toBeVisible();
+    await expect(downloads.getByRole("link", { name: "正在下载" })).toBeVisible();
+    await expect(downloads.getByRole("link", { name: "需要处理" })).toBeVisible();
+    await expect(downloads.getByRole("link", { name: "已下载" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+    await expect(downloads.getByRole("link", { name: "查看存储" })).toBeVisible();
+    await expect(main.getByRole("searchbox", { name: "筛选下载活动" })).toBeVisible();
     await page.goto("/");
     await expect(main.getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "搜索" })).toBeVisible();

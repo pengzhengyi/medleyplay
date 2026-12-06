@@ -367,11 +367,19 @@ export function favoritesOf(tracks: readonly Track[]): Track[] {
     .sort((a, b) => b.added_at.localeCompare(a.added_at) || b.id - a.id);
 }
 
-/**
- * Return only the Tracks with a saved Download.
- */
+/** Return saved Tracks newest first, with songs of the same saved file in segment order. */
 export function downloadedOf(tracks: readonly Track[]): Track[] {
-  return tracks.filter((track) => track.downloaded);
+  // Removing Z lets a fractional second sort after the whole second without losing precision.
+  const published = (track: Track) => track.downloaded_at?.replace(/Z$/u, "") ?? "";
+  return tracks
+    .filter((track) => track.downloaded)
+    .sort(
+      (a, b) =>
+        published(b).localeCompare(published(a)) ||
+        (a.segment_of ?? a.id) - (b.segment_of ?? b.id) ||
+        (a.segment_start_ms ?? -1) - (b.segment_start_ms ?? -1) ||
+        a.id - b.id,
+    );
 }
 
 const haystacks = new WeakMap<Track, string>();

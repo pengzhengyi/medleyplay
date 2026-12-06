@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.accounts import AccountService
@@ -15,7 +16,7 @@ from medleyplay.domain.catalog import Availability, PlaylistId, TrackId
 from medleyplay.domain.errors import ConflictError, InvalidInputError, NotFoundError
 from medleyplay.domain.lyrics import LyricsOrigin
 from medleyplay.domain.playback import PlayId
-from medleyplay.persistence.schema import LyricsSearchRow, TrackLyricsRow
+from medleyplay.persistence.schema import DownloadRow, LyricsSearchRow, SourceRow, TrackLyricsRow
 from medleyplay.plugin_api.enrichers import FoundLyrics, LyricsProvider
 from tests.support.factories import NewAccountFactory, SourceKeyFactory, TrackDetailsFactory
 from tests.support.fakes import FakeClock, OnlineSwitch
@@ -486,6 +487,42 @@ def test_a_track_from_a_site_is_available(
     [track_id, *_] = _three_tracks(catalog)
 
     assert catalog.get_track(alice.id, track_id).availability is Availability.OK
+
+
+def test_a_tracks_saved_audio_time_comes_from_its_newest_download(
+    catalog: CatalogService,
+    accounts: AccountService,
+    units: sessionmaker[Session],
+    clock: FakeClock,
+) -> None:
+    alice, _ = _alice_and_bob(accounts)
+    track_id = catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song())
+    alternative = SourceKeyFactory.bilibili(part=2)
+    clock.advance(timedelta(days=1))
+    earlier = clock.now
+    clock.advance(timedelta(days=1))
+    with units.begin() as db:
+        db.add(SourceRow(track_id=track_id, kind=alternative.kind, locator=alternative.locator))
+        newer_source, older_source = db.scalars(
+            select(SourceRow.id).where(SourceRow.track_id == track_id).order_by(SourceRow.id)
+        ).all()
+        db.add_all(
+            DownloadRow(
+                source_id=source,
+                file_name=f"{source}.m4a",
+                quality="best",
+                backend="yt-dlp",
+                size=1_000,
+                downloaded_at=published,
+            )
+            for source, published in ((newer_source, clock.now), (older_source, earlier))
+        )
+
+    (listed,) = catalog.list_tracks(alice.id)
+    individual = catalog.get_track(alice.id, track_id)
+
+    assert (listed.downloaded, listed.downloaded_at) == (True, clock.now)
+    assert (individual.downloaded, individual.downloaded_at) == (True, clock.now)
 
 
 def test_each_change_tells_the_catalog_changed_and_repeating_it_tells_nothing(

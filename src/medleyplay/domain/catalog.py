@@ -130,7 +130,7 @@ class Track:
     last_played_at: datetime | None
     availability: Availability
     downloaded: bool = False
-    """Whether a Source of the Track has a Download kept on the server."""
+    """Whether the server keeps a Download for the Track's audio."""
     download_failed: bool = False
     """Whether the Track has no Download, and the last Job downloading it failed."""
     download_failure_job_id: JobId | None = None
@@ -160,6 +160,8 @@ class Track:
     """The id of the Library's artist each of `artists` is bound to, in the same order."""
     has_lyrics: bool = False
     """Whether this song, or every song of this split album, has readable selected lyrics."""
+    downloaded_at: datetime | None = None
+    """When the server saved its newest Download, including audio shared with its album."""
 
 
 @dataclass(frozen=True)

@@ -182,9 +182,9 @@ class CatalogService:
         with self._units() as db:
             rows = db.execute(_tracks_for(account_id).order_by(TrackRow.id)).all()
             sources = _source_reads(db)
-            held = set(db.scalars(select(DownloadRow.source_id)))
-            available = _availability(db, sources, held, online=online)
-            downloaded = {source.track_id for source in sources if source.id in held}
+            available = _availability(db, sources, online=online)
+            download_times = _download_times(sources)
+            downloaded = set(download_times)
             local = {source.track_id for source in sources if source.kind == LIBRARY_SOURCE}
             sites = _site_sources(db)
             locations = album_song_locations(db)
@@ -199,13 +199,14 @@ class CatalogService:
             community = _community_ratings(db, select(CommunityRatingRow), segment_of)
             rated = album_ratings_of(db, account_id)
             artists = artist_names_of(db)
-            downloaded |= {song for song, album in segment_of.items() if album in downloaded}
             tracks = [
                 _to_track(
                     track,
                     state,
                     available[track.id],
-                    downloaded=track.id in downloaded,
+                    downloaded_at=_download_time(
+                        download_times, track.id, segment_of.get(TrackId(track.id), track.id)
+                    ),
                     download_failed=track.id in failed,
                     download_failure_job_id=failed.get(track.id),
                     download_dismissed=track.id in dismissed,
@@ -231,14 +232,14 @@ class CatalogService:
             found = db.execute(_tracks_for(account_id).where(TrackRow.id == track_id)).one_or_none()
             if found is None:
                 raise _no_track(track_id)
-            sources = _source_reads(db, SourceRow.track_id == track_id)
-            held = set(db.scalars(select(DownloadRow.source_id)))
-            available = _availability(db, sources, held, online=self._online())
             locations = album_song_locations(db)
             segment_of = {song: album for song, (album, _) in locations.items()}
             looked_at = segment_of.get(track_id, track_id)
             related = SourceRow.track_id.in_({looked_at, track_id})
-            downloaded = _downloaded(db, select(SourceRow.track_id).where(related))
+            sources = _source_reads(db, related)
+            available = _availability(db, sources, online=self._online())
+            download_times = _download_times(sources)
+            downloaded = set(download_times)
             sites = _site_sources(db, related)
             split_song = {track_id: looked_at} if track_id != looked_at else {}
             failed = _album_download_failures(_download_failures(db, sites, downloaded), split_song)
@@ -256,7 +257,7 @@ class CatalogService:
             track = _to_track(
                 *found,
                 available[track_id],
-                downloaded=looked_at in downloaded,
+                downloaded_at=_download_time(download_times, track_id, looked_at),
                 download_failed=track_id in failed,
                 download_failure_job_id=failed.get(track_id),
                 download_dismissed=track_id in dismissed,
@@ -726,17 +727,23 @@ class _SourceRead:
     kind: str
     locator: str
     state: str
+    downloaded_at: datetime | None
 
 
 def _source_reads(db: Session, *where: ColumnElement[bool]) -> list[_SourceRead]:
     query = select(
-        SourceRow.id, SourceRow.track_id, SourceRow.kind, SourceRow.locator, SourceRow.state
-    )
+        SourceRow.id,
+        SourceRow.track_id,
+        SourceRow.kind,
+        SourceRow.locator,
+        SourceRow.state,
+        DownloadRow.downloaded_at,
+    ).outerjoin(DownloadRow, DownloadRow.source_id == SourceRow.id)
     return [_SourceRead(*row) for row in db.execute(query.where(*where).order_by(SourceRow.id))]
 
 
 def _availability(
-    db: Session, sources: Sequence[_SourceRead], downloaded: set[int], *, online: bool
+    db: Session, sources: Sequence[_SourceRead], *, online: bool
 ) -> defaultdict[int, Availability]:
     # A Library's Source can play only while its Library is online; another kind must
     # be downloaded, which waits while the Mode is Offline. A Source with a Download
@@ -744,7 +751,7 @@ def _availability(
     mounted = {row.id: row.state == LibraryState.ONLINE for row in db.scalars(select(LibraryRow))}
 
     def of(source: _SourceRead) -> Availability:
-        if source.id in downloaded:
+        if source.downloaded_at is not None:
             return Availability.OK
         if source.kind != LIBRARY_SOURCE:
             state = source_availability(SourceState(source.state), online=True)
@@ -772,6 +779,19 @@ def _availability(
     found: defaultdict[int, Availability] = defaultdict(lambda: Availability.MISSING)
     found.update({track: track_availability(each) for track, each in per_track.items()})
     return found
+
+
+def _download_times(sources: Iterable[_SourceRead]) -> dict[int, datetime]:
+    latest: dict[int, datetime] = {}
+    for source in sources:
+        when = source.downloaded_at
+        if when is not None and when >= latest.get(source.track_id, when):
+            latest[source.track_id] = when
+    return latest
+
+
+def _download_time(times: Mapping[int, datetime], track_id: int, album_id: int) -> datetime | None:
+    return max((times[owner] for owner in (track_id, album_id) if owner in times), default=None)
 
 
 def _downloaded(db: Session, track_ids: Select[int]) -> set[int]:
@@ -931,7 +951,7 @@ def _to_track(  # noqa: PLR0913 -- a Track's own fields, then what the catalog w
     state: TrackStateRow | None,
     availability: Availability,
     *,
-    downloaded: bool,
+    downloaded_at: datetime | None,
     download_failed: bool = False,
     download_failure_job_id: JobId | None = None,
     download_dismissed: bool = False,
@@ -974,7 +994,8 @@ def _to_track(  # noqa: PLR0913 -- a Track's own fields, then what the catalog w
         play_count=0 if state is None else state.play_count,
         last_played_at=None if state is None else state.last_played_at,
         availability=availability,
-        downloaded=downloaded,
+        downloaded=downloaded_at is not None,
+        downloaded_at=downloaded_at,
         download_failed=download_failed,
         download_failure_job_id=download_failure_job_id,
         download_dismissed=download_dismissed,

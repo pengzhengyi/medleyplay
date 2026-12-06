@@ -3,6 +3,7 @@
 import gzip
 import re
 import threading
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -11,7 +12,7 @@ from typing import Final
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, delete, event, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.accounts import AccountService
@@ -22,9 +23,11 @@ from medleyplay.persistence.revision import DatabaseRevision
 from medleyplay.persistence.schema import (
     DeviceRow,
     EnricherModeRow,
+    PlaylistRow,
     SessionRow,
     SourceRow,
     TrackLyricsRow,
+    TrackRow,
 )
 from medleyplay.web.cached import (
     AnswerKey,
@@ -350,6 +353,98 @@ def _statements(units: sessionmaker[Session]) -> Iterator[list[str]]:
 
 def _tables(statements: list[str]) -> set[str]:
     return {table for statement in statements for table in _TABLE.findall(statement)}
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["songs", "empty catalog"])
+def test_listing_smart_playlists_reads_catalog_facts_once(
+    client: TestClient,
+    units: sessionmaker[Session],
+    catalog: CatalogService,
+    *,
+    empty: bool,
+) -> None:
+    set_up_as_alice(client)
+    track = (
+        None
+        if empty
+        else catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song())
+    )
+    for index in (1, 2):
+        response = client.put(
+            f"/api/playlists/{uuid.UUID(int=index)}",
+            json={
+                "name": f"Not favorites {index}",
+                "rules": {
+                    "version": 1,
+                    "match": "all",
+                    "conditions": [{"field": "favorite", "op": "is", "value": False}],
+                },
+            },
+        )
+        assert response.status_code == 201
+
+    with _statements(units) as ran:
+        response = client.get("/api/playlists")
+
+    assert response.status_code == 200
+    assert [playlist["track_ids"] for playlist in response.json()] == [
+        [],
+        [] if empty else [track],
+        [] if empty else [track],
+    ]
+    reads = [statement for statement in ran if TrackRow.__tablename__ in _tables([statement])]
+    assert len(reads) == 1, reads
+
+
+@pytest.mark.parametrize("kind", ["plain", "unreadable", "empty"])
+def test_playlist_lists_without_readable_rules_do_not_read_track_facts(
+    client: TestClient, units: sessionmaker[Session], kind: str
+) -> None:
+    set_up_as_alice(client)
+    with units.begin() as db:
+        if kind == "empty":
+            db.execute(delete(PlaylistRow))
+        else:
+            rules = None if kind == "plain" else {"version": 99}
+            db.execute(update(PlaylistRow).values(builtin=None, rules=rules))
+
+    with _statements(units) as ran:
+        response = client.get("/api/playlists")
+
+    assert response.status_code == 200
+    assert len(response.json()) == (0 if kind == "empty" else 1)
+    if kind != "empty":
+        [playlist] = response.json()
+        assert playlist["track_ids"] == []
+        assert bool(playlist["unreadable"]) is (kind == "unreadable")
+    assert TrackRow.__tablename__ not in _tables(ran)
+
+
+def test_a_failed_playlist_facts_read_can_be_retried(
+    client: TestClient, units: sessionmaker[Session]
+) -> None:
+    set_up_as_alice(client)
+    engine: Engine = units.kw["bind"]
+
+    def refuse(*args: object) -> None:
+        if TrackRow.__tablename__ in _tables([str(args[2])]):
+            message = "Catalog unavailable"
+            raise RuntimeError(message)
+
+    event.listen(engine, "before_cursor_execute", refuse)
+    try:
+        with pytest.raises(RuntimeError, match="Catalog unavailable"):
+            client.get("/api/playlists")
+    finally:
+        event.remove(engine, "before_cursor_execute", refuse)
+
+    with _statements(units) as ran:
+        response = client.get("/api/playlists")
+
+    assert response.status_code == 200
+    assert [playlist["track_ids"] for playlist in response.json()] == [[]]
+    reads = [statement for statement in ran if TrackRow.__tablename__ in _tables([statement])]
+    assert len(reads) == 1, reads
 
 
 def test_a_signed_in_request_a_minute_later_leaves_the_revision_alone(

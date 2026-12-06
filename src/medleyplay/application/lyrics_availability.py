@@ -28,9 +28,13 @@ def with_lyrics_availability(
     songs.update(song for members in children.values() for song in members)
     readable = _readable_songs(db, songs)
     complete = {album for album, members in children.items() if members <= readable}
-    return [
-        replace(track, has_lyrics=track.id in readable or track.id in complete) for track in tracks
-    ]
+    result = []
+    for track in tracks:
+        has_lyrics = track.id in readable or track.id in complete
+        result.append(
+            track if track.has_lyrics == has_lyrics else replace(track, has_lyrics=has_lyrics)
+        )
+    return result
 
 
 def _readable_songs(db: Session, track_ids: set[TrackId]) -> set[TrackId]:

@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import cache
 
 from sqlalchemy import ColumnElement, Select, case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
@@ -62,7 +63,7 @@ from medleyplay.domain.jobs import JobId, JobState
 from medleyplay.domain.libraries import LIBRARY_SOURCE, LibraryState, library_of_locator
 from medleyplay.domain.links import BILIBILI_SOURCE, PART_LINKS, video_selection
 from medleyplay.domain.playback import PlayId
-from medleyplay.domain.rules import Rules, matches
+from medleyplay.domain.rules import Rules, TrackFacts, matches
 from medleyplay.domain.segments import SEGMENT_SOURCE, parse_segment_locator
 from medleyplay.persistence.schema import (
     CommunityRatingRow,
@@ -581,7 +582,8 @@ class CatalogService:
                 .where(PlaylistRow.account_id == account_id)
                 .order_by(PlaylistRow.builtin.is_(None), PlaylistRow.name, PlaylistRow.id)
             ).all()
-            return [_to_playlist(db, row, self._clock()) for row in rows]
+            facts = cache(lambda: track_facts(db, account_id))
+            return [_to_playlist(db, row, self._clock(), facts=facts) for row in rows]
 
     def get_playlist(self, account_id: AccountId, playlist_id: PlaylistId) -> Playlist:
         """Return one of `account_id`'s Playlists; another Account's is not found."""
@@ -1054,7 +1056,13 @@ def _owned_playlist(db: Session, account_id: AccountId, playlist_id: PlaylistId)
     return row
 
 
-def _to_playlist(db: Session, row: PlaylistRow, now: datetime) -> Playlist:
+def _to_playlist(
+    db: Session,
+    row: PlaylistRow,
+    now: datetime,
+    *,
+    facts: Callable[[], Mapping[TrackId, TrackFacts]] | None = None,
+) -> Playlist:
     playlist_id = PlaylistId(row.id)
     playlist = Playlist(
         playlist_id,
@@ -1070,15 +1078,15 @@ def _to_playlist(db: Session, row: PlaylistRow, now: datetime) -> Playlist:
         rules = read_rules(row.rules)
     except InvalidInputError as error:
         return replace(playlist, unreadable=str(error))
-    matched = _matching(db, AccountId(row.account_id), rules, now)
+    read = track_facts(db, AccountId(row.account_id)) if facts is None else facts()
+    matched = _matching(read, rules, now)
     return replace(playlist, rules=rules, track_ids=matched)
 
 
 def _matching(
-    db: Session, account_id: AccountId, rules: Rules, now: datetime
+    facts: Mapping[TrackId, TrackFacts], rules: Rules, now: datetime
 ) -> tuple[TrackId, ...]:
-    """Return the Tracks `rules` match as `account_id` sees them, newest added first."""
-    facts = track_facts(db, account_id)
+    """Return the Tracks whose facts match `rules`, newest added first."""
     matched = [track_id for track_id, each in facts.items() if matches(rules, each, now)]
     return tuple(
         sorted(matched, key=lambda track_id: (facts[track_id].added_at, track_id), reverse=True)

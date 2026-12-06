@@ -75,6 +75,18 @@ never a source of lyrics: it would make them up.
   refresh the catalog through their Job events. A reconnect rereads it.
   Availability is read in batches, not one request or query per visible icon.
 
+**Cold-catalog assembly:** reuse an immutable Track when its
+derived availability flag already has the right value; create a replacement
+only when the flag changes. Source selection, parsing, album completeness,
+and cache invalidation stay unchanged. Tests cover both flag values, transitions,
+and preservation of the input. The paired local comparison checks complete
+catalog responses with no, sparse, and dense lyrics, plus cached, conditional,
+and single-Track reads. At 9,600 Tracks without lyrics, cold responses save
+a paired median 312 ms, or 18.8%, with every pair faster. Dense-lyrics
+responses need replacements and show no dependable gain. All controls stay
+within the rejection limit of regressions exceeding both 10% and 5 ms.
+These are synthetic API measurements, not production latency claims.
+
 Tests cover source priority, absent text and timestamp-only LRC, unsaved matches,
 album membership and filtering, save/remove refreshes on another open page
 without reconnecting, and representative layouts at phone and desktop widths

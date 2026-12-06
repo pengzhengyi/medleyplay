@@ -10,7 +10,7 @@ import {
   twoJaysNames,
   twoJaysSongs,
 } from "../testing/server";
-import { linksOf } from "./artistLinks";
+import { linksOf, NO_LINKS } from "./artistLinks";
 import {
   albumFileOf,
   albumYearOf,
@@ -73,6 +73,23 @@ describe("folding text for search", () => {
 });
 
 describe("artists", () => {
+  it("does not build a fallback ID index for artists already bound by their songs", () => {
+    const tracks = [
+      trackOf(1, "First", { artist: "Ada" }),
+      trackOf(2, "Second", { artist: "Ada" }),
+    ];
+    const id = artistIdOf("Ada");
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      const artists = artistsOf(tracks, NO_LINKS);
+
+      expect(artists).toEqual([expect.objectContaining({ name: "Ada", id, count: 2 })]);
+      expect(normalize.mock.contexts.filter((text) => String(text) === "Ada")).toHaveLength(6);
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
   it("recognizes a verbatim whole credit without normalizing it", () => {
     const track = trackOf(1, "Song", { artist: "A", artists: ["A", "B"] });
     const normalize = vi.spyOn(String.prototype, "normalize");
@@ -383,6 +400,29 @@ describe("lists made from the Tracks", () => {
 });
 
 describe("search", () => {
+  it("does not normalize album membership again when every track is eligible", () => {
+    const track = trackOf(1, "Song", { artist: "Ada", album: "Blue" });
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      const found = search([track], "blue", undefined, ["albums"]);
+
+      expect(found.albums).toEqual([
+        {
+          artist: "Ada",
+          name: "Blue",
+          count: 1,
+          durationMs: track.duration_ms,
+          cover: track.cover,
+        },
+      ]);
+      expect(normalize.mock.contexts.filter((text) => String(text) === "Ada\nBlue")).toHaveLength(
+        1,
+      );
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+
   describe("requested result groups", () => {
     it.each<{ query: string; groups: readonly (keyof ReturnType<typeof search>)[] }>([
       { query: "supercell", groups: ["artists"] },

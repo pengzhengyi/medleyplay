@@ -665,9 +665,10 @@ queue layout, and playback scheduling are unchanged.
 - **Paused, the cover settles back** a little, and grows again when the music
   plays; with reduced motion, it stays put and the view opens without rising.
 - **Dynamics animate the backdrop,** not the cover or the controls.
-  *Palette Glow*, the default, moves two broad gradients drawn from the
-  cover's palette. *Soft Pan* blurs a small darkened copy with a fixed CSS
-  filter and moves its containing layer without rotating or mirroring it.
+  *Palette Glow*, the default, moves two broad gradients from the cover's
+  palette in opposite directions at different speeds, with movement already
+  underway when Now Playing opens. *Soft Pan* blurs a small darkened copy with
+  a fixed CSS filter and moves its containing layer without rotating or mirroring it.
   Both prepare the backdrop once per cover and use CSS
   transforms, without a WebGL context or a draw loop. The dark shade stays
   fixed behind the lyrics and controls.

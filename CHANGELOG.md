@@ -1098,6 +1098,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Palette Glow starts moving visibly sooner in Now Playing, including on
+  phones and tablets. It stays still when reduced motion is enabled.
+
 - **Link artist names** shows a saved artist display name alongside the
   original credit when it belongs to one artist. Linking still uses the
   original credit.

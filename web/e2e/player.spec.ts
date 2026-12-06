@@ -23,15 +23,17 @@ async function play(page: Page, title: string) {
   await expect(player(page).getByText(title, { exact: true })).toBeVisible();
 }
 
-for (const [effect, animation, width] of [
-  ["flow", "np-palette-glow", 1280],
-  ["drift", "np-soft-pan", 390],
+for (const [effect, width, height] of [
+  ["flow", 1280, 900],
+  ["flow", 820, 1180],
+  ["flow", 390, 844],
+  ["drift", 390, 844],
 ] as const) {
-  test(`saved ${effect} plays lightweight cover motion and respects reduced motion`, async ({
+  test(`saved ${effect} animates the backdrop at ${String(width)} px and respects reduced motion`, async ({
     page,
     request,
   }) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const response = await request.get("/api/tracks");
     expect(response.ok()).toBe(true);
@@ -46,7 +48,7 @@ for (const [effect, animation, width] of [
     await page.route("**/api/covers/motion-fixture*", (route) =>
       route.fulfill({
         contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#ec1c62"/><rect x="70" width="90" height="120" fill="#294ccc"/></svg>',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#8d7059"/><rect x="70" width="90" height="120" fill="#35516a"/></svg>',
       }),
     );
     await page.addInitScript((choice) => {
@@ -58,15 +60,27 @@ for (const [effect, animation, width] of [
     await player(page).getByRole("button", { name: "Open Now Playing" }).click();
     const dialog = page.getByRole("dialog", { name: "Now Playing" });
     const layer = dialog.locator(".np-cover-motion-layer");
-    await expect(layer).toHaveCSS("animation-name", animation);
+    const animationStyles = (property: "animationName" | "animationPlayState") =>
+      layer.evaluate(
+        (element, { choice, property }) =>
+          (choice === "flow" ? ["::before", "::after"] : [null]).map(
+            (part) => getComputedStyle(element, part)[property],
+          ),
+        { choice: effect, property },
+      );
+    const animations =
+      effect === "flow" ? ["np-palette-glow-secondary", "np-palette-glow"] : ["np-soft-pan"];
+    await expect.poll(() => animationStyles("animationName")).toEqual(animations);
     const backdrop = () =>
       layer.evaluate((element, choice) => {
-        const style = getComputedStyle(element, choice === "drift" ? "::before" : null);
-        return { image: style.backgroundImage, filter: style.filter };
+        return (choice === "flow" ? ["::before", "::after"] : ["::before"]).map((part) => {
+          const style = getComputedStyle(element, part);
+          return { image: style.backgroundImage, filter: style.filter };
+        });
       }, effect);
     const active = await backdrop();
-    expect(active.image).not.toBe("none");
-    if (effect === "drift") expect(active.filter).toBe("blur(40px)");
+    for (const part of active) expect(part.image).not.toBe("none");
+    if (effect === "drift") expect(active[0]?.filter).toBe("blur(40px)");
     await expect(dialog.locator("canvas")).toHaveCount(0);
     expect(
       await layer.evaluate((element) => {
@@ -80,13 +94,87 @@ for (const [effect, animation, width] of [
       }),
     ).toBe(true);
 
+    if (effect === "flow") {
+      if (width === 390) {
+        const setPageHidden = (hidden: boolean) =>
+          page.evaluate((value) => {
+            Object.defineProperty(document, "hidden", { configurable: true, value });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+        await setPageHidden(true);
+        await expect
+          .poll(() => animationStyles("animationPlayState"))
+          .toEqual(["paused", "paused"]);
+        await setPageHidden(false);
+        await expect
+          .poll(() => animationStyles("animationPlayState"))
+          .toEqual(["running", "running"]);
+      }
+      await expectVisiblePaletteGlow(page, layer);
+    }
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(layer).toHaveCSS("animation-name", "none");
+    await expect.poll(() => animationStyles("animationName")).toEqual(animations.map(() => "none"));
     expect(await backdrop()).toEqual(active);
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();
     await expect(layer).toHaveCount(0);
   });
+}
+
+async function expectVisiblePaletteGlow(page: Page, layer: Locator) {
+  const mask = await page.addStyleTag({
+    content: ".now-playing[open] { animation: none } .now-playing .np-body { visibility: hidden }",
+  });
+  const frame = async (time: number) => {
+    await layer.evaluate(async (element, at) => {
+      for (const animation of element.getAnimations({ subtree: true })) {
+        animation.pause();
+        animation.currentTime = at;
+      }
+      await new Promise<void>((painted) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            painted();
+          });
+        });
+      });
+    }, time);
+    return (await page.screenshot({ scale: "css" })).toString("base64");
+  };
+  try {
+    const first = await frame(0);
+    const later = await frame(4000);
+    const changed = await page.evaluate(
+      async (frames) => {
+        const pixelsOf = async (frame: string) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${frame}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 80;
+          const context = canvas.getContext("2d");
+          if (context === null) throw new Error("Cannot read the backdrop frames.");
+          context.drawImage(image, 0, 0, 80, 80);
+          return context.getImageData(0, 0, 80, 80).data;
+        };
+        const [before, after] = await Promise.all(frames.map(pixelsOf));
+        if (before === undefined || after === undefined) throw new Error("Missing backdrop frame.");
+        let total = 0;
+        for (let i = 0; i < before.length; i += 4) {
+          const delta = (channel: number) =>
+            Math.abs((before[i + channel] ?? 0) - (after[i + channel] ?? 0));
+          total += Math.max(delta(0), delta(1), delta(2));
+        }
+        return total / (before.length / 4);
+      },
+      [first, later],
+    );
+    expect(changed).toBeGreaterThan(3);
+  } finally {
+    await mask.evaluate((element: Element) => {
+      element.remove();
+    });
+  }
 }
 
 test("choosing a Track plays it and queues the Tracks after it", async ({ page }) => {

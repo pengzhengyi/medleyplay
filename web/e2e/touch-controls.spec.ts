@@ -60,7 +60,23 @@ test("playback and seek targets remain distinct on a narrow phone", async ({ pag
   await player.getByRole("button", { name: "Open Now Playing" }).tap();
   const dialog = page.getByRole("dialog", { name: "Now Playing" });
   await expectTouchTarget(dialog.getByRole("slider", { name: "Position" }));
-  await expectTouchTarget(dialog.getByRole("button", { name: "Up next", exact: true }));
+  const dialogQueueToggle = dialog.getByRole("button", { name: "Up next", exact: true });
+  await expectTouchTarget(dialogQueueToggle);
+  await expectTouchTarget(dialog.getByRole("button", { name: "Lyrics", exact: true }));
+  await dialogQueueToggle.tap();
+  const dialogQueue = dialog.getByRole("region", { name: "Up next", exact: true });
+  const [overlay, title] = await Promise.all([
+    dialogQueue.boundingBox(),
+    dialog.locator(".np-where").boundingBox(),
+  ]);
+  if (!overlay || !title) throw new Error("Missing Now Playing queue or title.");
+  const top = Math.max(overlay.y, title.y);
+  const bottom = Math.min(overlay.y + overlay.height, title.y + title.height);
+  expect(top).toBeLessThan(bottom);
+
+  await page.touchscreen.tap(overlay.x + overlay.width / 2, (top + bottom) / 2);
+
+  await expect(dialogQueue).toBeVisible();
   await expectTouchTarget(dialog.getByRole("button", { name: "Close Now Playing" }));
   await dialog.getByRole("button", { name: "Close Now Playing" }).tap();
   await expect(dialog).toHaveCount(0);
@@ -81,6 +97,50 @@ test("touching Settings controls does not require scrolling the page sideways", 
   await expectTouchTarget(appearance);
   await appearance.tap();
   await expect(appearance).toHaveAttribute("aria-expanded", "true");
+});
+
+test("Now Playing gives the volume its own row when enlarged text makes the controls too wide", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Alpha", exact: true }).tap();
+  const player = page.getByRole("region", { name: "Player" });
+  await player.getByRole("button", { name: "Open Now Playing" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Now Playing" });
+  await page.addStyleTag({ content: "html { font-size: 24px; }" });
+  const upNext = dialog.getByRole("button", { name: "Up next", exact: true });
+  const lyrics = dialog.getByRole("button", { name: "Lyrics", exact: true });
+  const down = dialog.getByRole("button", { name: "Volume down", exact: true });
+  const up = dialog.getByRole("button", { name: "Volume up", exact: true });
+  const volume = dialog.getByRole("slider", { name: "Volume", exact: true });
+
+  for (const layout of ["narrow phone", "wide window with lyrics hidden"]) {
+    if (layout === "wide window with lyrics hidden") {
+      await page.setViewportSize({ width: 1024, height: 650 });
+      await expect(lyrics).toHaveAttribute("aria-pressed", "true");
+      await lyrics.tap();
+      await expect(lyrics).toHaveAttribute("aria-pressed", "false");
+    }
+
+    await expectTouchTarget(upNext);
+    await expectTouchTarget(lyrics);
+    await expectTouchTarget(down);
+    await expectTouchTarget(up);
+    const [left, right, slider] = await Promise.all([
+      upNext.boundingBox(),
+      lyrics.boundingBox(),
+      volume.boundingBox(),
+    ]);
+    if (!left || !right || !slider) throw new Error("Missing Now Playing controls.");
+
+    expect(Math.abs(left.y - right.y), layout).toBeLessThanOrEqual(1);
+    expect(slider.y, layout).toBeGreaterThan(left.y + left.height);
+    expect(slider.width, layout).toBeGreaterThanOrEqual(48);
+    expect(
+      Math.abs(slider.x + slider.width / 2 - (left.x + right.x + right.width) / 2),
+      layout,
+    ).toBeLessThanOrEqual(1);
+  }
 });
 
 test.describe("coarse pointer on a wide screen", () => {

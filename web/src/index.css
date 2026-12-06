@@ -9702,19 +9702,30 @@ button.playing-kind[data-pinned] {
 /* The album's songs, from its mark: played ones checked, the one playing filling, those to come. */
 
 .playing-kind-frame {
+  --album-list-gap: 0.5rem;
+
   position: relative;
   display: inline-flex;
   flex: none;
 }
 
-.album-songs {
+.album-songs-box {
   position: absolute;
-  left: 0;
+  left: var(--album-list-left, 0);
   z-index: 20;
   width: min(22rem, calc(100vw - 2rem));
-  max-height: min(26rem, 60vh);
-  padding: 0.75rem;
+  max-width: var(--album-list-width, none);
+}
+
+.album-songs-box:has(.album-songs-unsplit) {
+  width: min(16rem, calc(100vw - 2rem));
+}
+
+.album-songs {
+  margin: 0;
+  max-height: var(--album-list-room, 0);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   border-radius: 1rem;
   background: var(--surface);
   box-shadow: var(--float);
@@ -9722,20 +9733,33 @@ button.playing-kind[data-pinned] {
   text-align: left;
 }
 
-/* The gap to the songs is part of them, so the pointer crossing it keeps them open. */
-.album-songs::before {
+/* The pointer can cross the gap without entering the scroll container. */
+.album-songs-box::before {
   position: absolute;
-  inset: -0.6rem 0;
-  z-index: -1;
+  inset-inline: 0;
+  height: var(--album-list-gap);
   content: "";
 }
 
-.album-songs.above {
-  bottom: calc(100% + 0.5rem);
+.album-songs-box[data-side="above"] {
+  bottom: calc(100% + var(--album-list-gap));
 }
 
-.album-songs.below {
-  top: calc(100% + 0.5rem);
+.album-songs-box[data-side="above"]::before {
+  top: 100%;
+}
+
+.album-songs-box[data-side="below"] {
+  top: calc(100% + var(--album-list-gap));
+}
+
+.album-songs-box[data-side="below"]::before {
+  bottom: 100%;
+}
+
+.album-songs-content {
+  display: flow-root;
+  padding: 0.75rem;
 }
 
 .album-songs-head {
@@ -9868,10 +9892,6 @@ button.playing-kind[data-pinned] {
 }
 
 /* A whole album in one file: a quiet, centred offer to split it, no wider than it needs. */
-
-.album-songs:has(.album-songs-unsplit) {
-  width: min(16rem, calc(100vw - 2rem));
-}
 
 .album-songs-unsplit {
   display: grid;

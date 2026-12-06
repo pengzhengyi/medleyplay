@@ -97,7 +97,6 @@ export function TrackMenu({
   queueing,
   container,
   onNavigate,
-  downloadDetails = true,
 }: {
   readonly track: Track;
   /** The current song when a split album is playing as one file. */
@@ -108,7 +107,6 @@ export function TrackMenu({
   readonly container?: HTMLElement | null;
   /** Called before *Go to* opens another view. */
   readonly onNavigate?: () => void;
-  readonly downloadDetails?: boolean;
 }) {
   const t = useWords();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -136,13 +134,9 @@ export function TrackMenu({
             container={container}
             onNavigate={onNavigate}
             t={t}
-            onDetails={
-              downloadDetails
-                ? () => {
-                    setDetails({ track: track.id });
-                  }
-                : undefined
-            }
+            onDetails={() => {
+              setDetails({ track: track.id });
+            }}
             onMatchLyrics={() => {
               actions.onMatchLyrics(lyricsTrack, trigger.current);
             }}
@@ -501,13 +495,15 @@ function OpenTrackSource({ video, t }: { readonly video: string; readonly t: Wor
 
 /** Actions for a download that is queued, waiting, or running. */
 export function DownloadMenu({
-  track,
+  title,
+  visible,
   openDetails,
   cancel,
 }: {
-  readonly track: Track;
+  readonly title: string;
+  readonly visible: boolean;
   readonly openDetails: (opener: HTMLButtonElement | null) => void;
-  readonly cancel: (() => Promise<void>) | undefined;
+  readonly cancel: () => Promise<void>;
 }) {
   const t = useWords();
   const [open, setOpen] = useState(false);
@@ -515,10 +511,11 @@ export function DownloadMenu({
   const [failure, setFailure] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
   const inspecting = useRef(false);
+  if (!visible && open) setOpen(false);
 
   const stop = (event: Event) => {
     event.preventDefault();
-    if (busy || cancel === undefined) return;
+    if (busy) return;
     setBusy(true);
     setFailure("");
     cancel().then(
@@ -539,8 +536,8 @@ export function DownloadMenu({
         <button
           ref={trigger}
           type="button"
-          className="icon downloading-menu"
-          aria-label={t("Download actions for {{title}}", { title: track.title })}
+          className="icon"
+          aria-label={t("Download actions for {{title}}", { title })}
           title={t("Download actions")}
         >
           <DotsThreeIcon weight="bold" aria-hidden />
@@ -553,7 +550,7 @@ export function DownloadMenu({
           sideOffset={4}
           collisionPadding={8}
           onCloseAutoFocus={(event) => {
-            if (inspecting.current) {
+            if (!visible || inspecting.current) {
               event.preventDefault();
               inspecting.current = false;
             }
@@ -565,35 +562,22 @@ export function DownloadMenu({
             </p>
           )}
           <Item
-            icon={<CrosshairIcon />}
+            icon={<FileTextIcon />}
             onSelect={() => {
-              navigate({ view: "library", focus: track.id });
+              inspecting.current = true;
+              openDetails(trigger.current);
             }}
           >
-            {t("Show in Library")}
+            {t("Download details")}
           </Item>
-          {track.video !== null && <OpenTrackSource video={track.video} t={t} />}
-          {cancel !== undefined && (
-            <>
-              <Item
-                icon={<FileTextIcon />}
-                onSelect={() => {
-                  inspecting.current = true;
-                  openDetails(trigger.current);
-                }}
-              >
-                {t("Download details")}
-              </Item>
-              <Menu.Separator className="track-menu-line" />
-              <Item
-                icon={busy ? <ArrowClockwiseIcon className="spin" /> : <XIcon />}
-                busy={busy}
-                onSelect={stop}
-              >
-                {t("Cancel download")}
-              </Item>
-            </>
-          )}
+          <Menu.Separator className="track-menu-line" />
+          <Item
+            icon={busy ? <ArrowClockwiseIcon className="spin" /> : <XIcon />}
+            busy={busy}
+            onSelect={stop}
+          >
+            {t("Cancel download")}
+          </Item>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
@@ -633,6 +617,7 @@ function downloadRequestError(
 }
 
 interface FailureInWorkspace {
+  readonly visible: boolean;
   readonly source: Track | undefined;
   readonly admin: boolean;
   readonly accountId: number;
@@ -666,6 +651,8 @@ export function DownloadFailed({
   const inspecting = useRef(false);
   const generation = useRef(0);
   const failedJob = track.download_failure_job_id;
+  const visible = workspace?.visible ?? true;
+  if (!visible && open) setOpen(false);
   const source = workspace === undefined ? track : workspace.source;
   const allowed = workspace === undefined || workspace.admin || ownedJob === failedJob;
   const job =
@@ -678,7 +665,7 @@ export function DownloadFailed({
       : null;
   const openRead = () => {
     const request = ++generation.current;
-    setFailure(undefined);
+    if (workspace === undefined) setFailure(undefined);
     setRead({ state: "loading" });
     setOwnedJob(undefined);
     if (workspace !== undefined && !workspace.admin && failedJob !== null) {
@@ -768,7 +755,7 @@ export function DownloadFailed({
           sideOffset={4}
           collisionPadding={8}
           onCloseAutoFocus={(event) => {
-            if (inspecting.current) {
+            if (!visible || inspecting.current) {
               event.preventDefault();
               inspecting.current = false;
             }

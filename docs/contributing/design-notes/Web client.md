@@ -307,7 +307,7 @@ no router package.
 | Artists | `#/artists` | Each artist, with how many Tracks and how long; one opens its Tracks |
 | Albums | `#/albums`, `#/albums?artist=<name>` | Each album, under its album artist, or its artist when that is blank; `artist` keeps the albums the artist sings on, by any name it goes by, with a chip that removes it |
 | Playlists | `#/playlists` | *Favorites* first, then the Account's Playlists |
-| Downloads | `#/downloads` | [Transfers, recovery, and saved audio](Downloads%20workspace.md) on one page. `#/downloaded` jumps to the Downloaded heading. |
+| Downloads | `#/downloads` | [Tabs for transfers, recovery, and saved audio](Downloads%20workspace.md). `#/downloaded` opens the Downloaded tab. |
 | Search | `#/search?q=…` | What the search found |
 | Settings | `#/settings`, `#/settings?section=ai` | See [Settings](#settings); `section` opens and goes to the section of that id |
 | Clean up | `#/clean-up` | The Library's names that could read better: to [tidy](<Track details.md>), to [split into the artists they list](Artists.md#names-written-as-several-artists), and to [link to one artist](Artists.md#the-web-client); and long files to [split by the list found](Segments.md#split-offers) |

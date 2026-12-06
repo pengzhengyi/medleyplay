@@ -1098,7 +1098,7 @@ describe("the views", () => {
     expect(songs()).toEqual(["クジラ"]);
 
     await userEvent.click(screen.getByRole("link", { name: "Downloads" }));
-    await userEvent.click(await screen.findByRole("link", { name: "Downloaded" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Downloaded" }));
 
     expect(await screen.findByRole("heading", { name: "Downloads" })).toBeInTheDocument();
     expect(songs()).toEqual(["Shiver"]);
@@ -2789,7 +2789,7 @@ describe("editing an album from its page", () => {
     await user.click(details.getByRole("button", { name: "Replace album cover…" }));
     const coverEditor = await screen.findByRole("dialog", { name: "Replace album cover" });
     expect(coverEditor).toHaveAccessibleDescription(
-      "New Album Cover changes apply immediately to the 2 songs of “New Album”.",
+      "New Album 2 songs Cover changes apply immediately to the 2 songs of “New Album”.",
     );
     const picture = within(coverEditor);
     await user.upload(
@@ -2806,34 +2806,89 @@ describe("editing an album from its page", () => {
     });
   });
 
-  it("names the parent album file instead of the selected song when editing its cover", async () => {
+  it.each([
+    {
+      parentAlbum: "",
+      songAlbum: "Individual title",
+      shownAlbum: "Live at Home",
+      count: 2,
+      year: 1984,
+    },
+    {
+      parentAlbum: "",
+      songAlbum: "Live at Home",
+      shownAlbum: "Live at Home",
+      count: 3,
+      year: 2001,
+    },
+    { parentAlbum: "Home", songAlbum: "Home", shownAlbum: "Home", count: 3, year: 2001 },
+  ])(
+    "shows $shownAlbum and its $count songs when editing a segment cover",
+    async ({ parentAlbum, songAlbum, shownAlbum, count, year }) => {
+      const file = trackOf(9, "Live at Home", {
+        artist: "Trio",
+        album: parentAlbum,
+        kind: "album",
+        split: true,
+        year: 1984,
+      });
+      const song = trackOf(11, "Opening", {
+        artist: "Trio",
+        album: songAlbum,
+        segment_of: 9,
+        year: 2001,
+      });
+      const next = trackOf(12, "Finale", { artist: "Trio", album: songAlbum, segment_of: 9 });
+      const separate = trackOf(13, "Encore", { artist: "Trio", album: shownAlbum });
+      open("#/library", {
+        ...signedIn([file, song, next, separate]),
+        "GET /api/tracks/11/details": {
+          body: detailsOf(11, { title: song.title, album: song.album, artist: song.artist }),
+        },
+      });
+      const user = userEvent.setup();
+      await user.click(
+        await screen.findByRole("button", { name: "Show the songs of Live at Home" }),
+      );
+      await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
+      const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
+      await user.click(await details.findByRole("button", { name: "Add album cover…" }));
+
+      const coverEditor = await screen.findByRole("dialog", { name: "Add album cover" });
+      expect(coverEditor).toHaveAccessibleDescription(
+        `${shownAlbum} ${String(count)} songs Release year: ${String(year)} Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.`,
+      );
+    },
+  );
+
+  it("does not borrow a count from songs matching the title of an unsplit album file", async () => {
     const file = trackOf(9, "Live at Home", {
       artist: "Trio",
       album: "",
       kind: "album",
-      split: true,
+      year: 1984,
     });
-    const song = trackOf(11, "Opening", {
-      artist: "Trio",
-      album: "Individual title",
-      segment_of: 9,
-    });
+    const songs = [
+      trackOf(11, "Opening", { artist: "Trio", album: "Live at Home", year: 2001 }),
+      trackOf(12, "Finale", { artist: "Trio", album: "Live at Home", year: 2001 }),
+    ];
     open("#/library", {
-      ...signedIn([file, song]),
-      "GET /api/tracks/11/details": {
-        body: detailsOf(11, { title: song.title, album: song.album, artist: song.artist }),
+      ...signedIn([file, ...songs]),
+      "GET /api/tracks/9/details": {
+        body: detailsOf(9, { title: file.title, artist: file.artist }),
       },
     });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Show the songs of Live at Home" }));
-    await user.click(await screen.findByRole("button", { name: "More actions for Opening" }));
+    await user.click(await screen.findByRole("button", { name: "More actions for Live at Home" }));
     await user.click(await screen.findByRole("menuitem", { name: "Edit details…" }));
     const details = within(await screen.findByRole("dialog", { name: "Edit details" }));
     await user.click(await details.findByRole("button", { name: "Add album cover…" }));
 
-    const coverEditor = await screen.findByRole("dialog", { name: "Add album cover" });
-    expect(coverEditor).toHaveAccessibleDescription(
-      "Live at Home Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.",
+    expect(
+      await screen.findByRole("dialog", { name: "Add album cover" }),
+    ).toHaveAccessibleDescription(
+      "Live at Home Release year: 1984 Cover changes apply to this album immediately, without pressing Save.",
     );
   });
 
@@ -2956,7 +3011,13 @@ describe("editing an album from its page", () => {
   it("uploads a cover to one split file and names the album in the confirmation", async () => {
     const sent: unknown[] = [];
     const jay = [
-      trackOf(9, "Jay", { artist: "周杰伦", album: "Original title", kind: "album", split: true }),
+      trackOf(9, "Jay", {
+        artist: "周杰伦",
+        album: "Original title",
+        kind: "album",
+        split: true,
+        year: 1999,
+      }),
       trackOf(11, "可爱女人", { artist: "周杰伦", album: "Jay", segment_of: 9 }),
       trackOf(12, "完美主义", { artist: "周杰伦", album: "Jay", segment_of: 9 }),
     ];
@@ -2972,6 +3033,8 @@ describe("editing an album from its page", () => {
     await userEvent.click(about.getByRole("button", { name: "Add album cover…" }));
     const editor = within(await screen.findByRole("dialog", { name: "Add album cover" }));
 
+    expect(editor.getByText("2 songs")).toBeVisible();
+    expect(editor.queryByText(/Release year:/u)).not.toBeInTheDocument();
     await userEvent.upload(
       editor.getByLabelText("Choose a cover file"),
       new File(["png"], "Jay.png", { type: "image/png" }),
@@ -3070,23 +3133,28 @@ describe("the Downloads workspace", () => {
     };
   }
 
-  it("jumps from the old Downloaded bookmark to Downloading without hiding other sections", async () => {
+  it("opens the old Downloaded bookmark and switches panels with the keyboard", async () => {
     open("#/downloaded", downloading());
-    const workspace = within(
-      await screen.findByRole("navigation", { name: "Downloads shortcuts" }),
-    );
-    const saved = screen.getByRole("region", { name: "Downloaded" });
-    expect(within(saved).getByRole("heading", { name: "Downloaded" })).toHaveFocus();
+    const workspace = within(await screen.findByRole("tablist", { name: "Downloads" }));
+    const saved = screen.getByRole("tabpanel", { name: "Downloaded" });
+    expect(workspace.getByRole("tab", { name: "Downloaded", selected: true })).toHaveFocus();
     expect(within(saved).getByRole("button", { name: "Shiver" })).toBeVisible();
+    expect(screen.queryByRole("tabpanel", { name: "Downloading" })).not.toBeInTheDocument();
 
-    await userEvent.click(workspace.getByRole("link", { name: "Downloading" }));
+    const downloadedTab = workspace.getByRole("tab", { name: "Downloaded" });
+    expect(fireEvent.keyDown(downloadedTab, { key: "ArrowLeft", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(downloadedTab, { key: "Home", ctrlKey: true })).toBe(true);
+    expect(location.hash).toBe("#/downloaded");
+
+    await userEvent.keyboard("{ArrowRight}");
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Downloading" })).toHaveFocus();
+      expect(workspace.getByRole("tab", { name: "Downloading", selected: true })).toHaveFocus();
     });
     expect(location.hash).toBe("#/downloads?section=downloading");
-    expect(within(saved).getByRole("button", { name: "Shiver" })).toBeVisible();
-    expect(workspace.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "Downloading" })).toBeVisible();
+    expect(screen.queryByRole("tabpanel", { name: "Downloaded" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
   });
 
   it("focuses global Bilibili search without opening results or submitting a lookup", async () => {
@@ -3119,15 +3187,23 @@ describe("the Downloads workspace", () => {
         trackOf(2, "Zebra", { downloaded: true, downloaded_at: "2026-12-01T00:00:00Z" }),
       ]),
     );
-    const saved = within(await screen.findByRole("region", { name: "Downloaded" }));
+    const saved = within(await screen.findByRole("tabpanel", { name: "Downloaded" }));
     expect(saved.getByText("Filter")).toBeVisible();
     expect(saved.getByText("Columns")).toBeVisible();
     expect(saved.getByLabelText("Group by")).toBeVisible();
     expect(saved.getAllByRole("row")[1]).toHaveTextContent("Zebra");
 
-    await userEvent.type(screen.getByRole("searchbox", { name: "Filter activity" }), "unrelated");
     await userEvent.click(saved.getByRole("button", { name: "Title" }));
 
+    await userEvent.click(screen.getByRole("tab", { name: "Downloading" }));
+    await userEvent.type(
+      await screen.findByRole("searchbox", { name: "Filter activity" }),
+      "unrelated",
+    );
+    await userEvent.click(screen.getByRole("tab", { name: "Downloaded" }));
+    await screen.findByRole("tab", { name: "Downloaded", selected: true });
+
+    expect(screen.queryByRole("searchbox", { name: "Filter activity" })).not.toBeInTheDocument();
     expect(saved.getAllByRole("row")[1]).toHaveTextContent("Alpha");
     expect(saved.getAllByRole("row")[2]).toHaveTextContent("Zebra");
   });
@@ -3140,7 +3216,7 @@ describe("the Downloads workspace", () => {
     });
     const waiting = trackOf(2, "Second recording");
     let completed = false;
-    open("#/downloads", {
+    open("#/downloads?section=downloaded", {
       ...signedIn([saved, waiting]),
       "GET /api/tracks": () => ({
         body: [
@@ -3151,7 +3227,7 @@ describe("the Downloads workspace", () => {
         ],
       }),
     });
-    const section = within(await screen.findByRole("region", { name: "Downloaded" }));
+    const section = within(await screen.findByRole("tabpanel", { name: "Downloaded" }));
     expect(section.queryByRole("button", { name: "Second recording" })).not.toBeInTheDocument();
 
     completed = true;
@@ -3163,27 +3239,34 @@ describe("the Downloads workspace", () => {
     expect(section.getAllByRole("row")[1]).toHaveTextContent("Second recording");
   });
 
-  it("keeps column preferences in sync between Action needed and Downloaded", async () => {
+  it("shows only basic track information and download actions for a failed album", async () => {
     open(
-      "#/downloads",
+      "#/downloads?section=attention",
       signedIn([
         trackOf(1, "Saved song", { downloaded: true }),
-        trackOf(2, "Failed song", { download_failed: true, download_failure_job_id: 17 }),
+        trackOf(2, "Failed album", {
+          artist: "Blue Room",
+          kind: "album",
+          duration_ms: 604_000,
+          rating: 5,
+          has_lyrics: true,
+          download_failed: true,
+          download_failure_job_id: 17,
+        }),
       ]),
     );
-    const saved = within(await screen.findByRole("region", { name: "Downloaded" }));
-    const attention = within(screen.getByRole("region", { name: "Action needed" }));
-    await userEvent.click(saved.getByText("Columns"));
-    await userEvent.click(attention.getByText("Columns"));
-    const artist = saved.getByRole("checkbox", { name: "Artist" });
-
-    try {
-      await userEvent.click(artist);
-
-      expect(attention.getByRole("checkbox", { name: "Artist" })).not.toBeChecked();
-    } finally {
-      if (!(artist as HTMLInputElement).checked) await userEvent.click(artist);
-    }
+    const attention = within(await screen.findByRole("tabpanel", { name: "Action needed" }));
+    expect(attention.getByText("Failed album")).toBeVisible();
+    expect(attention.getByText("Blue Room")).toBeVisible();
+    expect(attention.getByText("Download failed")).toBeVisible();
+    expect(
+      attention.getByRole("button", { name: /^Download failed.*Failed album/u }),
+    ).toBeVisible();
+    expect(attention.queryByRole("table")).not.toBeInTheDocument();
+    expect(attention.queryByText("10:04")).not.toBeInTheDocument();
+    expect(
+      attention.queryByRole("button", { name: /Play|Shuffle|Favorite|Rate|More actions/u }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the lookup bookmark in place when results cannot be read and retries in place", async () => {
@@ -3241,9 +3324,9 @@ describe("the Downloads workspace", () => {
 
     expect(inspector.getByText("Job 504")).toBeVisible();
     await userEvent.click(inspector.getByRole("button", { name: "Back to activity" }));
-    expect(screen.getByRole("heading", { name: "Downloading" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Downloading", selected: true })).toHaveFocus();
     expect(filter).toHaveValue("Night");
-    const active = within(screen.getByRole("region", { name: "Downloading" }));
+    const active = within(screen.getByRole("tabpanel", { name: "Downloading" }));
     expect(active.getByText("No downloads match this filter.")).toBeVisible();
   });
 
@@ -3303,7 +3386,7 @@ describe("the Downloads workspace", () => {
       download_failed: true,
       download_failure_job_id: 18,
     });
-    const { calls } = open("#/downloads", {
+    const { calls } = open("#/downloads?section=attention", {
       ...signedIn([mine, other]),
       "GET /api/me": { body: { ...ALICE, role: "member" } },
       "GET /api/jobs/17": { body: { id: 17, state: "failed", requested_by: ALICE.id } },
@@ -3328,9 +3411,8 @@ describe("the Downloads workspace", () => {
     expect(menu.queryByRole("menuitem", { name: "Retry download" })).not.toBeInTheDocument();
     expect(calls).not.toContain("GET /api/downloads/18/diagnostics");
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "More actions for Other take" }));
     expect(
-      within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Download details" }),
+      screen.queryByRole("button", { name: "More actions for Other take" }),
     ).not.toBeInTheDocument();
   });
 
@@ -3391,7 +3473,7 @@ describe("the Downloads workspace", () => {
         },
       });
       const user = userEvent.setup();
-      const active = within(await screen.findByRole("region", { name: "Downloading" }));
+      const active = within(await screen.findByRole("tabpanel", { name: "Downloading" }));
 
       await user.click(
         await active.findByRole("button", { name: `Download actions for ${title}` }),
@@ -3415,28 +3497,16 @@ describe("the Downloads workspace", () => {
     },
   );
 
-  it("offers navigation but not cancellation for another Account's active Job", async () => {
+  it("shows progress without an action menu for another Account's active Job", async () => {
     open("#/downloads", {
       ...downloading(),
       "GET /api/me": { body: { ...ALICE, id: 3, role: "member" } },
     });
-    const user = userEvent.setup();
-    const active = within(await screen.findByRole("region", { name: "Downloading" }));
+    const active = within(await screen.findByRole("tabpanel", { name: "Downloading" }));
 
-    await user.click(active.getByRole("button", { name: "Download actions for Night Drive" }));
-
-    expect(
-      screen.queryByRole("menuitem", { name: /Cancel|Retry|Pause|Download details/u }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Open on Bilibili" })).toHaveAttribute(
-      "href",
-      "https://www.bilibili.com/video/BV17x411w7KC?p=2",
-    );
-    await user.click(screen.getByRole("menuitem", { name: "Show in Library" }));
-    const song = await screen.findByRole("button", { name: "Night Drive" });
-    await waitFor(() => {
-      expect(song).toHaveFocus();
-    });
+    expect(await active.findByRole("progressbar", { name: "Night Drive" })).toBeVisible();
+    expect(active.queryByRole("button")).not.toBeInTheDocument();
+    expect(active.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("shows a cancellation refusal without hiding the active download", async () => {
@@ -3444,10 +3514,12 @@ describe("the Downloads workspace", () => {
       ...downloading(),
       "POST /api/jobs/504/cancel": { status: 503, body: { detail: "Try again shortly." } },
     });
-    const active = within(await screen.findByRole("region", { name: "Downloading" }));
+    const active = within(await screen.findByRole("tabpanel", { name: "Downloading" }));
     const user = userEvent.setup();
 
-    await user.click(active.getByRole("button", { name: "Download actions for Night Drive" }));
+    await user.click(
+      await active.findByRole("button", { name: "Download actions for Night Drive" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: "Cancel download" }));
 
     expect(await within(screen.getByRole("menu")).findByRole("alert")).toHaveTextContent(
@@ -3464,12 +3536,12 @@ describe("the Downloads workspace", () => {
     open("#/downloads", downloading());
     render(<LanguageSelect />);
     const user = userEvent.setup();
-    await screen.findByRole("region", { name: "Downloading" });
+    await screen.findByRole("progressbar", { name: "Night Drive" });
 
     try {
       await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "zh-Hans");
 
-      const downloads = within(screen.getByRole("region", { name: "正在下载" }));
+      const downloads = within(screen.getByRole("tabpanel", { name: "正在下载" }));
       expect(downloads.getByRole("progressbar", { name: "Mixtape" })).toHaveAttribute(
         "aria-valuetext",
         "medleyplay 恢复在线后开始下载",
@@ -3487,9 +3559,9 @@ describe("the Downloads workspace", () => {
   it("shows active downloads with measured progress and keeps saved tracks in Downloaded", async () => {
     open("#/downloads", downloading());
 
-    const under = await screen.findByRole("region", { name: "Downloading" });
+    const under = await screen.findByRole("tabpanel", { name: "Downloading" });
 
-    const rows = within(under).getAllByRole("listitem");
+    const rows = await within(under).findAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       "Night DriveBlue Room42%",
       "MixtapeBlue RoomWaiting for Online",
@@ -3516,7 +3588,8 @@ describe("the Downloads workspace", () => {
       expect.stringContaining("Bilibili refused the request (403)."),
     );
     expect(within(under).queryByRole("button", { name: "Shiver" })).not.toBeInTheDocument();
-    const saved = within(screen.getByRole("region", { name: "Downloaded" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Downloaded" }));
+    const saved = within(await screen.findByRole("tabpanel", { name: "Downloaded" }));
     expect(saved.getByRole("button", { name: "Shiver" })).toBeVisible();
   });
 
@@ -3529,18 +3602,19 @@ describe("the Downloads workspace", () => {
       ]),
     });
 
-    const saved = within(await screen.findByRole("region", { name: "Downloaded" }));
+    const saved = within(await screen.findByRole("tabpanel", { name: "Downloaded" }));
     expect(saved.getByRole("button", { name: "Shiver" })).toBeVisible();
     expect(saved.queryByRole("button", { name: "Lost Signal" })).not.toBeInTheDocument();
-    const attention = within(screen.getByRole("region", { name: "Action needed" }));
-    expect(attention.getByRole("button", { name: "Lost Signal" })).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Action needed" }));
+    const attention = within(await screen.findByRole("tabpanel", { name: "Action needed" }));
+    expect(attention.getByText("Lost Signal")).toBeVisible();
     expect(attention.queryByRole("button", { name: "Shiver" })).not.toBeInTheDocument();
   });
 
-  it("hides a dismissed failed download from Needs attention and the Library", async () => {
+  it("hides a dismissed failed download from Action needed and the Library", async () => {
     const lost = trackOf(7, "Lost Signal", { download_failed: true, download_failure_job_id: 17 });
     const sent: unknown[] = [];
-    open("#/downloads", {
+    open("#/downloads?section=attention", {
       ...signedIn([...LIBRARY, lost]),
       "GET /api/tracks": () => ({
         body: [
@@ -3565,7 +3639,7 @@ describe("the Downloads workspace", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Dismiss failed download" }));
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Lost Signal" })).not.toBeInTheDocument();
+      expect(screen.queryByText("Lost Signal")).not.toBeInTheDocument();
     });
     expect(sent).toEqual([{ job_ids: [17] }]);
     await userEvent.click(screen.getByRole("link", { name: "Library" }));
@@ -3575,7 +3649,7 @@ describe("the Downloads workspace", () => {
 
   it("reports a failed dismissal instead of an earlier download status error", async () => {
     const lost = trackOf(7, "Lost Signal", { download_failed: true, download_failure_job_id: 17 });
-    open("#/downloads", {
+    open("#/downloads?section=attention", {
       ...signedIn([...LIBRARY, lost]),
       "GET /api/tracks/7/download": { status: 503, body: { detail: "Could not read status." } },
       "POST /api/downloads/failed/dismiss": { status: 503, body: { detail: "Could not dismiss." } },
@@ -3601,7 +3675,7 @@ describe("the Downloads workspace", () => {
       trackOf(8, "Night Drive", { download_failed: true, download_failure_job_id: 19 }),
     ];
     const sent: unknown[] = [];
-    open("#/downloads", {
+    open("#/downloads?section=attention", {
       ...signedIn([...LIBRARY, ...failures]),
       "GET /api/tracks": () => ({
         body: [
@@ -3622,11 +3696,128 @@ describe("the Downloads workspace", () => {
     );
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Lost Signal" })).not.toBeInTheDocument();
+      expect(screen.queryByText("Lost Signal")).not.toBeInTheDocument();
     });
     expect(sent).toEqual([{ job_ids: [17, 19] }]);
     expect(screen.queryByRole("button", { name: "Dismiss all failed downloads" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Downloaded" }));
     expect(await screen.findByRole("button", { name: "Shiver" })).toBeVisible();
+  });
+
+  it("preserves a pending bulk dismissal and its refusal across tab switches", async () => {
+    const lost = trackOf(7, "Lost Signal", { download_failed: true, download_failure_job_id: 17 });
+    let finish: () => void = () => undefined;
+    const after = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    open("#/downloads?section=attention", {
+      ...signedIn([lost]),
+      "POST /api/downloads/failed/dismiss": { status: 503, body: { detail: "Try again." }, after },
+    });
+    const dismiss = () => screen.getByRole("button", { name: "Dismiss all failed downloads" });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Dismiss all failed downloads" }),
+    );
+    await userEvent.click(screen.getByRole("tab", { name: "Downloading" }));
+    await screen.findByRole("tabpanel", { name: "Downloading" });
+    await userEvent.click(screen.getByRole("tab", { name: "Action needed" }));
+    const attention = within(await screen.findByRole("tabpanel", { name: "Action needed" }));
+
+    expect(dismiss()).toBeDisabled();
+    await act(async () => {
+      finish();
+      await after;
+    });
+    expect(await attention.findByRole("alert")).toHaveTextContent("Try again.");
+    expect(dismiss()).toBeEnabled();
+  });
+
+  it("closes a failed row menu on tab change without losing its pending dismissal", async () => {
+    const lost = trackOf(7, "Lost Signal", { download_failed: true, download_failure_job_id: 17 });
+    let finish: () => void = () => undefined;
+    const after = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    open("#/downloads?section=attention", {
+      ...signedIn([lost]),
+      "GET /api/tracks/7/download": { body: { ...downloadOf(7, "failed", "Failed."), job_id: 17 } },
+      "POST /api/downloads/failed/dismiss": { status: 503, body: { detail: "Try again." }, after },
+    });
+    const openMenu = async () => {
+      await userEvent.click(
+        await screen.findByRole("button", { name: /^Download failed.*Lost Signal/u }),
+      );
+      return within(screen.getByRole("menu"));
+    };
+    const menu = await openMenu();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Dismiss failed download" }));
+
+    await userEvent.click(screen.getByRole("tab", { name: "Downloading" }));
+    await screen.findByRole("tabpanel", { name: "Downloading" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Action needed" }));
+    const returned = await openMenu();
+    expect(returned.getByRole("menuitem", { name: "Dismissing…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    await act(async () => {
+      finish();
+      await after;
+    });
+    expect(await returned.findByRole("alert")).toHaveTextContent("Try again.");
+  });
+
+  it("does not carry a pending dismissal or refusal over to a replacement failed job", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    let job = 17;
+    const track = () =>
+      trackOf(7, "Lost Signal", { download_failed: true, download_failure_job_id: job });
+    let finish: () => void = () => undefined;
+    const after = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { calls } = open("#/downloads?section=attention", {
+      ...signedIn([track()]),
+      "GET /api/tracks": () => ({ body: [track()] }),
+      "GET /api/tracks/7/download": () => ({
+        body: { ...downloadOf(7, "failed", `Attempt ${String(job)} failed.`), job_id: job },
+      }),
+      "POST /api/downloads/failed/dismiss": {
+        status: 503,
+        body: { detail: "Old refusal." },
+        after,
+      },
+    });
+    const warning = () => screen.findByRole("button", { name: /^Download failed.*Lost Signal/u });
+    await userEvent.click(await warning());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Dismiss failed download" }));
+
+    await userEvent.click(screen.getByRole("tab", { name: "Downloading" }));
+    await screen.findByRole("tabpanel", { name: "Downloading" });
+    job = 18;
+    const priorReads = calls.filter((call) => call === "GET /api/tracks").length;
+    act(() => {
+      stream().send("tracks");
+    });
+    await waitFor(() => {
+      expect(calls.filter((call) => call === "GET /api/tracks").length).toBeGreaterThan(priorReads);
+    });
+    await userEvent.click(screen.getByRole("tab", { name: "Action needed" }));
+    await userEvent.click(await warning());
+
+    const replacement = within(screen.getByRole("menu"));
+    expect(await replacement.findByText("Attempt 18 failed.")).toBeVisible();
+    expect(
+      replacement.getByRole("menuitem", { name: "Dismiss failed download" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    await act(async () => {
+      finish();
+      await after;
+    });
+    expect(replacement.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("uses a split album's file for recovery and dismisses its failure once for all songs", async () => {
@@ -3641,7 +3832,7 @@ describe("the Downloads workspace", () => {
     const last = trackOf(9, "Last song", { ...failed, segment_of: 7 });
     const other = trackOf(10, "Other take", { ...failed, download_failure_job_id: 19 });
     const sent: unknown[] = [];
-    const { calls } = open("#/downloads", {
+    const { calls } = open("#/downloads?section=attention", {
       ...signedIn([file, first, last, other]),
       "GET /api/tracks": () => ({
         body: [
@@ -3659,7 +3850,7 @@ describe("the Downloads workspace", () => {
         return { status: 204 };
       },
     });
-    const attention = within(await screen.findByRole("region", { name: "Action needed" }));
+    const attention = within(await screen.findByRole("tabpanel", { name: "Action needed" }));
     expect(attention.queryByText("Filter", { selector: "summary" })).not.toBeInTheDocument();
     const filter = screen.getByRole("searchbox", { name: "Filter activity" });
     await userEvent.type(filter, "First");
@@ -3679,7 +3870,9 @@ describe("the Downloads workspace", () => {
     expect(sent).toEqual([{ job_ids: [17] }]);
     await userEvent.clear(filter);
     await waitFor(() => {
-      expect(songs()).toEqual(["Other take"]);
+      expect(attention.getByText("Other take")).toBeVisible();
+      expect(attention.queryByText("First song")).not.toBeInTheDocument();
+      expect(attention.queryByText("Last song")).not.toBeInTheDocument();
     });
   });
 
@@ -3694,7 +3887,7 @@ describe("the Downloads workspace", () => {
     const first = trackOf(8, "First song", { ...failed, segment_of: 7 });
     const last = trackOf(9, "Last song", { ...failed, segment_of: 7 });
     let retried = false;
-    open("#/downloads", {
+    open("#/downloads?section=attention", {
       ...signedIn([file, first, last]),
       "GET /api/downloads": () => ({
         body: retried ? [downloadUnderWayOf(7, { id: 18, requested_by: ALICE.id })] : [],
@@ -3707,8 +3900,9 @@ describe("the Downloads workspace", () => {
         return { body: { id: 18, state: "queued", failure_message: "" } };
       },
     });
-    await screen.findByRole("region", { name: "Action needed" });
-    expect(songs()).toEqual(["First song", "Last song"]);
+    const attention = within(await screen.findByRole("tabpanel", { name: "Action needed" }));
+    expect(attention.getByText("First song")).toBeVisible();
+    expect(attention.getByText("Last song")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /^Download failed.*First song/u }));
     const retry = await screen.findByRole("menuitem", { name: "Retry download" });
     await waitFor(() => {
@@ -3718,18 +3912,17 @@ describe("the Downloads workspace", () => {
     await userEvent.click(retry);
 
     expect(await screen.findByText("No downloads need attention.")).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Downloading" }));
     expect(await screen.findByRole("progressbar", { name: "Sessions" })).toBeVisible();
   });
 
   it("keeps a stable Downloading destination while nothing downloads", async () => {
     open("#/downloads");
 
-    await userEvent.click(await screen.findByRole("link", { name: "Downloading" }));
-
-    const active = within(screen.getByRole("region", { name: "Downloading" }));
+    const active = within(await screen.findByRole("tabpanel", { name: "Downloading" }));
     expect(active.getByText("No downloads are active.")).toBeVisible();
     await waitFor(() => {
-      expect(active.getByRole("heading", { name: "Downloading" })).toHaveFocus();
+      expect(screen.getByRole("tab", { name: "Downloading", selected: true })).toHaveFocus();
     });
   });
 });

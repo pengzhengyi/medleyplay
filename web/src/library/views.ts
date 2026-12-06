@@ -71,6 +71,11 @@ export function songsOf(tracks: readonly Track[]): Track[] {
   return tracks.filter((track) => !track.split);
 }
 
+/** Count the album's songs, or leave the count unknown if it includes an unsplit album file. */
+export function albumSongCountOf(songs: readonly Track[]): number | undefined {
+  return songs.some((song) => song.kind === "album") ? undefined : songs.length;
+}
+
 /**
  * Return each artist once, sorted by name as people read them, a blank name first,
  * and then by the name its Tracks write.
@@ -325,9 +330,10 @@ export function coverPlaceOf(track: Track, tracks: readonly Track[]): CoverPlace
 
 /**
  * Return the year an album came out, as most of its `songs` give it, the earlier year when
- * two are given as often; `null` when none of them gives a year.
+ * two are given as often. If none gives a year, use the source file's year only when it
+ * names the same album and artist.
  */
-export function albumYearOf(songs: readonly Track[]): number | null {
+export function albumYearOf(songs: readonly Track[], file?: Track): number | null {
   const counts = new Map<number, number>();
   for (const { year } of songs) {
     if (year !== null) {
@@ -341,7 +347,13 @@ export function albumYearOf(songs: readonly Track[]): number | null {
       found = year;
     }
   }
-  return found;
+  const first = songs[0];
+  if (found !== null || file === undefined || first === undefined) return found;
+  const fileAlbum = file.album.trim() || file.title;
+  return fold(fileAlbum) === fold(first.album) &&
+    fold(albumArtistOf(file)) === fold(albumArtistOf(first))
+    ? file.year
+    : null;
 }
 
 /**

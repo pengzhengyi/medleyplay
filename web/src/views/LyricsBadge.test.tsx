@@ -81,7 +81,7 @@ describe("lyrics availability marks", () => {
     );
     expect(container.querySelector(".lyrics-badge")).toHaveAttribute("aria-hidden", "true");
   });
-  it("marks the downloading song next to its title, not on its artwork or progress", () => {
+  it("leaves lyrics availability out of a download row while still reporting progress", () => {
     const track = trackOf(1, "First light", { has_lyrics: true });
     const { container } = render(
       <Downloading
@@ -94,8 +94,7 @@ describe("lyrics availability marks", () => {
       />,
     );
 
-    expect(container.querySelector(".downloading-title .kind-mark .lyrics-badge")).not.toBeNull();
-    expect(container.querySelector(".cover .lyrics-badge")).toBeNull();
+    expect(container.querySelector(".lyrics-badge")).toBeNull();
     expect(screen.getByRole("progressbar", { name: track.title })).toBeInTheDocument();
   });
   it("names lyrics availability in Simplified Chinese", () => {

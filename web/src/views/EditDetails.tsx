@@ -163,6 +163,8 @@ export function EditDetails({
   readonly onReadVideo: (text: VideoText) => Promise<VideoRead>;
   readonly coverContext?: {
     readonly album: CoverAlbum | undefined;
+    readonly songCount?: number | undefined;
+    readonly albumYear?: number | null | undefined;
     readonly help: string;
   };
   readonly onSetCover: (image: Blob) => Promise<Details>;
@@ -699,6 +701,8 @@ export function EditDetails({
                       of: coverAlbum?.album ?? track.title,
                       shown: shownCoverOf(details),
                       album: coverAlbum,
+                      songCount: coverContext?.songCount,
+                      albumYear: coverContext?.albumYear,
                       pictured:
                         coverAlbum === undefined ? undefined : { kind: "album", ...coverAlbum },
                       scopeHelp: coverContext?.help,

@@ -149,8 +149,11 @@ describe("editing an album of songs of their own", () => {
     const editor = await pictureEditor();
 
     await userEvent.click(editor.getByRole("tab", { name: "MusicBrainz" }));
+    expect(editor.getByText("2 songs")).toBeVisible();
+    expect(editor.getByText("Release year: 2009")).toBeVisible();
     const found = await editor.findByRole("region", { name: "Covers on MusicBrainz" });
     const [, second] = within(found).getAllByRole("button", { name: /^Use the cover of/u });
+    expect(second).toHaveAccessibleName("Use the cover of Release 2, 2002, CD");
     await userEvent.click(second ?? found);
 
     expect(onUseCover).toHaveBeenCalledExactlyOnceWith("cover-b");

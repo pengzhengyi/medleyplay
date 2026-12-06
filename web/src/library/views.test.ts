@@ -681,6 +681,16 @@ describe("albumYearOf", () => {
     expect(albumYearOf([trackOf(1, "Melt", { year: 2010 }), trackOf(2, "Shiver")])).toBe(2010);
     expect(albumYearOf([trackOf(1, "Melt"), trackOf(2, "Shiver")])).toBeNull();
   });
+
+  it("uses the source file's year when its title names the same album and artist", () => {
+    const songs = [
+      trackOf(11, "Opening", { album: "Live at Home", artist: "Trio", segment_of: 9 }),
+    ];
+    const file = trackOf(9, "Live at Home", { album: "", artist: "TRIO", year: 1984 });
+
+    expect(albumYearOf(songs, file)).toBe(1984);
+    expect(albumYearOf(songs, { ...file, artist: "Quartet" })).toBeNull();
+  });
 });
 
 describe("coverPlaceOf", () => {

@@ -46,8 +46,12 @@ import {
   CoverScopeError,
   type CoverPlace,
   albumArtistOf,
+  albumSongCountOf,
+  albumYearOf,
   coverPlaceOf,
   sameCoverPlace,
+  songsOf as librarySongsOf,
+  tracksOfAlbum,
 } from "../library/views";
 import { current, repeatAfter, upNext } from "../player/queue";
 import { usePlayer } from "../player/usePlayer";
@@ -536,9 +540,26 @@ export function Library({
     const owner = place.kind === "file" ? (catalog.get(place.id) ?? track) : track;
     const name = owner.album.trim() || (owner.split || owner.kind === "album" ? owner.title : "");
     const album = name === "" ? undefined : { album: name, artist: albumArtistOf(owner) };
+    const fileId = place.kind === "file" ? place.id : track.split ? id : undefined;
+    const unsplitAlbum = owner.kind === "album" && !owner.split;
+    const namedSongs =
+      album === undefined || unsplitAlbum
+        ? []
+        : tracksOfAlbum(librarySongsOf(tracks), album.artist, album.album);
+    const namedAlbumMatchesFile =
+      fileId === undefined || namedSongs.some((song) => song.segment_of === fileId);
+    let albumSongs = namedSongs.length > 0 ? namedSongs : [owner];
+    if (!unsplitAlbum && !namedAlbumMatchesFile) {
+      albumSongs = tracks.filter(({ segment_of }) => segment_of === fileId);
+    }
+    const context = {
+      album,
+      songCount: albumSongCountOf(albumSongs),
+      albumYear: (namedAlbumMatchesFile ? albumYearOf(namedSongs) : null) ?? owner.year,
+    };
     if (place.kind === "file") {
       return {
-        album,
+        ...context,
         help: t(
           "Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.",
         ),
@@ -546,7 +567,7 @@ export function Library({
     }
     if (track.split) {
       return {
-        album,
+        ...context,
         help: t(
           "Cover changes apply immediately to this album file and songs that inherit its cover.",
         ),
@@ -554,7 +575,7 @@ export function Library({
     }
     if (place.ids.length > 1) {
       return {
-        album,
+        ...context,
         help: t("Cover changes apply immediately to the {{count}} songs of “{{album}}”.", {
           count: place.ids.length,
           album: track.album,
@@ -562,7 +583,7 @@ export function Library({
       };
     }
     return {
-      album,
+      ...context,
       help: t(
         album === undefined
           ? "Cover changes apply to this track immediately, without pressing Save."

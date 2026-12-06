@@ -1,0 +1,93 @@
+name: Temporary adaptive artwork comparison
+
+on:
+  push:
+    branches: [perf/adaptive-artwork-measure]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adaptive-artwork-measurement
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BENCH_BASE: d32425411662fd9b0d9368daa3eff16af9678836
+      BENCH_HEAD: 5a0f4a5ed953469d953e1b8a88697a9eff4eb8cc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Prepare frozen comparison inputs
+        run: |
+          git cat-file -e "$BENCH_BASE^{commit}"
+          git cat-file -e "$BENCH_HEAD^{commit}"
+          git merge-base --is-ancestor "$BENCH_BASE" "$BENCH_HEAD"
+          git diff --exit-code "$BENCH_BASE" "$BENCH_HEAD" -- pyproject.toml uv.lock web/package.json web/package-lock.json src/medleyplay/plugins/ffmpeg_thumbnails.py src/medleyplay/plugin_api/covers.py
+          mkdir -p "$RUNNER_TEMP/artwork-artifacts" "$RUNNER_TEMP/artwork-baseline" "$RUNNER_TEMP/artwork-candidate"
+          git archive "$BENCH_BASE" | tar -x -C "$RUNNER_TEMP/artwork-baseline"
+          git archive "$BENCH_HEAD" | tar -x -C "$RUNNER_TEMP/artwork-candidate"
+          git diff --name-only "$BENCH_BASE" "$BENCH_HEAD" > "$RUNNER_TEMP/artwork-artifacts/changed-files.txt"
+          sha256sum .benchmark/artwork_* .benchmark/test_artwork_analyze.py > "$RUNNER_TEMP/artwork-artifacts/harness-hashes.txt"
+          echo "ARTWORK_ASSETS=$RUNNER_TEMP/artwork-assets" >> "$GITHUB_ENV"
+          echo "ARTWORK_OUTPUT=$RUNNER_TEMP/artwork-artifacts" >> "$GITHUB_ENV"
+          echo "ARTWORK_CONFIG=$RUNNER_TEMP/artwork-config.json" >> "$GITHUB_ENV"
+          echo "ARTWORK_NODE_MODULES=$GITHUB_WORKSPACE/web/node_modules" >> "$GITHUB_ENV"
+      - name: Restore existing dependencies
+        run: |
+          uv sync --locked
+          (cd web && npm ci && npx playwright install --with-deps --only-shell chromium)
+          if ! ffmpeg -version >/dev/null 2>&1; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+          ffmpeg -version > "$ARTWORK_OUTPUT/ffmpeg-version.txt"
+      - name: Check the acceptance analyzer and build both production clients
+        run: |
+          PYTHONPATH=.benchmark .venv/bin/python -m unittest discover -s .benchmark -p 'test_artwork_analyze.py'
+          node --test .benchmark/artwork_network.test.mjs
+          for variant in baseline candidate; do
+            tree="$RUNNER_TEMP/artwork-$variant"
+            ln -s "$GITHUB_WORKSPACE/web/node_modules" "$tree/web/node_modules"
+            (cd "$tree/web" && npm run build) > "$ARTWORK_OUTPUT/build-$variant.log" 2>&1
+          done
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          temporary = Path(os.environ["RUNNER_TEMP"])
+          config = {}
+          for variant, revision, port in [
+              ("baseline", os.environ["BENCH_BASE"], 4481),
+              ("candidate", os.environ["BENCH_HEAD"], 4482),
+          ]:
+              source = temporary / f"artwork-{variant}"
+              config[variant] = {
+                  "revision": revision, "source": str(source),
+                  "client": str(source / "src/medleyplay/web/client"),
+                  "url": f"http://127.0.0.1:{port}", "port": port,
+              }
+          Path(os.environ["ARTWORK_CONFIG"]).write_text(json.dumps(config, indent=2))
+          PY
+      - name: Generate synthetic artwork and measure
+        run: |
+          .venv/bin/python .benchmark/artwork_assets.py > "$ARTWORK_OUTPUT/assets.log"
+          cp "$ARTWORK_ASSETS/manifest.json" "$ARTWORK_OUTPUT/assets-manifest.json"
+          .venv/bin/python .benchmark/artwork_run.py | tee "$ARTWORK_OUTPUT/comparison.log"
+      - name: Preserve synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: adaptive-artwork-comparison
+          path: ${{ runner.temp }}/artwork-artifacts
+          retention-days: 7
+          if-no-files-found: error

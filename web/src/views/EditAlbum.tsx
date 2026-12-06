@@ -120,105 +120,107 @@ export function EditAlbum({
       locked={saving}
       onClose={onClose}
     >
-      <form className="card" onSubmit={(event) => void save(event)}>
-        <h2 id="edit-album-title">{t("Edit album")}</h2>
-        {shared.album !== undefined && shared.album !== "" && (
-          <p className="edit-album-name">
-            <KindMark
-              kind="album"
-              reason="named"
-              lyrics={{ artist: shared.album_artist ?? "", album: shared.album }}
-              besideTitle
-            />
-            {shared.album}
-          </p>
-        )}
-        <p className="hint">{t("album_edit_scope", { count: songs.length })}</p>
-        <p className="hint">
-          {t(
-            "Only edited fields are saved. Clearing a shared value removes the household's override; songs then show their own details.",
-          )}
-        </p>
-        <div className="edit-album-fields">
-          {FIELDS.map(({ detail, label }) => (
-            <label key={detail} className="edit-album-field">
-              {t(label)}
-              <input
-                className="edit-album-box"
-                type={detail === "year" ? "number" : "text"}
-                inputMode={detail === "year" ? "numeric" : undefined}
-                min={detail === "year" ? 1 : undefined}
-                max={detail === "year" ? 9999 : undefined}
-                maxLength={detail === "year" ? undefined : 512}
-                value={draft[detail]}
-                disabled={saving}
-                placeholder={
-                  shared[detail] === undefined ? t("Varies; each keeps its own") : undefined
-                }
-                onChange={(event) => {
-                  const { value } = event.currentTarget;
-                  setDraft((now) => ({ ...now, [detail]: value }));
-                }}
+      <form className="card dialog-layout" onSubmit={(event) => void save(event)}>
+        <div className="dialog-body">
+          <h2 id="edit-album-title">{t("Edit album")}</h2>
+          {shared.album !== undefined && shared.album !== "" && (
+            <p className="edit-album-name">
+              <KindMark
+                kind="album"
+                reason="named"
+                lyrics={{ artist: shared.album_artist ?? "", album: shared.album }}
+                besideTitle
               />
-            </label>
-          ))}
-        </div>
-        {shared.album !== undefined && shared.album !== "" && (
-          <div className="edit-album-cover">
-            <PictureFrame
-              className="edit-album-frame"
-              replaceLabel={cover === undefined ? "Add album cover" : "Replace album cover"}
-              save={
-                cover === undefined
-                  ? undefined
-                  : { href: coverUrl(cover, "original"), name: shared.album }
-              }
-              busy={saving}
-              onReplace={() => {
-                setReplacingCover(true);
-              }}
-            >
-              <Cover size="original" cover={cover ?? null} className="edit-album-cover-image" />
-            </PictureFrame>
-          </div>
-        )}
-        {replacingCover && shared.album !== undefined && (
-          <PictureEditor
-            sources={{
-              kind: "cover",
-              of: shared.album,
-              shown: cover,
-              album: { album: shared.album, artist: shared.album_artist ?? "" },
-              pictured: { kind: "album", album: shared.album, artist: shared.album_artist ?? "" },
-              upload: async (image) => {
-                setCover(await onUploadCover(image));
-              },
-              use: async (chosen) => {
-                await onUseCover(chosen);
-                setCover(chosen);
-              },
-            }}
-            onClose={() => {
-              setReplacingCover(false);
-            }}
-          />
-        )}
-        {error !== "" && (
-          <p className="error" role="alert">
-            {t("Could not save the album details: {{detail}}", { detail: error })}
+              {shared.album}
+            </p>
+          )}
+          <p className="hint">{t("album_edit_scope", { count: songs.length })}</p>
+          <p className="hint">
+            {t("Only changes are saved. Clear a shared value to show each song's own details.")}
           </p>
-        )}
-        <footer className="dialog-buttons">
-          <button
-            type="submit"
-            title={t("album_edit_saves", { count: songs.length })}
-            className="dialog-button"
-            disabled={!changed || saving}
-            aria-busy={saving}
-          >
-            {t("Save")}
-          </button>
-        </footer>
+          <div className="edit-album-fields">
+            {FIELDS.map(({ detail, label }) => (
+              <label key={detail} className="edit-album-field">
+                {t(label)}
+                <input
+                  className="edit-album-box"
+                  type={detail === "year" ? "number" : "text"}
+                  inputMode={detail === "year" ? "numeric" : undefined}
+                  min={detail === "year" ? 1 : undefined}
+                  max={detail === "year" ? 9999 : undefined}
+                  maxLength={detail === "year" ? undefined : 512}
+                  value={draft[detail]}
+                  disabled={saving}
+                  placeholder={
+                    shared[detail] === undefined ? t("Varies; each keeps its own") : undefined
+                  }
+                  onChange={(event) => {
+                    const { value } = event.currentTarget;
+                    setDraft((now) => ({ ...now, [detail]: value }));
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          {shared.album !== undefined && shared.album !== "" && (
+            <div className="edit-album-cover">
+              <PictureFrame
+                className="edit-album-frame"
+                replaceLabel={cover === undefined ? "Add album cover" : "Replace album cover"}
+                save={
+                  cover === undefined
+                    ? undefined
+                    : { href: coverUrl(cover, "original"), name: shared.album }
+                }
+                busy={saving}
+                onReplace={() => {
+                  setReplacingCover(true);
+                }}
+              >
+                <Cover size="original" cover={cover ?? null} className="edit-album-cover-image" />
+              </PictureFrame>
+            </div>
+          )}
+          {replacingCover && shared.album !== undefined && (
+            <PictureEditor
+              sources={{
+                kind: "cover",
+                of: shared.album,
+                shown: cover,
+                album: { album: shared.album, artist: shared.album_artist ?? "" },
+                pictured: { kind: "album", album: shared.album, artist: shared.album_artist ?? "" },
+                upload: async (image) => {
+                  setCover(await onUploadCover(image));
+                },
+                use: async (chosen) => {
+                  await onUseCover(chosen);
+                  setCover(chosen);
+                },
+              }}
+              onClose={() => {
+                setReplacingCover(false);
+              }}
+            />
+          )}
+        </div>
+        <div className="dialog-actions">
+          {error !== "" && (
+            <p className="error" role="alert">
+              {t("Could not save the album details: {{detail}}", { detail: error })}
+            </p>
+          )}
+          <footer className="dialog-buttons">
+            <button
+              type="submit"
+              title={t("album_edit_saves", { count: songs.length })}
+              className="dialog-button"
+              disabled={!changed || saving}
+              aria-busy={saving}
+            >
+              {t("Save")}
+            </button>
+          </footer>
+        </div>
       </form>
     </Modal>
   );

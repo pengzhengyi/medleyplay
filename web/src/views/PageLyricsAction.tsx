@@ -239,107 +239,117 @@ function PageLyricsAction({
           onClose={close}
         >
           <SongsCard>
-            <section className="songs-panel" hidden={panel !== undefined}>
-              <SongsHeading
-                id={panel === undefined ? title : undefined}
-                title={t("Match lyrics")}
-                album={name}
-              />
-              {why && <p role="status">{why}</p>}
-              {opening.phase === "checking" && !why && (!artist || !readError) && (
-                <p role="status" aria-busy="true">
-                  {artist
-                    ? t("Reading the artist's saved songs…")
-                    : t("Reading lyrics preferences…")}
-                </p>
-              )}
-              {opening.phase === "starting" && (
-                <p role="status" aria-busy="true">
-                  {t("Starting Auto-Match…")}
-                </p>
-              )}
-              {opening.phase === "confirm" && !why && (
-                <div className="songs-note">
-                  <p>
-                    {opening.count === 1
-                      ? t("Search for lyrics for one saved song?")
-                      : t("Search for lyrics for {{count}} saved songs?", {
-                          count: opening.count,
-                        })}{" "}
-                    {t("This may make paid AI calls. Existing lyrics are kept.")}
+            <section className="songs-panel dialog-layout" hidden={panel !== undefined}>
+              <div className="dialog-body">
+                <SongsHeading
+                  id={panel === undefined ? title : undefined}
+                  title={t("Match lyrics")}
+                  album={name}
+                />
+                {why && <p role="status">{why}</p>}
+                {opening.phase === "checking" && !why && (!artist || !readError) && (
+                  <p role="status" aria-busy="true">
+                    {artist
+                      ? t("Reading the artist's saved songs…")
+                      : t("Reading lyrics preferences…")}
                   </p>
-                  <button
-                    type="button"
-                    className="fill-button"
-                    onClick={opening.confirm}
-                    disabled={opening.changed || saving}
-                  >
-                    {t("Start matching")}
-                  </button>
-                </div>
-              )}
-              {opening.changed && <p role="status">{rosterChanged}</p>}
-              {opening.error && !opening.changed && <p role="alert">{opening.error}</p>}
-              {readError && (
-                <div role="status">
-                  {t("Could not read lyric search results: {{detail}}", { detail: readError })}{" "}
-                  <button type="button" className="link-button" onClick={refresh}>
-                    {t("Retry reading results")}
-                  </button>
-                </div>
-              )}
-              <ol className="song-rows" role="list">
-                {displayed?.map((song) => {
-                  const track = local.get(song.id);
-                  const match = matches.get(song.id);
-                  const status = match === undefined ? undefined : feedback(match, t);
-                  const canOpen = track !== undefined || status?.choiceJobId != null;
-                  return (
-                    <li key={song.id} className="album-lyrics-song">
-                      {canOpen ? (
-                        <SongLyricsButton
-                          song={song.title}
-                          saved
-                          match={status}
-                          onOpen={(button) => {
-                            backTo.current = button;
-                            const pick = status?.choiceJobId;
-                            setPanel(pick == null ? { track } : { track, pick });
-                          }}
-                        />
-                      ) : (
-                        <span aria-hidden />
-                      )}
-                      <span>{song.title}</span>
-                      <small
-                        className="album-lyrics-song-status"
-                        aria-hidden={canOpen}
-                        role={canOpen ? undefined : "status"}
-                      >
-                        {status?.note}
-                      </small>
-                    </li>
-                  );
-                })}
-              </ol>
-              {picks.length > 0 && (
-                <footer className="dialog-buttons">
-                  <button
-                    type="button"
-                    className="dialog-button"
-                    aria-busy={saving}
-                    disabled={saving}
-                    onClick={() => void save()}
-                  >
-                    {t("Save ready lyrics")}
-                  </button>
-                </footer>
-              )}
-              {saved && <p role="status">{t("Saved lyrics.")}</p>}
-              {saveError && <p role="alert">{t(saveError)}</p>}
+                )}
+                {opening.phase === "starting" && (
+                  <p role="status" aria-busy="true">
+                    {t("Starting Auto-Match…")}
+                  </p>
+                )}
+                {opening.phase === "confirm" && !why && (
+                  <div className="songs-note">
+                    <p>
+                      {opening.count === 1
+                        ? t("Search for lyrics for one saved song?")
+                        : t("Search for lyrics for {{count}} saved songs?", {
+                            count: opening.count,
+                          })}{" "}
+                      {t("This may make paid AI calls. Existing lyrics are kept.")}
+                    </p>
+                    <button
+                      type="button"
+                      className="fill-button"
+                      onClick={opening.confirm}
+                      disabled={opening.changed || saving}
+                    >
+                      {t("Start matching")}
+                    </button>
+                  </div>
+                )}
+                {opening.changed && <p role="status">{rosterChanged}</p>}
+                {opening.error && !opening.changed && <p role="alert">{opening.error}</p>}
+                {readError && (
+                  <div role="status">
+                    {t("Could not read lyric search results: {{detail}}", { detail: readError })}{" "}
+                    <button type="button" className="link-button" onClick={refresh}>
+                      {t("Retry reading results")}
+                    </button>
+                  </div>
+                )}
+                <ol className="song-rows" role="list">
+                  {displayed?.map((song) => {
+                    const track = local.get(song.id);
+                    const match = matches.get(song.id);
+                    const status = match === undefined ? undefined : feedback(match, t);
+                    const canOpen = track !== undefined || status?.choiceJobId != null;
+                    return (
+                      <li key={song.id} className="album-lyrics-song">
+                        {canOpen ? (
+                          <SongLyricsButton
+                            song={song.title}
+                            saved
+                            match={status}
+                            onOpen={(button) => {
+                              backTo.current = button;
+                              const pick = status?.choiceJobId;
+                              setPanel(pick == null ? { track } : { track, pick });
+                            }}
+                          />
+                        ) : (
+                          <span aria-hidden />
+                        )}
+                        <span>{song.title}</span>
+                        <small
+                          className="album-lyrics-song-status"
+                          aria-hidden={canOpen}
+                          role={canOpen ? undefined : "status"}
+                        >
+                          {status?.note}
+                        </small>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+              <div className="dialog-actions">
+                {saved && <p role="status">{t("Saved lyrics.")}</p>}
+                {saveError && <p role="alert">{t(saveError)}</p>}
+                {picks.length > 0 && (
+                  <footer className="dialog-buttons">
+                    <button
+                      type="button"
+                      className="dialog-button"
+                      aria-busy={saving}
+                      disabled={saving}
+                      onClick={() => void save()}
+                    >
+                      {t("Save ready lyrics")}
+                    </button>
+                  </footer>
+                )}
+              </div>
             </section>
             {panel !== undefined && (
-              <div className="album-lyrics-review">
+              <div
+                className={
+                  panel.pick === undefined && panel.track !== undefined
+                    ? "album-lyrics-review dialog-layout"
+                    : "album-lyrics-review"
+                }
+              >
                 {panel.pick === undefined ? (
                   <SongsControlsContext
                     value={{

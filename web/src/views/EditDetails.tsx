@@ -634,209 +634,217 @@ export function EditDetails({
           <SongsControlsContext value={lyricsControls}>{lyrics.editor}</SongsControlsContext>
         </div>
       )}
-      <form className="card" hidden={panel !== "details"} onSubmit={(event) => void save(event)}>
-        <div className="edit-details-head">
-          <h2 id="edit-details-title">{t("Edit details")}</h2>
-          {saved && !changed && !saving && (
-            <span className="edit-details-saved" role="status">
-              {t("Saved")}
-            </span>
+      <form
+        className="card dialog-layout"
+        hidden={panel !== "details"}
+        onSubmit={(event) => void save(event)}
+      >
+        <div className="dialog-body">
+          <div className="edit-details-head">
+            <h2 id="edit-details-title">{t("Edit details")}</h2>
+            {saved && !changed && !saving && (
+              <span className="edit-details-saved" role="status">
+                {t("Saved")}
+              </span>
+            )}
+          </div>
+          <p id="edit-details-song" className="edit-details-song">
+            <KindMark kind={track.kind} reason={track.kind_reason} lyrics={track} besideTitle />
+            {track.title}
+          </p>
+          {reviewState === "stale" && (
+            <p className="error" role="alert">
+              {t("The field changed before Edit details opened. The suggestion was not used.")}
+            </p>
           )}
-        </div>
-        <p id="edit-details-song" className="edit-details-song">
-          <KindMark kind={track.kind} reason={track.kind_reason} lyrics={track} besideTitle />
-          {track.title}
-        </p>
-        {reviewState === "stale" && (
-          <p className="error" role="alert">
-            {t("The field changed before Edit details opened. The suggestion was not used.")}
-          </p>
-        )}
-        {reviewState === "prefilled" && review !== undefined && details !== undefined && (
-          <DetailReviewNote
-            review={review}
-            details={details}
-            own={own}
-            changes={changes}
-            artistsChanged={artists !== undefined}
-          />
-        )}
-        {details === undefined && readFailure === undefined && (
-          <p className="empty" role="status">
-            {t("Reading the details…")}
-          </p>
-        )}
-        {readFailure !== undefined && (
-          <p className="error" role="alert">
-            {readDetailsError(readFailure.cause, t)}
-          </p>
-        )}
-        {details !== undefined && (
-          <div className="edit-details-body">
-            <div className="edit-details-side">
-              <CoverBox
-                title={coverAlbum?.album ?? track.title}
-                albumCover={coverAlbum !== undefined}
-                details={details}
-                busy={saving || reading || covering}
-                covering={covering}
-                help={coverContext?.help}
-                error={coverError}
-                onReplace={() => {
-                  setReplacingCover(true);
-                }}
-                onRemove={() => void changeCover(onRemoveCover)}
-              />
-              {replacingCover && (
-                <PictureEditor
-                  sources={{
-                    kind: "cover",
-                    of: coverAlbum?.album ?? track.title,
-                    shown: shownCoverOf(details),
-                    album: coverAlbum,
-                    pictured:
-                      coverAlbum === undefined ? undefined : { kind: "album", ...coverAlbum },
-                    scopeHelp: coverContext?.help,
-                    upload: async (image) => {
-                      setDetails(await onSetCover(image));
-                    },
-                    use: async (cover) => {
-                      setDetails(await onUseCover(cover));
-                    },
+          {reviewState === "prefilled" && review !== undefined && details !== undefined && (
+            <DetailReviewNote
+              review={review}
+              details={details}
+              own={own}
+              changes={changes}
+              artistsChanged={artists !== undefined}
+            />
+          )}
+          {details === undefined && readFailure === undefined && (
+            <p className="empty" role="status">
+              {t("Reading the details…")}
+            </p>
+          )}
+          {readFailure !== undefined && (
+            <p className="error" role="alert">
+              {readDetailsError(readFailure.cause, t)}
+            </p>
+          )}
+          {details !== undefined && (
+            <div className="edit-details-body">
+              <div className="edit-details-side">
+                <CoverBox
+                  title={coverAlbum?.album ?? track.title}
+                  albumCover={coverAlbum !== undefined}
+                  details={details}
+                  busy={saving || reading || covering}
+                  covering={covering}
+                  help={coverContext?.help}
+                  error={coverError}
+                  onReplace={() => {
+                    setReplacingCover(true);
                   }}
-                  onClose={() => {
-                    setReplacingCover(false);
-                  }}
+                  onRemove={() => void changeCover(onRemoveCover)}
                 />
-              )}
-              <LookupBar
-                findable={findable}
-                lookup={lookup}
-                online={online}
-                onFind={onFind}
-                onAskAi={onAskAi}
-              />
-              {songs !== undefined && (
-                <button
-                  ref={songsEntry}
-                  type="button"
-                  className="songs-entry"
-                  disabled={saving || reading || covering}
-                  onClick={() => {
-                    setPanel("songs");
-                  }}
-                >
-                  <ScissorsIcon aria-hidden />
-                  <span className="songs-entry-label">{t(songs.label)}</span>
-                  <CaretRightIcon aria-hidden />
-                </button>
-              )}
-              {lyrics !== undefined && (
-                <button
-                  ref={lyricsEntry}
-                  type="button"
-                  className="songs-entry"
-                  disabled={saving || reading || covering}
-                  onClick={() => {
-                    setPanel("lyrics");
-                  }}
-                >
-                  <QuotesIcon aria-hidden />
-                  <span className="songs-entry-label">{t(lyrics.label)}</span>
-                  <CaretRightIcon aria-hidden />
-                </button>
-              )}
-              <PasteVideo
-                read={details.video_text}
-                busy={saving || reading || covering}
-                reading={reading}
-                note={readNote}
-                error={readError}
-                onEdit={() => {
-                  setReadNote(undefined);
-                  setReadError("");
-                }}
-                onRead={(text) => void readVideo(text)}
-              />
-            </div>
-            <div className="edit-details-fields">
-              <KindChoice
-                details={details}
-                chosen={kind}
-                disabled={saving || reading || covering}
-                onChoose={(next) => {
-                  if (next !== "song") setSingleRequested(false);
-                  setKind(next);
-                }}
-              />
-              <fieldset className="detail-group">
-                <legend>{t("Song")}</legend>
-                {boxes("song")}
-              </fieldset>
-              {(kind ?? details.kind.value) === "album" ? (
-                <fieldset className="detail-group">
-                  <legend>{t("Album")}</legend>
-                  {boxes("album")}
-                </fieldset>
-              ) : (
-                <div className={canMarkSingle ? "detail-album can-remove-album" : "detail-album"}>
-                  {canMarkSingle && (
-                    <button
-                      ref={removeAlbum}
-                      type="button"
-                      className="detail-remove-album"
-                      aria-label={t("Remove album and mark as single")}
-                      title={t("Remove album and mark as single")}
-                      disabled={saving || reading || covering}
-                      onClick={() => {
-                        setSingleRequest({ details, edits, trackId: track.id, kind });
-                      }}
-                    >
-                      <XIcon aria-hidden />
-                    </button>
-                  )}
-                  <details
-                    className="detail-fold"
-                    open={albumOpen}
-                    onToggle={(event) => {
-                      setAlbumOpen(event.currentTarget.open);
+                {replacingCover && (
+                  <PictureEditor
+                    sources={{
+                      kind: "cover",
+                      of: coverAlbum?.album ?? track.title,
+                      shown: shownCoverOf(details),
+                      album: coverAlbum,
+                      pictured:
+                        coverAlbum === undefined ? undefined : { kind: "album", ...coverAlbum },
+                      scopeHelp: coverContext?.help,
+                      upload: async (image) => {
+                        setDetails(await onSetCover(image));
+                      },
+                      use: async (cover) => {
+                        setDetails(await onUseCover(cover));
+                      },
+                    }}
+                    onClose={() => {
+                      setReplacingCover(false);
+                    }}
+                  />
+                )}
+                <LookupBar
+                  findable={findable}
+                  lookup={lookup}
+                  online={online}
+                  onFind={onFind}
+                  onAskAi={onAskAi}
+                />
+                {songs !== undefined && (
+                  <button
+                    ref={songsEntry}
+                    type="button"
+                    className="songs-entry"
+                    disabled={saving || reading || covering}
+                    onClick={() => {
+                      setPanel("songs");
                     }}
                   >
-                    <summary ref={albumSummary} className="detail-fold-summary">
-                      <span className="detail-fold-title">{t("Album")}</span>
-                      <span className="detail-fold-value">
-                        {albumName.trim() === ""
-                          ? isSingle
-                            ? t("No album (single)")
-                            : t("Unknown")
-                          : albumName}
-                      </span>
-                    </summary>
-                    <fieldset className="detail-group">
-                      <legend className="visually-hidden">{t("Album")}</legend>
-                      {boxes("album")}
-                    </fieldset>
-                  </details>
-                </div>
-              )}
+                    <ScissorsIcon aria-hidden />
+                    <span className="songs-entry-label">{t(songs.label)}</span>
+                    <CaretRightIcon aria-hidden />
+                  </button>
+                )}
+                {lyrics !== undefined && (
+                  <button
+                    ref={lyricsEntry}
+                    type="button"
+                    className="songs-entry"
+                    disabled={saving || reading || covering}
+                    onClick={() => {
+                      setPanel("lyrics");
+                    }}
+                  >
+                    <QuotesIcon aria-hidden />
+                    <span className="songs-entry-label">{t(lyrics.label)}</span>
+                    <CaretRightIcon aria-hidden />
+                  </button>
+                )}
+                <PasteVideo
+                  read={details.video_text}
+                  busy={saving || reading || covering}
+                  reading={reading}
+                  note={readNote}
+                  error={readError}
+                  onEdit={() => {
+                    setReadNote(undefined);
+                    setReadError("");
+                  }}
+                  onRead={(text) => void readVideo(text)}
+                />
+              </div>
+              <div className="edit-details-fields">
+                <KindChoice
+                  details={details}
+                  chosen={kind}
+                  disabled={saving || reading || covering}
+                  onChoose={(next) => {
+                    if (next !== "song") setSingleRequested(false);
+                    setKind(next);
+                  }}
+                />
+                <fieldset className="detail-group">
+                  <legend>{t("Song")}</legend>
+                  {boxes("song")}
+                </fieldset>
+                {(kind ?? details.kind.value) === "album" ? (
+                  <fieldset className="detail-group">
+                    <legend>{t("Album")}</legend>
+                    {boxes("album")}
+                  </fieldset>
+                ) : (
+                  <div className={canMarkSingle ? "detail-album can-remove-album" : "detail-album"}>
+                    {canMarkSingle && (
+                      <button
+                        ref={removeAlbum}
+                        type="button"
+                        className="detail-remove-album"
+                        aria-label={t("Remove album and mark as single")}
+                        title={t("Remove album and mark as single")}
+                        disabled={saving || reading || covering}
+                        onClick={() => {
+                          setSingleRequest({ details, edits, trackId: track.id, kind });
+                        }}
+                      >
+                        <XIcon aria-hidden />
+                      </button>
+                    )}
+                    <details
+                      className="detail-fold"
+                      open={albumOpen}
+                      onToggle={(event) => {
+                        setAlbumOpen(event.currentTarget.open);
+                      }}
+                    >
+                      <summary ref={albumSummary} className="detail-fold-summary">
+                        <span className="detail-fold-title">{t("Album")}</span>
+                        <span className="detail-fold-value">
+                          {albumName.trim() === ""
+                            ? isSingle
+                              ? t("No album (single)")
+                              : t("Unknown")
+                            : albumName}
+                        </span>
+                      </summary>
+                      <fieldset className="detail-group">
+                        <legend className="visually-hidden">{t("Album")}</legend>
+                        {boxes("album")}
+                      </fieldset>
+                    </details>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-        {error !== "" && (
-          <p className="error" role="alert">
-            {t("Could not update the track details: {{detail}}", { detail: error })}
-          </p>
-        )}
-        <footer className="dialog-buttons">
-          <button
-            type="submit"
-            className="dialog-button"
-            disabled={!changed || saving || reading || covering}
-            aria-busy={saving}
-          >
-            {t("Save")}
-          </button>
-        </footer>
+          )}
+        </div>
+        <div className="dialog-actions">
+          {error !== "" && (
+            <p className="error" role="alert">
+              {t("Could not update the track details: {{detail}}", { detail: error })}
+            </p>
+          )}
+          <footer className="dialog-buttons">
+            <button
+              type="submit"
+              className="dialog-button"
+              disabled={!changed || saving || reading || covering}
+              aria-busy={saving}
+            >
+              {t("Save")}
+            </button>
+          </footer>
+        </div>
       </form>
       {singleRequest !== undefined && (
         <SingleConfirmation

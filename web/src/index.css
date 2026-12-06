@@ -5819,6 +5819,33 @@ dialog.modal::backdrop {
   box-shadow: var(--float);
 }
 
+.dialog-layout:not([hidden]) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.dialog-body {
+  min-height: 0;
+  margin-inline: -0.25rem;
+  padding: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog-actions {
+  flex: none;
+}
+
+.dialog-actions:empty {
+  display: none;
+}
+
+.dialog-actions > :is(.error, .songs-note, [role="status"]) {
+  margin: 0.4rem 0 0;
+  overflow-wrap: anywhere;
+}
+
 .download-details .card {
   width: min(36rem, calc(100vw - 2rem));
 }
@@ -5938,6 +5965,10 @@ dialog.modal::backdrop {
 /* As wide as its words, Save too: Pico stretches a form's submit button across the form. */
 .dialog-buttons .dialog-button {
   width: auto;
+}
+
+.dialog-actions .dialog-buttons {
+  margin-top: 0.5rem;
 }
 
 /* Adding a video from Bilibili, and adding a Track's file by hand. */
@@ -7536,17 +7567,36 @@ button.song-handle {
  */
 
 .lyrics-editor-head {
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.lyrics-editor-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  padding-inline-end: 2rem;
 }
 
 .lyrics-editor-head .songs-title {
-  margin-bottom: 0.15rem;
+  margin: 0;
+  padding-inline-end: 0;
+}
+
+.lyrics-editor-heading .detail-origin {
+  max-width: 100%;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow-wrap: anywhere;
 }
 
 .lyrics-editor-modes {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0;
   width: auto;
+  max-width: 100%;
   margin: 0 0 0.75rem;
   padding: 0.15rem;
   border: 1px solid var(--line);
@@ -7638,7 +7688,8 @@ button.song-handle {
 }
 
 .lyrics-editor-text textarea {
-  min-height: 16rem;
+  height: clamp(10rem, 39dvh, 22rem);
+  min-height: 10rem;
   margin: 0;
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
@@ -11432,8 +11483,8 @@ small.ai-set-up-hint {
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  min-height: 20rem;
-  padding: 1.5rem;
+  min-height: min(20rem, 42dvh);
+  padding: clamp(0.75rem, 3dvh, 1.5rem);
   border: 2px dashed var(--line);
   border-radius: 1rem;
   text-align: center;
@@ -11453,7 +11504,7 @@ small.ai-set-up-hint {
 }
 
 .upload-preview {
-  width: min(14rem, 100%);
+  width: min(14rem, 40dvh, 100%);
   aspect-ratio: 1;
   border-radius: 0.8rem;
   object-fit: cover;
@@ -11468,11 +11519,8 @@ small.ai-set-up-hint {
   overflow-wrap: anywhere;
 }
 
-.upload-drop-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem;
+.picture-upload-actions:empty {
+  display: none;
 }
 
 .key-actions {
@@ -12009,4 +12057,14 @@ button.rail-order-handle {
 
 .edit-details .detail-add-icon:hover:not(:disabled) {
   border-color: var(--accent);
+}
+
+.modal .card:has(> .dialog-layout:not([hidden])) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.modal .card:is(.dialog-layout, :has(> .dialog-layout:not([hidden]))) {
+  overflow: hidden;
 }

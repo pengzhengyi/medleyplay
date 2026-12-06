@@ -1,4 +1,12 @@
-import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -35,11 +43,11 @@ const SONGS: readonly AlbumSong[] = [
 const ALBUM: Playing = { kind: "album", songs: SONGS, current: 1, length: 720 };
 const PLAYING = SONGS[1]?.track ?? trackOf(12, "浮游");
 
-function renderKind(playing: Playing, track = PLAYING) {
+function renderKind(playing: Playing, track = PLAYING, outside?: HTMLElement) {
   const onPlaySong = vi.fn();
   const onEditSongs = vi.fn();
   const onFavorite = vi.fn();
-  render(
+  const { container } = render(
     <PlayingKind
       playing={playing}
       track={track}
@@ -51,6 +59,7 @@ function renderKind(playing: Playing, track = PLAYING) {
       onFavorite={onFavorite}
     />,
   );
+  if (outside !== undefined) container.append(outside);
   return { onPlaySong, onEditSongs, onFavorite };
 }
 
@@ -185,6 +194,28 @@ describe("what plays now", () => {
 
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
     expect(mark).toHaveFocus();
+  });
+
+  it("closes the songs on an outside click, not on a touch press or a click in the list", () => {
+    const outside = document.createElement("div");
+    renderKind(ALBUM, PLAYING, outside);
+    const mark = screen.getByRole("button", { name: /^Album:/u });
+    fireEvent.click(mark);
+    const songs = screen.getByRole("region", { name: "Songs of 生如夏花" });
+
+    fireEvent.click(within(songs).getByText("生如夏花", { selector: "strong" }));
+    fireEvent.pointerDown(outside, { pointerType: "touch" });
+    fireEvent.pointerCancel(outside, { pointerType: "touch" });
+    expect(songs).toBeVisible();
+
+    fireEvent.click(outside);
+
+    expect(songs).not.toBeInTheDocument();
+    expect(mark).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(mark);
+    expect(screen.getByRole("region", { name: "Songs of 生如夏花" })).toBeVisible();
+    fireEvent.click(mark);
+    expect(mark).toHaveAttribute("aria-expanded", "false");
   });
 
   it("closes the songs once the mouse leaves, also after a click opened them", async () => {

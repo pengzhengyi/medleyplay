@@ -5,8 +5,7 @@
  * for less motion. An album's mark opens its songs, in the order they play, when
  * pointed at, focused, or pressed: those played, the one playing and how far it
  * has got, and those to come. A song in it plays when chosen, and its heart, first
- * in its row, favorites it. The songs close once the mouse leaves them, focus
- * leaves them, or Escape is pressed.
+ * in its row, favorites it.
  *
  * Over an album's seek bar, a card of the same songs lights up the one under the pointer,
  * and plays one chosen on it.
@@ -30,6 +29,7 @@ import { PlayTime } from "./PlayTime";
 import { LyricsBadge } from "./LyricsBadge";
 import { KindMark } from "./KindMark";
 import { albumLyricsSubject, useLyricsLabel } from "./lyricsAvailability";
+import { useAlbumListPlacement } from "./useAlbumListPlacement";
 
 /** How long the songs stay open after the pointer leaves, so it can cross the gap to them. */
 const CLOSE_AFTER_MS = 150;
@@ -51,7 +51,7 @@ export function PlayingKind({
   readonly position: number;
   /** Whether the music plays, so the mark moves. */
   readonly moving: boolean;
-  /** Where the album's songs open, from the mark. */
+  /** Which side of the mark to use if the songs fit on both sides. */
   readonly opens: "above" | "below";
   readonly onPlaySong: (song: AlbumSong) => void;
   /** Split a whole album in one file into its songs. */
@@ -125,14 +125,33 @@ function AlbumMark({
   const [shown, setShown] = useState<"closed" | "pointed" | "kept">("closed");
   const open = shown !== "closed";
   const closing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const frame = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const id = useId();
+  useAlbumListPlacement(frame, box, content, open, opens);
   useEffect(
     () => () => {
       clearTimeout(closing.current);
     },
     [],
   );
+  useEffect(() => {
+    if (!open) return;
+    const element = frame.current;
+    if (element === null) return;
+    const document = element.ownerDocument;
+    const closeOutside = (event: MouseEvent) => {
+      if (event.composedPath().includes(element)) return;
+      clearTimeout(closing.current);
+      setShown("closed");
+    };
+    document.addEventListener("click", closeOutside, true);
+    return () => {
+      document.removeEventListener("click", closeOutside, true);
+    };
+  }, [open]);
   const point = () => {
     clearTimeout(closing.current);
     setShown((was) => (was === "closed" ? "pointed" : was));
@@ -160,6 +179,7 @@ function AlbumMark({
   const label = lyricsLabel === undefined ? albumLabel : [albumLabel, lyricsLabel].join(t(", "));
   return (
     <span
+      ref={frame}
       className="playing-kind-frame"
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") {
@@ -211,21 +231,26 @@ function AlbumMark({
         <LyricsBadge label={lyricsLabel} />
       </button>
       {open && (
-        <section
-          id={id}
-          className={`album-songs ${opens}`}
-          aria-label={t("Songs of {{album}}", { album: name })}
-        >
-          <AlbumSongs
-            playing={playing}
-            track={track}
-            name={name}
-            position={position}
-            onPlaySong={onPlaySong}
-            onEditSongs={onEditSongs}
-            onFavorite={onFavorite}
-          />
-        </section>
+        <span ref={box} className="album-songs-box">
+          <section
+            id={id}
+            className="album-songs"
+            aria-label={t("Songs of {{album}}", { album: name })}
+            tabIndex={-1}
+          >
+            <div ref={content} className="album-songs-content">
+              <AlbumSongs
+                playing={playing}
+                track={track}
+                name={name}
+                position={position}
+                onPlaySong={onPlaySong}
+                onEditSongs={onEditSongs}
+                onFavorite={onFavorite}
+              />
+            </div>
+          </section>
+        </span>
       )}
     </span>
   );

@@ -45,18 +45,16 @@ async function lookUp(page: Page, text: string) {
 const row = (page: Page, title: string) =>
   page.getByRole("row").filter({ has: page.getByRole("button", { name: title, exact: true }) });
 
-test("a video lookup resumes from Downloaded after reload and stays dismissed", async ({
-  page,
-}) => {
+test("a video lookup resumes from Find after reload and stays dismissed", async ({ page }) => {
   const code = "BVresume";
   const dialog = await lookUp(page, `https://www.bilibili.com/video/${code}`);
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
   await expect(dialog.getByRole("textbox", { name: "Title of part 1" })).toHaveValue(code);
   await dialog.getByRole("button", { name: "Close" }).click();
-  await page.goto("/#/downloaded");
+  await page.goto("/#/downloads?section=find");
   await page.reload();
 
-  const lookups = page.getByRole("region", { name: "Video lookups" });
+  const lookups = page.getByRole("region", { name: "Awaiting your choice" });
   const saved = lookups.getByRole("listitem").filter({ hasText: code });
   await saved.getByRole("button", { name: "Choose parts" }).click();
   await dialog.getByRole("checkbox", { name: "Edit titles and artists" }).check();
@@ -65,7 +63,10 @@ test("a video lookup resumes from Downloaded after reload and stays dismissed", 
   await saved.getByRole("button", { name: "Dismiss" }).click();
   await expect(saved).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Downloaded", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Find", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(saved).toHaveCount(0);
   await expect(row(page, code)).toHaveCount(0);
 });
@@ -126,7 +127,8 @@ test(
   async ({ page, request }) => {
     const title = "Dismissed download fixture";
     await addBilibili(request, "https://www.bilibili.com/video/BVSignedIn", title, "Blue Room");
-    await page.goto("/#/downloaded");
+    await page.goto("/#/downloads");
+    await page.getByRole("button", { name: "Needs attention" }).click();
     await expect(row(page, title).getByRole("button", { name: /^Download failed/ })).toBeVisible();
 
     const library = await page.context().newPage();

@@ -957,7 +957,11 @@ export function Library({
             waitingDevices={library.waitingDevices}
             downloading={library.downloading}
             cancelDownload={library.cancelDownload}
+            retryDownload={library.retryDownload}
             dismissFailedDownloads={library.dismissFailedDownloads}
+            onFindVideo={
+              library.providers.includes("bilibili") ? navigationActions.onLookUp : undefined
+            }
             videoLookups={
               <VideoLookups
                 rows={library.videoLookups}

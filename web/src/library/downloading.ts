@@ -188,7 +188,7 @@ export function downloadDetailOf(
     hour: "numeric",
     minute: "2-digit",
   });
-  const retry = t?.("Retry scheduled at {{time}}", { time }) ?? `Retry scheduled at ${time}`;
+  const retry = t?.("Retry no earlier than {{time}}", { time }) ?? `Retry no earlier than ${time}`;
   const reason = download.job.failure_kind;
   const detail = t !== undefined && reason != null ? diagnosticReason(reason, null, t) : failure;
   if (!detail) return retry;

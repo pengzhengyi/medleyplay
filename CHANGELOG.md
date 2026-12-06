@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Downloads** brings active transfers, failed downloads, private diagnostics,
+  saved audio, link lookups, and storage inspection into one workspace.
 - In **Fill from a list**, use labeled pipe or tab fields in any order.
   The editor shows inferred time, title, and artist labels and underlines
   the parts of each line that need correction.

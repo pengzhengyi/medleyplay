@@ -33,7 +33,7 @@ export const VIEW_LABELS = {
   artists: "Artists",
   albums: "Albums",
   playlists: "Playlists",
-  downloaded: "Downloaded",
+  downloaded: "Downloads",
   insights: "Insights",
   "clean-up": "Clean up",
   settings: "Settings",

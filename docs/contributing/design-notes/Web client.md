@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > **Status: implemented.** This note describes the client's views: the song
-> table, Artists, Albums, Downloaded, Playlists, search, Now Playing, the
+> table, Artists, Albums, Downloads, Playlists, search, Now Playing, the
 > keyboard shortcuts, Settings, and installing the player as an app, and how they
 > get their data. What the client must do is in [MVP](MVP.md#client-notes);
 > the player, the queue, and play modes are in
@@ -263,7 +263,7 @@ stay as written.
 | Screen group | Localized copy |
 | --- | --- |
 | Sign-in and the app around every view | First account, device approval, loading, recovery, rail, and shared dialogs |
-| Library and search | Songs, filters and sorting, Artists, Albums, Playlists, search suggestions, Downloaded, and upload and download flows |
+| Library and search | Songs, filters and sorting, Artists, Albums, Playlists, search suggestions, Downloads, and upload and download flows |
 | Playback | Player, Now Playing, queue, radio, history, shortcuts, and listening on another device |
 | Editors and organizers | Song, lyrics, album, artist, image, and playlist editors; Clean up and Insights |
 | Settings | Every section for listeners and administrators, including explanations, validation, and dependent controls |
@@ -307,7 +307,7 @@ no router package.
 | Artists | `#/artists` | Each artist, with how many Tracks and how long; one opens its Tracks |
 | Albums | `#/albums`, `#/albums?artist=<name>` | Each album, under its album artist, or its artist when that is blank; `artist` keeps the albums the artist sings on, by any name it goes by, with a chip that removes it |
 | Playlists | `#/playlists` | *Favorites* first, then the Account's Playlists |
-| Downloaded | `#/downloaded` | The songs downloading, each with its state and a bar, then the Tracks with `downloaded`, in the song table |
+| Downloads | `#/downloads` | [Download activity, saved audio, link lookups, and storage](Downloads%20workspace.md). `#/downloaded` opens Saved. |
 | Search | `#/search?q=…` | What the search found |
 | Settings | `#/settings`, `#/settings?section=ai` | See [Settings](#settings); `section` opens and goes to the section of that id |
 | Clean up | `#/clean-up` | The Library's names that could read better: to [tidy](<Track details.md>), to [split into the artists they list](Artists.md#names-written-as-several-artists), and to [link to one artist](Artists.md#the-web-client); and long files to [split by the list found](Segments.md#split-offers) |
@@ -1359,7 +1359,7 @@ remembers both choices:
   with a name of its own, as an artist's, keeps its heading.
 
 **The order of the views** is each browser's own too: Library, Artists, Albums,
-Radio, Playlists, Downloaded, and Insights until it chooses another. Clean up stays
+Radio, Playlists, Downloads, and Insights until it chooses another. Clean up stays
 under Insights and Settings stays last. A mouse drags a view to another place once
 it has moved a few pixels, and a finger once it has held a moment, so a click or a
 tap still opens the view; the click that ends a drag opens nothing. Settings ›

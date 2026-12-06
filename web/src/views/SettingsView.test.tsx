@@ -872,12 +872,12 @@ describe("storage settings", () => {
     expect(storage().getByText(/of 20 GB used/)).toHaveTextContent("2 GB of 20 GB used");
   });
 
-  it("links the Downloads to the Downloaded view, which lists them", async () => {
+  it("links the Downloads to the Saved view, which lists them", async () => {
     open(false);
 
     const downloads = await storage().findByRole("link", { name: "Downloads" });
 
-    expect(downloads).toHaveAttribute("href", "#/downloaded");
+    expect(downloads).toHaveAttribute("href", "#/downloads?section=saved");
   });
 
   it("tells a member the limit an admin set, with nothing to change", async () => {

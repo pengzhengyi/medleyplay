@@ -73,9 +73,9 @@ test(
     await expect(main.getByText(/^No favorites yet\./u)).toBeVisible();
     await scan(page, "Empty Favorites playlist", info);
     await page.goto("/#/downloaded");
-    await expect(main.getByRole("heading", { name: "Downloaded", exact: true })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Downloads", exact: true })).toBeVisible();
     await expect(main.getByText(/^Nothing is downloaded yet\./u)).toBeVisible();
-    await scan(page, "Empty Downloaded view", info);
+    await scan(page, "Empty Saved downloads view", info);
   },
 );
 

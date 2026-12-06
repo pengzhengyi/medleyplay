@@ -1719,7 +1719,93 @@ button[aria-disabled="true"] {
   margin-block-end: 0.5rem;
 }
 
-/* The songs downloading, above those downloaded: a row each, its bar under its names. */
+.downloads-workspace {
+  min-width: 0;
+}
+
+.download-sections,
+.download-activity-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.download-sections a {
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--pico-border-radius);
+}
+
+.download-sections a[aria-current="page"],
+.download-activity-tools button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.download-filter {
+  flex: 1 1 13rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.download-activity-tools :is(input, button),
+.find-downloads input {
+  margin-bottom: 0;
+}
+
+.download-activity-tools [role="group"] {
+  flex: 0 1 auto;
+  width: auto;
+  margin: 0;
+}
+
+.find-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.find-download-field {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.find-downloads button {
+  width: auto;
+  margin: 0;
+}
+
+.download-inspector {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.download-inspector header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+@container (width >= 54rem) {
+  .download-activity[data-inspecting] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 34%);
+    align-items: start;
+    gap: 1rem;
+  }
+}
+
+@container (width < 54rem) {
+  .download-activity[data-inspecting] .download-activity-list {
+    display: none;
+  }
+}
+
 .downloading {
   margin-bottom: 1.5rem;
 }
@@ -1757,6 +1843,13 @@ button[aria-disabled="true"] {
 
 .downloading-title,
 .downloading-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.downloading-title button {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

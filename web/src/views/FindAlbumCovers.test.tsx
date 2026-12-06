@@ -41,7 +41,7 @@ const SUGGESTED = [
 
 /** The songs of *Help!*, to set a cover chosen in the editor on. */
 const HELP_SONGS = [
-  trackOf(1, "Help!", { album: "Help!", artist: "The Beatles" }),
+  trackOf(1, "Help!", { album: "Help!", artist: "The Beatles", year: 1965 }),
   trackOf(2, "Yesterday", {
     album: "Help!",
     artist: "Paul McCartney",
@@ -348,7 +348,7 @@ describe("finding album covers in Clean up", () => {
     );
 
     const editor = await screen.findByRole("dialog", { name: "Add album cover" });
-    expect(editor).toHaveAccessibleDescription("Help! 2 songs");
+    expect(editor).toHaveAccessibleDescription("Help! 2 songs Release year: 1965");
     expect(within(editor).getByRole("tab", { name: "Upload" })).toHaveAttribute(
       "aria-selected",
       "true",

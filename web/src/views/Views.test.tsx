@@ -2807,22 +2807,36 @@ describe("editing an album from its page", () => {
   });
 
   it.each([
-    { parentAlbum: "", songAlbum: "Individual title", shownAlbum: "Live at Home", count: 2 },
-    { parentAlbum: "", songAlbum: "Live at Home", shownAlbum: "Live at Home", count: 3 },
-    { parentAlbum: "Home", songAlbum: "Home", shownAlbum: "Home", count: 3 },
+    {
+      parentAlbum: "",
+      songAlbum: "Individual title",
+      shownAlbum: "Live at Home",
+      count: 2,
+      year: 1984,
+    },
+    {
+      parentAlbum: "",
+      songAlbum: "Live at Home",
+      shownAlbum: "Live at Home",
+      count: 3,
+      year: 2001,
+    },
+    { parentAlbum: "Home", songAlbum: "Home", shownAlbum: "Home", count: 3, year: 2001 },
   ])(
     "shows $shownAlbum and its $count songs when editing a segment cover",
-    async ({ parentAlbum, songAlbum, shownAlbum, count }) => {
+    async ({ parentAlbum, songAlbum, shownAlbum, count, year }) => {
       const file = trackOf(9, "Live at Home", {
         artist: "Trio",
         album: parentAlbum,
         kind: "album",
         split: true,
+        year: 1984,
       });
       const song = trackOf(11, "Opening", {
         artist: "Trio",
         album: songAlbum,
         segment_of: 9,
+        year: 2001,
       });
       const next = trackOf(12, "Finale", { artist: "Trio", album: songAlbum, segment_of: 9 });
       const separate = trackOf(13, "Encore", { artist: "Trio", album: shownAlbum });
@@ -2843,16 +2857,21 @@ describe("editing an album from its page", () => {
 
       const coverEditor = await screen.findByRole("dialog", { name: "Add album cover" });
       expect(coverEditor).toHaveAccessibleDescription(
-        `${shownAlbum} ${String(count)} songs Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.`,
+        `${shownAlbum} ${String(count)} songs Release year: ${String(year)} Cover changes apply immediately to the parent album file. Removing the cover also clears this song's override.`,
       );
     },
   );
 
   it("does not borrow a count from songs matching the title of an unsplit album file", async () => {
-    const file = trackOf(9, "Live at Home", { artist: "Trio", album: "", kind: "album" });
+    const file = trackOf(9, "Live at Home", {
+      artist: "Trio",
+      album: "",
+      kind: "album",
+      year: 1984,
+    });
     const songs = [
-      trackOf(11, "Opening", { artist: "Trio", album: "Live at Home" }),
-      trackOf(12, "Finale", { artist: "Trio", album: "Live at Home" }),
+      trackOf(11, "Opening", { artist: "Trio", album: "Live at Home", year: 2001 }),
+      trackOf(12, "Finale", { artist: "Trio", album: "Live at Home", year: 2001 }),
     ];
     open("#/library", {
       ...signedIn([file, ...songs]),
@@ -2869,7 +2888,7 @@ describe("editing an album from its page", () => {
     expect(
       await screen.findByRole("dialog", { name: "Add album cover" }),
     ).toHaveAccessibleDescription(
-      "Live at Home Cover changes apply to this album immediately, without pressing Save.",
+      "Live at Home Release year: 1984 Cover changes apply to this album immediately, without pressing Save.",
     );
   });
 
@@ -2992,7 +3011,13 @@ describe("editing an album from its page", () => {
   it("uploads a cover to one split file and names the album in the confirmation", async () => {
     const sent: unknown[] = [];
     const jay = [
-      trackOf(9, "Jay", { artist: "周杰伦", album: "Original title", kind: "album", split: true }),
+      trackOf(9, "Jay", {
+        artist: "周杰伦",
+        album: "Original title",
+        kind: "album",
+        split: true,
+        year: 1999,
+      }),
       trackOf(11, "可爱女人", { artist: "周杰伦", album: "Jay", segment_of: 9 }),
       trackOf(12, "完美主义", { artist: "周杰伦", album: "Jay", segment_of: 9 }),
     ];
@@ -3009,6 +3034,7 @@ describe("editing an album from its page", () => {
     const editor = within(await screen.findByRole("dialog", { name: "Add album cover" }));
 
     expect(editor.getByText("2 songs")).toBeVisible();
+    expect(editor.queryByText(/Release year:/u)).not.toBeInTheDocument();
     await userEvent.upload(
       editor.getByLabelText("Choose a cover file"),
       new File(["png"], "Jay.png", { type: "image/png" }),

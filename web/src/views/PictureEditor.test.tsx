@@ -57,7 +57,7 @@ afterEach(() => {
 describe("the picture editor", () => {
   it("translates file restrictions and source guidance while keeping the same album and link", async () => {
     serve({ "GET /api/image-search": { body: { configured: false } } });
-    const { dialog } = editing(helpCover());
+    const { dialog } = editing(helpCover({ albumYear: 1965 }));
     const user = userEvent.setup();
     const language = render(<LanguageSelect />).getByRole("combobox", { name: "Language" });
 
@@ -65,7 +65,7 @@ describe("the picture editor", () => {
       await user.selectOptions(language, "zh-Hans");
 
       expect(screen.getByRole("dialog", { name: "更换专辑封面" })).toHaveAccessibleDescription(
-        "Help!",
+        "Help! 发行年份：1965",
       );
       expect(dialog.getByText(/JPEG、PNG 或 WebP，最大 10 MiB/u)).toBeVisible();
       await user.click(dialog.getByRole("tab", { name: "Google" }));
@@ -97,6 +97,7 @@ describe("the picture editor", () => {
     ).toEqual(["Upload", "MusicBrainz", "Google", "Ask AI"]);
     expect(dialog.getByRole("tab", { name: "Upload" })).toHaveAttribute("aria-selected", "true");
     expect(dialog.getByText("Help!")).toBeVisible();
+    expect(dialog.queryByText(/Release year:/u)).not.toBeInTheDocument();
     expect(calls).toEqual(["GET /api/image-search"]);
   });
 

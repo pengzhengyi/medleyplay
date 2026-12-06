@@ -851,6 +851,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Listing several smart playlists, rebuilding a large catalog, and searching
+  without filters are faster. Catalog gains are strongest when songs have no
+  lyrics; matching rules and lyrics availability are unchanged.
+
 - The Library stays quick while other things happen: the server builds a list,
   such as the songs or the artist names, again only once something it is built
   from changes, not after any write at all. In a library of 20,000 songs, the

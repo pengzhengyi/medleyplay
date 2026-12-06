@@ -76,8 +76,9 @@ export function songsOf(tracks: readonly Track[]): Track[] {
  * and then by the name its Tracks write.
  */
 export function artistsOf(tracks: readonly Track[], links?: ArtistLinks): Artist[] {
-  const ids = artistIdsOf(tracks);
+  let ids: Map<string, string> | undefined;
   const withId = <T extends { readonly link: string }>(artist: T): T & { readonly id?: string } => {
+    ids ??= artistIdsOf(tracks);
     const id = ids.get(fold(artist.link.trim()));
     return id === undefined ? artist : { ...artist, id };
   };
@@ -458,13 +459,16 @@ function matchingArtists(
   folded: string,
   links?: ArtistLinks,
 ): Artist[] {
-  const keptArtists = new Set(
-    kept.flatMap((track) => artistNamesOf(track).map((name) => artistKeyOf(name, links))),
-  );
+  const keptArtists =
+    kept === tracks
+      ? undefined
+      : new Set(
+          kept.flatMap((track) => artistNamesOf(track).map((name) => artistKeyOf(name, links))),
+        );
   const artistTags = asked.filter((tag) => tag.field === "artist");
   const artists = artistsOf(tracks, links).filter(
     (artist) =>
-      keptArtists.has(artistKeyOf(artist.link, links)) &&
+      (keptArtists === undefined || keptArtists.has(artistKeyOf(artist.link, links))) &&
       artistTags.every(
         (tag) =>
           closestOf([artist], fold(tag.value).trim(), (each) => namesOf(each.link, links)).length >
@@ -475,9 +479,11 @@ function matchingArtists(
 }
 
 function matchingAlbums(tracks: readonly Track[], kept: readonly Track[], folded: string): Album[] {
-  const keptAlbums = new Set(kept.map(albumKeyOf));
+  const keptAlbums = kept === tracks ? undefined : new Set(kept.map(albumKeyOf));
   return ranked(
-    albumsOf(tracks).filter((album) => keptAlbums.has(albumKeyOf(album))),
+    albumsOf(tracks).filter(
+      (album) => keptAlbums === undefined || keptAlbums.has(albumKeyOf(album)),
+    ),
     folded,
     (album) => fold(album.name),
   );

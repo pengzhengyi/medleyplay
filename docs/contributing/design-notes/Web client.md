@@ -918,9 +918,9 @@ requested. Omitted groups mean the current complete search.
 
 Each group's expensive preparation follows its group check. Artist-only
 suggestions do not rank every song, group albums, or build the
-album-membership set. Artist-membership and artist-tag checks remain in
-place. Existing callers that request all results retain their behavior,
-including the tag-only shortcut.
+album-membership set. Artist-tag checks remain in place; artist-membership
+checks apply when tags filter the Track array. Existing callers that request
+all results retain their behavior, including the tag-only shortcut.
 
 The shortcut is part of the contract: if every track credits Ada and Bea,
 `artist:Ada` can include both artists in the current complete search.
@@ -931,6 +931,29 @@ existing flow, a quoted artist value is parsed again as the artist phrase.
 For example, `artist:"kind:albums"` and `artist:"album:"` currently suggest
 no artists; an unguarded prefix changes both answers. The optional result
 groups preserve those cases without special query rewriting.
+
+#### Unrestricted search work
+
+When tag filtering returns the original Track array, every artist and album
+derived from that array is already eligible. Skip building and checking
+membership sets in that case.
+Keep membership checks for filtered arrays, artist-tag checks, normalization,
+ranking, suggestions, and the existing typing delay. Build the fallback
+artist-ID index only when an artist lacks an ID from its songs; reuse it for
+the rest of that call. This adds no persistent cache.
+
+Resource tests guard the reduced normalization work alongside the existing
+search contracts. Seven alternating headless browser pairs check complete
+results, suggestion lists, focus, and links in both builds. At 9,600 synthetic
+Tracks, an unrestricted search saves a paired median 24 ms of script-thread
+CPU time, or 15.1%, with every pair faster. Smaller-catalog, artist-query,
+filtered-query, blank-focus, and Artists-gallery controls stay within the
+rejection limit of regressions exceeding both 10% and 5 ms.
+
+These are Chrome debugging-protocol `threadTicks` measurements, not
+input-to-paint or production latency. The typing delay stays unchanged.
+Comparisons exceeding the host-load limit are rejected as a whole, not
+included in these results.
 
 #### Search-computation evidence
 

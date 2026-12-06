@@ -13,6 +13,7 @@
 
 - [Principles](#principles)
 - [Smart playlists](#smart-playlists)
+- [Reusing facts while listing playlists](#reusing-facts-while-listing-playlists)
 - [Rules](#rules)
 - [The wanted set](#the-wanted-set)
 - [Settings](#settings)
@@ -66,6 +67,107 @@ Removal deletes the household's files, so the policy is built to fail closed:
   match now, newest added first, with how many there are and the estimated size
   of the ones without a Download, so the household sees what a switch would
   keep before turning it on.
+
+## Reusing facts while listing playlists
+
+> [!NOTE]
+> **Status: implemented.** This section changes only how a list
+> of Playlists reads the facts its rules need. It does not change rule matching,
+> the download policy, the API shape, or caching between requests.
+
+### Goal and scope
+
+`CatalogService.list_playlists` shares the owner's Track facts across the
+smart playlists it returns. The facts include ratings, favorites, plays,
+Source kinds, and which Tracks are songs of a split file.
+
+Read those facts at most once per call, then evaluate every readable smart
+playlist against that same mapping. This saves repeated database reads and
+object construction; matching each playlist's rules still takes place.
+
+### Design
+
+| Part | Responsibility |
+| --- | --- |
+| `CatalogService.list_playlists` | Own a lazy facts reader for this call, its Account, and its existing database session. |
+| `track_facts` | Build the owner's facts using its existing rating, Source, and split-file rules. |
+| Playlist conversion | Ask for facts only after a smart playlist's stored rules have been read successfully. |
+| Rule matching | Read the supplied facts without changing them, keeping the current matcher and result ordering. |
+
+The lazy reader keeps even an empty mapping. A list containing only plain
+Playlists or unreadable rules does not read Track facts. The reader and its
+mapping are discarded when the call returns or raises; neither lives on the
+service, in a module, or in the response cache.
+
+Single-playlist reads and responses to writes continue to obtain fresh facts.
+Rating-import previews and download-policy evaluation keep their existing
+readers. No new public interface, dependency, schema, or heavy-read lock is
+needed.
+
+Keep the existing clock calls at playlist conversion: each playlist's
+time-dependent rules receive the time they do today. Sharing facts does not
+freeze the clock between calls or promise a new database transaction snapshot.
+Within one list call, readable smart playlists use the first facts read for
+that call, including when another request changes the catalog meanwhile.
+
+Request-local reuse is preferred to caching whole responses: rules such as
+*added within seven days* can change their results without a database write.
+It also leaves the rule evaluator shared with the download policy instead of
+introducing a second evaluator in SQL.
+
+### Behavior and tests
+
+- [x] Multiple readable smart playlists, including Favorites, share one read of
+  facts; an empty catalog also reads facts only once.
+- [x] Plain-only, unreadable-only, and empty lists do not read facts.
+- [x] Mixed lists retain each Playlist's fields, unreadable-rule errors, and
+  order: built-ins first, then name and ID. Plain entries retain their order;
+  smart matches remain newest first, with the Track ID breaking date ties.
+- [x] Each Account uses only its own favorites, ratings, and plays. A later call
+  sees committed changes to those values, catalog details, Sources, and splits.
+- [x] Relative-day boundaries, album-rating fallback, and split-file membership
+  remain the same. Single-playlist reads and write responses remain fresh.
+- [x] A failed read leaves no saved facts for another call.
+
+Use the existing application and API tests with their database and fake clock.
+Assert results through `CatalogService` and the HTTP API. For the resource
+contract, observe database reads during the public list operation: adding
+smart playlists must not add more reads of the catalog facts. Keep elapsed-time
+assertions out of unit tests.
+
+Plain-only and empty cases deliberately omit built-in Favorites, as a stored
+catalog awaiting repair might. They are defensive fixtures, not normal new
+Accounts.
+
+### Performance acceptance
+
+Before comparing, freeze the baseline and candidate revisions, dependencies,
+fixture, and measurement script. Use synthetic catalogs of 1,920 and 9,600
+Tracks with one, five, and ten readable smart playlists, plus plain-only,
+mixed, empty, and unreadable-rule controls. Run seven alternating pairs for
+each case on the same host without concurrent builds or profilers. Compare
+complete response bodies as well as timing; account, clock, and catalog state
+must agree within each pair.
+
+Keep the change only if the ten-playlist case at 9,600 Tracks has a median
+per-pair percentage saving of at least 50% and is faster in at least six of
+seven pairs. Every control, including the single-playlist case, must avoid
+median per-pair regressions exceeding both 10% and 5 ms. Facts are built once
+per list call that needs them and never for a list that does not.
+
+Sample host load throughout both sides. If any sample exceeds 85% of the
+host's logical CPU count, reject the whole comparison rather than dropping
+pairs or relaxing the limits. Record this as a local comparison, not
+production evidence; never use the household's library. A profiling sample
+is diagnostic evidence, not a timing result. Run the focused application and
+API checks locally; the normal CI gates still apply before merge.
+
+The local paired comparison meets these gates. With 9,600 synthetic Tracks
+and ten smart playlists, separate median response times are 3,731 ms and
+643 ms; the median per-pair reduction is 82.9%, with every pair faster.
+Plain, mixed, empty, unreadable-rule, and single-playlist controls remain
+within the limits. These are API measurements, not browser or production
+latency claims.
 
 ## Rules
 

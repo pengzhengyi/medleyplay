@@ -61,6 +61,7 @@ import { ShortcutSettings } from "./ShortcutSettings";
 import { SplitSettings } from "./SplitSettings";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { LanguageSelect } from "./LanguageSelect";
+import { VoiceInputSettings } from "./VoiceInputSettings";
 import { type Words, useFormattingLocale, useWords } from "../locale";
 import { RailOrderSettings } from "./RailOrderSettings";
 import { VideoDetailsSettings } from "./VideoDetailsSettings";
@@ -201,6 +202,7 @@ export function SettingsView({
     appearance: (
       <>
         <LanguageSelect />
+        <VoiceInputSettings />
         <p className="hint">{t("Follow this device's light or dark setting, or keep one.")}</p>
         <ThemeSwitch />
         <p className="hint">{t("The color of buttons, links, and what's playing.")}</p>

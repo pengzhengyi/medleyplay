@@ -16,6 +16,7 @@ import { type LyricsFound, type LyricsOption, type Track, api } from "../api";
 import { formatTime } from "../format";
 import { type Words, useWords } from "../locale";
 import { LYRICS_SITE_NAMES, firstLinesOf } from "../lyrics";
+import { VoiceQuery } from "./VoiceQuery";
 
 const READ_EVERY_MS = 2000;
 
@@ -90,7 +91,7 @@ export function LyricsFinder({
     }
     // Never looked for, the song is looked for at once by its own words.
     if (!asked.current && known.found_at === null && !known.finding && known.failure === null) {
-      find(asking);
+      find({ title, artist });
     } else if (known.may_choose && !known.choosing && !chosen.current) {
       chosen.current = true;
       api.chooseLyrics(trackId).then(readAgain, () => {
@@ -150,28 +151,30 @@ export function LyricsFinder({
         <label className="lyrics-finder-label" htmlFor={titleId}>
           {t("Title")}
         </label>
-        <input
+        <VoiceQuery
           id={titleId}
           className="lyrics-finder-input"
           type="text"
           value={asking.title}
           disabled={busy}
-          onChange={(event) => {
-            const typed = event.currentTarget.value;
+          voiceLabel={t("Title")}
+          voiceScope={String(trackId)}
+          onText={(typed) => {
             setAsking((was) => ({ ...was, title: typed }));
           }}
         />
         <label className="lyrics-finder-label" htmlFor={artistId}>
           {t("Artist")}
         </label>
-        <input
+        <VoiceQuery
           id={artistId}
           className="lyrics-finder-input"
           type="text"
           value={asking.artist}
           disabled={busy}
-          onChange={(event) => {
-            const typed = event.currentTarget.value;
+          voiceLabel={t("Artist")}
+          voiceScope={String(trackId)}
+          onText={(typed) => {
             setAsking((was) => ({ ...was, artist: typed }));
           }}
         />

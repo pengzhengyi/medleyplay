@@ -16,6 +16,7 @@ import {
 import type { DeviceConnection } from "./listen";
 import { DeviceWaiting } from "./views/DeviceWaiting";
 import { Hints } from "./views/Hint";
+import { VoiceInputProvider } from "./views/VoiceInputProvider";
 import { Library } from "./views/Library";
 import { SignIn } from "./views/SignIn";
 import { Starting } from "./views/Starting";
@@ -134,14 +135,16 @@ export function App() {
   }
   return (
     <Hints>
-      <Library
-        key={account.id}
-        account={account}
-        connection={connection}
-        onSignedOut={() => {
-          if (reads.current.admitted) setSession(null);
-        }}
-      />
+      <VoiceInputProvider key={account.id}>
+        <Library
+          key={account.id}
+          account={account}
+          connection={connection}
+          onSignedOut={() => {
+            if (reads.current.admitted) setSession(null);
+          }}
+        />
+      </VoiceInputProvider>
     </Hints>
   );
 }

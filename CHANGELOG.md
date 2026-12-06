@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Try on-device voice input in search fields from **Settings → Appearance**
+  on supported browsers. Device dictation remains available where the player
+  cannot use a microphone.
 - Use **Continue in background** to leave a Bilibili lookup without leaving
   the page or starting a download. The **Downloads** badge counts open
   lookups. Review the saved result under **Action needed**.

@@ -50,6 +50,13 @@ npm run e2e      # Playwright against the real server (needs: uv sync, npx playw
   a field beside the field, and follow the conventions people know from other
   apps. Prefer an icon or a short tag to a sentence. Each icon-only control or tag
   keeps an accessible name and a tooltip.
+- **Voice input for search.** Every free-text search or filter must remain
+  editable with the keyboard and accept device dictation as ordinary input.
+  Where the player supports its own voice input, use one shared control for
+  all these fields. Start the microphone only on request, never fall back
+  to sending audio to a remote service, and never submit a provider request
+  from a voice result alone. See
+  [Voice input for search](../../docs/contributing/design-notes/Web%20client.md#voice-input-for-search).
 - **A control that started something waits in place.** It shows one spinner,
   Pico's or its own in its icon's place, keeps its label, and is marked
   `aria-busy`. Nothing else on it moves.

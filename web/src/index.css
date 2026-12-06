@@ -1186,7 +1186,7 @@ button[aria-disabled="true"] {
   margin-top: 0.5rem;
 }
 
-.ratings-imported .ratings-filter {
+.ratings-imported .voice-query {
   max-width: 24rem;
   margin: 0.5rem 0;
 }
@@ -1846,7 +1846,7 @@ button[aria-disabled="true"] {
   margin: 0;
 }
 
-.download-filter input {
+.download-filter .voice-query {
   flex: 0 1 18rem;
   min-inline-size: 0;
 }
@@ -7964,6 +7964,52 @@ button.song-handle {
 .lyrics-finder-ask .lyrics-finder-input {
   height: auto;
   margin: 0;
+}
+
+:where(.voice-query) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+:where(.voice-query > input) {
+  min-inline-size: 0;
+  margin-block-end: 0;
+}
+
+.voice-search {
+  position: relative;
+  flex: none;
+}
+
+.voice-search .voice-search-button {
+  display: grid;
+  place-items: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+}
+
+.voice-search-button[data-listening] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.voice-search-status:not(:empty) {
+  position: absolute;
+  z-index: 31;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  inline-size: max-content;
+  max-inline-size: min(15rem, 65vw);
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.8rem;
 }
 
 /* Find stands as tall as the fields beside it. */

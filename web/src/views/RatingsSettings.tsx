@@ -19,6 +19,7 @@ import {
 } from "../api";
 import { type Words, useFormattingLocale, useWords } from "../locale";
 import { classOf, useNoteOf } from "../useNote";
+import { VoiceQuery } from "./VoiceQuery";
 
 type Quantity = (key: string, count: number) => string;
 type ImportNotice = { readonly albums: number } | "Discarded the import." | null;
@@ -441,15 +442,15 @@ function ImportedRatings({ count, version }: { readonly count: number; readonly 
       )}
       {albums !== undefined && (
         <>
-          <input
+          <VoiceQuery
             type="search"
             className="ratings-filter"
             placeholder={t("Filter by artist or album")}
             aria-label={t("Filter your imported ratings")}
             value={filter}
-            onChange={(event) => {
-              setFilter(event.currentTarget.value);
-            }}
+            voiceLabel={t("Filter your imported ratings")}
+            voiceVisible={open}
+            onText={setFilter}
           />
           {shown.length === 0 ? (
             <p className="hint">

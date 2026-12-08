@@ -4848,7 +4848,6 @@ button.icon.heart.on:hover,
   --queue-action-size: 2.25rem;
 
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   padding-bottom: 0.5rem;
@@ -4888,11 +4887,8 @@ button.icon.heart.on:hover,
 }
 
 .queue-actions {
-  --queue-action-target: var(--queue-action-size);
-
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   max-inline-size: 100%;
@@ -4901,12 +4897,6 @@ button.icon.heart.on:hover,
 
 .queue-actions .icon {
   width: var(--queue-action-size);
-}
-
-@media (any-pointer: coarse) {
-  .queue-actions {
-    --queue-action-target: 2.75rem;
-  }
 }
 
 .library > .queue:not(.queue-compact) > header {
@@ -4923,7 +4913,7 @@ button.icon.heart.on:hover,
   }
 }
 
-.queue header .sleep-timer {
+.queue-actions .sleep-timer {
   flex: none;
   margin-inline-start: auto;
 }
@@ -4939,12 +4929,42 @@ button.icon.heart.on:hover,
   font-weight: 650;
 }
 
+.queue-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.queue-tools > :is(.queue-length, .history-length, .empty) {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.queue-tools > :is(.icon, .list-display-icon) {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+}
+
+@media (any-pointer: coarse) {
+  .queue-tools > :is(.icon, .list-display-icon) {
+    width: max(44px, 1.75rem);
+    min-height: max(44px, 1.75rem);
+  }
+}
+
+.queue-action-menu .queue-clear-action {
+  color: var(--no);
+}
+
 .queue .queue-length {
-  margin: -0.35rem 0 0.5rem;
-  padding: 0 0.5rem;
   color: var(--muted);
   font-size: 0.78rem;
-  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .queue .empty {
@@ -5174,20 +5194,10 @@ button.icon.heart.on:hover,
   opacity: 1;
 }
 
-.queue .history-length {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0.75rem 0 0;
-  padding: 0 0.5rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
 .queue .history-length select {
   display: inline-block;
   width: auto;
+  max-width: 100%;
   height: auto;
   margin: 0;
   padding: 0.1rem 1.75rem 0.1rem 0.5rem;

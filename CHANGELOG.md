@@ -860,6 +860,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Up next keeps its view selector and panel controls on one row, with the
+  song count, duration, and queue actions below. Tight layouts move album
+  folding into **More** without shrinking touch targets. Closing the panel
+  in Now Playing leaves the queue intact.
+
 - Albums shows **Display: Partial** or **Display: All** beside its count.
   Up next uses a compact display icon beside the duration. Both modes scroll
   through every item; choose **All** for browser Find and screen reader

@@ -181,9 +181,7 @@ test("a narrow expanded queue switches to a selector without collapsing its cont
   const firstTab = queue.getByRole("tab", { name: "Up next" });
   await firstTab.focus();
 
-  await queue.evaluate((panel) => {
-    panel.style.width = "16.75rem";
-  });
+  await page.setViewportSize({ width: 390, height: 900 });
 
   await expect(select).toBeFocused();
   await expect(select).toHaveValue("queue");
@@ -215,9 +213,7 @@ test("a narrow expanded queue switches to a selector without collapsing its cont
   await expect(queue.getByText("Nothing played yet.")).toBeVisible();
   await expect(queue.getByRole("tabpanel")).toHaveCount(0);
 
-  await queue.evaluate((panel) => {
-    panel.style.removeProperty("width");
-  });
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   await expect(queue.getByRole("tab", { name: "History" })).toBeFocused();
   await expect(queue.getByRole("tabpanel", { name: "History" })).toBeVisible();
@@ -226,6 +222,41 @@ test("a narrow expanded queue switches to a selector without collapsing its cont
 
 test.describe("the queue on a touch screen", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 800 } });
+
+  test("keeps touch targets on the summary row and moves album folding into More", async ({
+    page,
+  }) => {
+    await page.goto("/queue-windowing.html?resize=1");
+    const queue = page.locator("#queue");
+    const more = queue.getByRole("button", { name: "More queue actions" });
+    const display = displayTrigger(queue);
+    const timer = queue.getByRole("button", { name: "Sleep timer" });
+    await queue.evaluate((panel) => {
+      panel.style.width = "calc(100vw - 1rem)";
+    });
+    await expect(queue.getByRole("combobox", { name: "Up next or History" })).toBeVisible();
+    await expect(queue.getByRole("button", { name: "Collapse all" })).toHaveCount(0);
+    const boxes = await Promise.all([
+      timer.boundingBox(),
+      display.boundingBox(),
+      more.boundingBox(),
+    ]);
+    expect(boxes.every((box) => box !== null && box.width >= 44 && box.height >= 44)).toBe(true);
+    expect(boxes[0]?.y).toBeCloseTo(boxes[2]?.y ?? NaN, 0);
+    await more.tap();
+    await page.getByRole("menuitem", { name: "Collapse all" }).tap();
+    await expect(more).toBeFocused();
+    await more.tap();
+    await expect(page.getByRole("menuitem", { name: "Expand all" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    const fold = queue.getByRole("button", { name: "Expand all" });
+    await fold.focus();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect(fold).toHaveCount(0);
+    await expect(more).toBeFocused();
+  });
 
   test("keeps the localized expanded selector and actions reachable with enlarged text", async ({
     page,
@@ -330,15 +361,19 @@ test("the pointer overlay uses viewport coordinates inside the real modal portal
   await expect(page.getByTestId("moves")).toHaveText("0");
 });
 
-test("closing and reopening the modal resets only that panel's full-list choice", async ({
+test("closing and reopening the modal queue preserves songs and resets only its display choice", async ({
   page,
 }) => {
   const { dialog, queue } = await openModalQueue(page);
   await chooseListDisplay(page, displayTrigger(queue), "All");
   await expect(queue.locator("ol > li")).toHaveCount(500);
   await expect.poll(() => page.locator("#queue ol > li").count()).toBeLessThan(40);
-  await page.keyboard.press("Escape");
+  const before = await page.getByTestId("queue").textContent();
+  const close = queue.getByRole("button", { name: "Close Up next" });
+  await close.press("Enter");
   await expect(queue).toHaveCount(0);
+  await expect(page.getByTestId("queue")).toHaveText(before ?? "");
+  await expect(dialog.getByRole("button", { name: "Up next", exact: true })).toBeFocused();
   await dialog.getByRole("button", { name: "Up next", exact: true }).click();
   await expect(displayTrigger(dialog.locator("#now-playing-queue"), "Partial")).toBeVisible();
   await expect.poll(() => dialog.locator("#now-playing-queue ol > li").count()).toBeLessThan(40);
@@ -444,7 +479,8 @@ test("the full-list choice survives an empty queue without affecting another pan
 }) => {
   const queue = page.locator("#queue");
   await chooseListDisplay(page, displayTrigger(queue), "All");
-  await queue.getByRole("button", { name: "Clear Up next", exact: true }).click();
+  await queue.getByRole("button", { name: "More queue actions" }).click();
+  await page.getByRole("menuitem", { name: "Clear Up next" }).click();
   await expect(
     queue.getByText("Nothing queued. Add a Track from the list to play it later."),
   ).toBeVisible();

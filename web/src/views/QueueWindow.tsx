@@ -85,7 +85,7 @@ function queueRowHeight(element: Element): number {
 /** Render selected queue rows inside their existing scroll panel, with a complete-list fallback. */
 export function QueueWindow({
   rows,
-  length,
+  renderSummary,
   renderRow,
   listRef,
   focusRequest,
@@ -99,7 +99,7 @@ export function QueueWindow({
   onAllChange,
 }: {
   readonly rows: readonly QueueWindowRow[];
-  readonly length: ReactNode;
+  readonly renderSummary: (display: ReactNode) => ReactNode;
   readonly renderRow: (index: number, props: QueueWindowItemProps) => ReactNode;
   readonly listRef: RefObject<HTMLOListElement | null>;
   readonly focusRequest: { readonly key: string } | undefined;
@@ -502,9 +502,8 @@ export function QueueWindow({
           pointerEvents: "none",
         }}
       />
-      {!renderAll || all ? (
-        <div className="list-display-summary">
-          {length}
+      {renderSummary(
+        !renderAll || all ? (
           <ListDisplay
             all={all}
             iconOnly
@@ -518,9 +517,7 @@ export function QueueWindow({
               onAllChange(next);
             }}
           />
-        </div>
-      ) : (
-        length
+        ) : null,
       )}
       <ol
         role="list"

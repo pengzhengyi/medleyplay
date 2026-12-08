@@ -404,7 +404,13 @@ describe("queue updates during playback", () => {
     const before = length.textContent;
     const lookup = vi.spyOn(updated, "get");
 
-    rerender(<QueuePanel player={{ ...player, position: 130 }} tracks={updated} sleep={sleep} />);
+    rerender(
+      <QueuePanel
+        player={{ ...player, position: 130, clear: vi.fn() }}
+        tracks={updated}
+        sleep={{ ...sleep }}
+      />,
+    );
 
     expect(upNext()).toEqual(["New Road"]);
     expect(length.textContent).not.toBe(before);
@@ -563,7 +569,8 @@ describe("the queue", () => {
       ).toHaveAccessibleDescription(/按空格键/u);
       expect(chinese.getByRole("button", { name: "立即播放「Long Road」" })).toBeVisible();
       expect(chinese.getByText(/^2 首歌曲，6 分钟/u)).toBeVisible();
-      await user.click(chinese.getByRole("button", { name: "清空接下来播放的队列" }));
+      await user.click(chinese.getByRole("button", { name: "更多队列操作" }));
+      await user.click(screen.getByRole("menuitem", { name: "清空接下来播放的队列" }));
       expect(within(queue).getByText("队列为空。可从列表中添加曲目，稍后播放。")).toBeVisible();
     } finally {
       await user.selectOptions(language, "auto");
@@ -621,14 +628,18 @@ describe("the queue", () => {
 
   it("clears what plays next without removing the current track", async () => {
     await playingIntro();
-    const clear = screen.getByRole("button", { name: "Clear Up next" });
+    const queue = within(screen.getByRole("region", { name: /^Up next$/u }));
+    const user = userEvent.setup();
+    expect(queue.queryByRole("button", { name: "Clear Up next" })).not.toBeInTheDocument();
 
-    await userEvent.click(clear);
+    await user.click(queue.getByRole("button", { name: "More queue actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Clear Up next" }));
 
     expect(
       screen.getByText("Nothing queued. Add a Track from the list to play it later."),
     ).toBeInTheDocument();
-    expect(clear).toBeDisabled();
+    expect(queue.queryByRole("button", { name: "More queue actions" })).not.toBeInTheDocument();
+    expect(queue.getByRole("tab", { name: "Up next" })).toHaveFocus();
     expect(
       within(screen.getByRole("region", { name: "Player" })).getByText("Intro"),
     ).toBeInTheDocument();

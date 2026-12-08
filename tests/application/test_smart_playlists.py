@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.accounts import AccountService
 from medleyplay.application.catalog import CatalogService
+from medleyplay.application.rule_schema import rules_document
 from medleyplay.application.segments import SongsService
 from medleyplay.domain.accounts import Account
-from medleyplay.domain.catalog import PlaylistId, TrackId
+from medleyplay.domain.catalog import FAVORITES_RULES, Builtin, PlaylistId, TrackId
 from medleyplay.domain.errors import InvalidInputError
 from medleyplay.domain.rules import Added, Favorite, Kind, Match, Rules
 from medleyplay.domain.segments import SongRow
@@ -95,6 +96,66 @@ def test_listing_playlists_reads_fresh_owner_facts_and_time_on_each_call(
     assert [playlist.track_ids for playlist in boundary] == [(track,), (track,)]
     assert [playlist.track_ids for playlist in expired] == [(track,), ()]
     assert [playlist.track_ids for playlist in unfavorited] == [(), ()]
+
+
+def test_listing_builtin_favorites_preserves_owner_order_and_freshness(
+    catalog: CatalogService, songs: SongsService, accounts: AccountService, clock: FakeClock
+) -> None:
+    alice, bob = _alice_and_bob(accounts)
+    old, album = _added_a_day_apart(catalog, clock, 2)
+    split = songs.save(
+        album, [SongRow(None, Song(0, "Intro")), SongRow(None, Song(60_000, "Outro"))]
+    )
+    child = split.songs[0].track_id
+    tied = catalog.add_track(SourceKeyFactory.bilibili(part=3), TrackDetailsFactory.song())
+    bob_only = catalog.add_track(SourceKeyFactory.bilibili(part=4), TrackDetailsFactory.song())
+    for track in (old, album, child, tied):
+        catalog.set_favorite(alice.id, track, favorite=True)
+    catalog.set_favorite(bob.id, bob_only, favorite=True)
+    [builtin] = catalog.list_playlists(alice.id)
+    kept = catalog.set_keep_downloaded(alice.id, builtin.id, keep=True)
+    plain, _ = catalog.put_playlist(alice.id, FAVORITES, "Car", [old, album])
+
+    first = catalog.list_playlists(alice.id)
+    [other] = catalog.list_playlists(bob.id)
+    catalog.set_favorite(alice.id, tied, favorite=False)
+    catalog.add_track(SourceKeyFactory.bilibili(part=5), TrackDetailsFactory.song())
+    second = catalog.list_playlists(alice.id)
+
+    assert first == [kept, plain]
+    assert (kept.builtin, kept.rules, kept.track_ids, kept.keep_downloaded) == (
+        Builtin.FAVORITES,
+        FAVORITES_RULES,
+        (tied, child, old),
+        True,
+    )
+    assert other.track_ids == (bob_only,)
+    assert second[0] == catalog.get_playlist(alice.id, builtin.id)
+    assert second[0].track_ids == (child, old)
+    assert second[1] == plain
+
+
+@pytest.mark.parametrize("stored", ["missing", "unreadable", "different"])
+def test_listing_unusual_builtin_rules_agrees_with_a_single_read(
+    catalog: CatalogService, accounts: AccountService, units: sessionmaker[Session], stored: str
+) -> None:
+    alice, _ = _alice_and_bob(accounts)
+    [builtin] = catalog.list_playlists(alice.id)
+    track = catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song())
+    documents: dict[str, dict[str, object] | None] = {
+        "missing": None,
+        "unreadable": {"version": 2},
+        "different": rules_document(Rules(Match.ALL, (Favorite(value=False),))),
+    }
+    with units.begin() as db:
+        row = db.get_one(PlaylistRow, builtin.id)
+        row.rules = documents[stored]
+
+    [listed] = catalog.list_playlists(alice.id)
+
+    assert listed == catalog.get_playlist(alice.id, builtin.id)
+    assert listed.track_ids == ((track,) if stored == "different" else ())
+    assert bool(listed.unreadable) == (stored == "unreadable")
 
 
 def test_putting_the_same_smart_playlist_again_changes_nothing(

@@ -859,6 +859,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Library lists playlists faster when Favorites is its only smart
+  playlist. Your favorites, playlist order, and other smart rules are unchanged.
+
 - The **Up next / History** switcher has squarer corners in both its tab
   and dropdown layouts.
 

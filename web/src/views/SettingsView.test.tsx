@@ -1172,6 +1172,52 @@ describe("the Settings sections", () => {
     expect(heading).toHaveFocus();
   });
 
+  it("opens Input and language for members and keeps the Chinese script choice on return", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("medleyplay.chinese-script.v1", "invalid");
+    open(false);
+    const sections = screen.getByRole("navigation", { name: "Settings sections" });
+    await user.click(within(sections).getByRole("button", { name: "Go to Input and language" }));
+
+    const input = within(screen.getByRole("region", { name: "Input and language" }));
+    expect(input.getByRole("button", { name: "Input and language" })).toHaveFocus();
+    expect(input.getByRole("radio", { name: "Default" })).toBeChecked();
+    const language = input.getByRole("combobox", { name: "Language" });
+    expect(language).toHaveValue("auto");
+    await user.click(input.getByRole("radio", { name: "Prefer Traditional Chinese" }));
+    expect(language).toHaveValue("auto");
+
+    cleanup();
+    openAt("input-and-language");
+
+    expect(inputSection().getByRole("button", { name: "Input and language" })).toHaveFocus();
+    expect(inputSection().getByRole("radio", { name: "Prefer Traditional Chinese" })).toBeChecked();
+    await user.click(inputSection().getByRole("radio", { name: "Default" }));
+    cleanup();
+    open(false);
+    expect(inputSection().getByRole("radio", { name: "Default" })).toBeChecked();
+  });
+
+  it("lets a member choose a script when the browser cannot save it", async () => {
+    const writes = vi.spyOn(window.Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    try {
+      open(false);
+
+      await userEvent.click(
+        inputSection().getByRole("radio", { name: "Prefer Simplified Chinese" }),
+      );
+
+      expect(
+        inputSection().getByRole("radio", { name: "Prefer Simplified Chinese" }),
+      ).toBeChecked();
+    } finally {
+      writes.mockRestore();
+      await userEvent.click(inputSection().getByRole("radio", { name: "Default" }));
+    }
+  });
+
   it("open as they were when a link names a section there is not", () => {
     localStorage.setItem("medleyplay.settings.folded.v1", JSON.stringify(["ai"]));
 
@@ -1187,6 +1233,7 @@ describe("the Settings sections", () => {
 
     expect(folded().map((toggle) => toggle.textContent)).toEqual([
       "Appearance",
+      "Input and language",
       "Keyboard shortcuts",
       "Network",
       "Other devices",
@@ -1206,6 +1253,10 @@ describe("the Settings sections", () => {
     expect(folded()).toEqual([]);
   });
 });
+
+function inputSection() {
+  return within(screen.getByRole("region", { name: "Input and language" }));
+}
 
 describe("the Network section", () => {
   it("shows compact Chinese network status, connection, and timestamp without full stops", async () => {

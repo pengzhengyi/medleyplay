@@ -35,7 +35,7 @@ const PRESSED =
   "button, a[href], summary, input:not([type=range]), [role=button], [role=checkbox], [role=switch]";
 /** Controls the arrows move along, or move within. */
 const MOVED =
-  "input[type=range], [role=slider], [role=radio], [role=tab], [role=option], " +
+  "input[type=range], input[type=radio], [role=slider], [role=radio], [role=tab], [role=option], " +
   "[data-sortable-handle], [aria-roledescription=sortable]";
 /** Inputs that take no typing. */
 const UNTYPED = new Set([

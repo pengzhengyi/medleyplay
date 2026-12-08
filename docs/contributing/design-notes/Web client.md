@@ -14,6 +14,7 @@
 - [Data](#data)
 - [Page lookahead](#page-lookahead)
 - [Interface language](#interface-language)
+  - [Input and language settings](#input-and-language-settings)
 - [Views](#views)
 - [The song table](#the-song-table)
 - [A song's menu](#a-songs-menu)
@@ -33,7 +34,7 @@
 
 **Interface language belongs to the browser.** The page follows the browser's
 language preferences until someone chooses English or Simplified Chinese at
-sign-in or in Settings → Appearance. The choice updates the page without
+sign-in or in Settings → Input and language. The choice updates the page without
 reloading the player and does not change the household's settings. See
 [Interface language](#interface-language) for what the client translates.
 
@@ -294,6 +295,45 @@ diagnostics. They check accessible names, plural counts, refusal text, and
 Library data that matches translation keys. Browser tests use a synthetic
 Library to check navigation, help, original song titles, and keyboard focus at
 desktop and phone widths.
+
+### Input and language settings
+
+> [!NOTE]
+> **Status: implemented.** Interface language, voice input, and Chinese
+> script share a settings section but remain independent.
+
+**Settings → Input and language** follows **Appearance** for members and
+administrators. It contains interface language, voice input and dictation help,
+and Chinese script. Theme, accent, Dynamics, and rail layout remain in
+**Appearance**. The Settings index, links, and `settings:` search all use the
+section ID `input-and-language`. See [voice input for search](#voice-input-for-search)
+for eligibility and opt-in.
+
+**Chinese script** is a native radio group styled as three segments. Each choice
+has a tooltip on hover and keyboard focus. Visible help explains that the
+setting offers a button only under **Lyrics → Text**, with no automatic conversion.
+
+| Choice | Tooltip |
+| --- | --- |
+| **Default** | Keep text as written. Don't offer a conversion button. |
+| **Prefer Simplified Chinese** | Offer a button to convert Chinese lyrics to Simplified Chinese. |
+| **Prefer Traditional Chinese** | Offer a button to convert Chinese lyrics to Traditional Chinese. |
+
+The browser or app installation remembers the choice independently of interface
+and speech language. A missing or invalid choice is **Default**. If storage
+cannot save the setting, the choice lasts for the current visit. The preference
+does not change drafts, saved lyrics, matching, playback, or Library data.
+
+The [lyrics editor](Lyrics.md#editing-them) offers **Convert to Simplified
+Chinese** or **Convert to Traditional Chinese** only when the draft would change.
+It checks the draft and the direction before showing a result or error, and
+skips detection when conversion is unavailable, such as during composition.
+If the preference changes after a conversion, **Undo conversion** remains
+available, and the confirmation still names the conversion that happened.
+
+Settings tests cover all three choices, storage, and navigation. Browser tests
+cover keyboard selection, tooltip text, and dictation help at phone and desktop
+widths.
 
 ## Views
 
@@ -916,7 +956,7 @@ handling as typing.
 
 **Decision:** Use browser-native on-device recognition when verified.
 The in-app mic is off by default. On a compatible browser, turn on
-**Try on-device voice input** under **Settings → Appearance**. Browser
+**Try on-device voice input** under **Settings → Input and language**. Browser
 capability checks do not establish that speech recognition will work.
 On plain HTTP over the LAN, in the current Electron player, or when the
 browser cannot provide local recognition, the player does not show its

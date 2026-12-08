@@ -1,5 +1,6 @@
-/** @file Simplifies Chinese lyrics without rewriting LRC or changing regional words. */
+/** @file Converts Chinese lyrics without rewriting LRC or changing regional words. */
 
+import type { ChineseScript } from "./chineseScriptPreference";
 import { isLrcMetadata } from "./lrc";
 
 const MAX_LYRIC_CHARACTERS = 65_536;
@@ -14,16 +15,26 @@ const HAN_WITH_WORD_TIMES = new RegExp(
 );
 
 type Convert = (text: string) => string;
-let converter: Promise<Convert> | undefined;
+const LOAD: Record<ChineseScript, () => Promise<Convert>> = {
+  simplified: async () => {
+    const { Converter } = await import("opencc-js/t2cn");
+    return Converter({ from: "t", to: "cn" });
+  },
+  traditional: async () => {
+    const { Converter } = await import("opencc-js/cn2t");
+    return Converter({ from: "cn", to: "t" });
+  },
+};
+const converters: Record<ChineseScript, Promise<Convert> | undefined> = {
+  simplified: undefined,
+  traditional: undefined,
+};
 
-function loadConverter(): Promise<Convert> {
-  converter ??= import("opencc-js/t2cn")
-    .then(({ Converter }) => Converter({ from: "t", to: "cn" }))
-    .catch((cause: unknown) => {
-      converter = undefined;
-      throw cause;
-    });
-  return converter;
+function loadConverter(script: ChineseScript): Promise<Convert> {
+  return (converters[script] ??= LOAD[script]().catch((cause: unknown) => {
+    converters[script] = undefined;
+    throw cause;
+  }));
 }
 
 function fitsLyricsLimit(text: string): boolean {
@@ -37,7 +48,7 @@ function isConvertibleLine(line: string): boolean {
   return HAN.test(line) && !KANA_OR_HANGUL.test(line) && !isLrcMetadata(line);
 }
 
-function simplifySpan(span: string, convert: Convert): string {
+function convertSpan(span: string, convert: Convert): string {
   const withoutTimes = span.replace(WORD_TIMES, "");
   const whole = convert(withoutTimes);
   if (withoutTimes === span) return whole;
@@ -46,19 +57,22 @@ function simplifySpan(span: string, convert: Convert): string {
   return timed.replace(WORD_TIMES, "") === whole ? timed : span;
 }
 
-/** Return a simplified draft only when its editable text changes and fits the lyrics limit. */
-export async function simplifyLyrics(draft: string): Promise<string | undefined> {
+/** Return a converted draft only when its editable text changes and fits the lyrics limit. */
+export async function convertLyrics(
+  draft: string,
+  script: ChineseScript,
+): Promise<string | undefined> {
   if (!fitsLyricsLimit(draft)) return undefined;
   const parts = draft.split(/(\r\n|\r|\n)/u);
   if (!parts.some(isConvertibleLine)) return undefined;
 
-  const convert = await loadConverter();
-  const simplified = parts
+  const convert = await loadConverter(script);
+  const converted = parts
     .map((part) =>
       isConvertibleLine(part)
-        ? part.replace(HAN_WITH_WORD_TIMES, (span) => simplifySpan(span, convert))
+        ? part.replace(HAN_WITH_WORD_TIMES, (span) => convertSpan(span, convert))
         : part,
     )
     .join("");
-  return simplified !== draft && fitsLyricsLimit(simplified) ? simplified : undefined;
+  return converted !== draft && fitsLyricsLimit(converted) ? converted : undefined;
 }

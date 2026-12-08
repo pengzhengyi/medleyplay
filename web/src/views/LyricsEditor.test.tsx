@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Lyrics } from "../api";
 import type { ComponentProps } from "react";
-import * as simplification from "../lyricsSimplification";
+import { setChineseScriptPreference } from "../chineseScriptPreference";
+import * as conversion from "../lyricsConversion";
 import { lyricsFoundOf, lyricsOf, lyricsOptionOf, serve, trackOf } from "../testing/server";
 import { LyricsEditor, type SyncPlayer } from "./LyricsEditor";
 import { LanguageSelect } from "./LanguageSelect";
@@ -332,9 +333,107 @@ describe("syncing lyrics to the song", () => {
   });
 });
 
-describe("simplifying a lyrics draft", () => {
+describe("converting a lyrics draft", () => {
   const CONVERT = "Convert to Simplified Chinese";
   const UNDO = "Undo conversion";
+
+  beforeEach(() => {
+    setChineseScriptPreference("simplified");
+  });
+
+  afterEach(() => {
+    setChineseScriptPreference("default");
+  });
+
+  it("keeps conversion out of the editor by default", async () => {
+    setChineseScriptPreference("default");
+    const detect = vi.spyOn(conversion, "convertLyrics");
+    vi.useFakeTimers();
+    try {
+      const { region } = editing(lyricsOf({ text: "春風吹过" }));
+      const panel = within(region());
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+      await act(async () => vi.advanceTimersByTimeAsync(200));
+
+      expect(panel.getByRole("textbox")).toHaveValue("春風吹过");
+      expect(panel.queryByRole("button", { name: /Convert to/ })).not.toBeInTheDocument();
+      expect(detect).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      detect.mockRestore();
+    }
+  });
+
+  it("offers only the Traditional Chinese conversion when preferred", async () => {
+    setChineseScriptPreference("traditional");
+    const { region, save } = editing(lyricsOf({ text: "[00:01.25]春风\n" }));
+    const panel = within(region());
+    const convert = await panel.findByRole("button", { name: "Convert to Traditional Chinese" });
+    expect(panel.getByRole("textbox")).toHaveValue("[00:01.25]春风\n");
+    expect(panel.queryByRole("button", { name: CONVERT })).not.toBeInTheDocument();
+
+    await userEvent.click(convert);
+
+    expect(panel.getByRole("textbox")).toHaveValue("[00:01.25]春風\n");
+    expect(panel.getByRole("status")).toHaveTextContent("Converted to Traditional Chinese");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps the exact undo and original confirmation when the script preference changes", async () => {
+    const original = "[00:01.25] 春風吹過  \n";
+    const { region } = editing(lyricsOf({ text: original }));
+    const panel = within(region());
+    await userEvent.click(await panel.findByRole("button", { name: CONVERT }));
+    act(() => {
+      setChineseScriptPreference("traditional");
+    });
+
+    expect(panel.getByRole("status")).toHaveTextContent("Converted to Simplified Chinese");
+    await userEvent.click(panel.getByRole("button", { name: UNDO }));
+
+    expect(panel.getByRole("textbox")).toHaveValue(original);
+    expect(panel.queryByRole("button", { name: CONVERT })).not.toBeInTheDocument();
+  });
+
+  it.each(["result", "failure"] as const)(
+    "ignores a late %s from the old direction after a script change",
+    async (outcome) => {
+      let finish: () => void = () => undefined;
+      const old = new Promise<string>((resolve, reject) => {
+        finish = () => {
+          if (outcome === "result") resolve("春风吹过");
+          else reject(new Error("Chunk unavailable"));
+        };
+      });
+      const detect = vi.spyOn(conversion, "convertLyrics").mockReturnValueOnce(old);
+      try {
+        const draft = "春風吹过";
+        const { region } = editing(lyricsOf({ text: draft }));
+        const panel = within(region());
+        await waitFor(() => {
+          expect(detect).toHaveBeenCalledWith(draft, "simplified");
+        });
+
+        act(() => {
+          setChineseScriptPreference("traditional");
+        });
+        const convert = await panel.findByRole("button", {
+          name: "Convert to Traditional Chinese",
+        });
+        await act(async () => {
+          finish();
+          await old.catch(() => undefined);
+        });
+
+        expect(panel.queryByRole("button", { name: CONVERT })).not.toBeInTheDocument();
+        expect(panel.queryByRole("alert")).not.toBeInTheDocument();
+        await userEvent.click(convert);
+        expect(panel.getByRole("textbox")).toHaveValue("春風吹過");
+      } finally {
+        detect.mockRestore();
+      }
+    },
+  );
 
   it("converts pasted text without saving and restores the exact draft on undo", async () => {
     const { region, save } = editing(null);
@@ -419,13 +518,13 @@ describe("simplifying a lyrics draft", () => {
       const pending = new Promise<string>((resolve) => {
         finishDetection = resolve;
       });
-      const inspect = vi.spyOn(simplification, "simplifyLyrics").mockReturnValueOnce(pending);
+      const inspect = vi.spyOn(conversion, "convertLyrics").mockReturnValueOnce(pending);
       try {
         const { region, save } = editing(lyricsOf({ text: "春風" }));
         const panel = within(region());
         const area = await panel.findByRole("textbox");
         await waitFor(() => {
-          expect(inspect).toHaveBeenCalledWith("春風");
+          expect(inspect).toHaveBeenCalledWith("春風", "simplified");
         });
 
         switch (change) {
@@ -454,7 +553,7 @@ describe("simplifying a lyrics draft", () => {
 
   it("leaves lyrics savable when the converter cannot load", async () => {
     const inspect = vi
-      .spyOn(simplification, "simplifyLyrics")
+      .spyOn(conversion, "convertLyrics")
       .mockRejectedValueOnce(new Error("Chunk unavailable"));
     try {
       const { region, save } = editing(lyricsOf({ text: "春風" }));
@@ -476,6 +575,7 @@ describe("simplifying a lyrics draft", () => {
 describe("finding lyrics", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    setChineseScriptPreference("default");
   });
 
   it("takes the lyrics of a song found into the text, saying where from, to save", async () => {
@@ -495,6 +595,7 @@ describe("finding lyrics", () => {
   });
 
   it("offers simplification for lyrics taken from a match without changing their attribution", async () => {
+    setChineseScriptPreference("simplified");
     const option = lyricsOptionOf({ title: "Wind", text: "[00:01.25]春風吹過" });
     serve({ "GET /api/tracks/7/lyrics/found": { body: lyricsFoundOf([option]) } });
     const { save, region } = editing(null, playingAt(0), trackOf(7, "Wind", { artist: "ryo" }));

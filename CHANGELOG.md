@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Try on-device voice input in search fields from **Settings → Appearance**
+- Try on-device voice input in search fields from **Settings → Input and language**
   on supported browsers. Device dictation remains available where the player
   cannot use a microphone.
 - Use **Continue in background** to leave a Bilibili lookup without leaving
@@ -59,9 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the macOS background service, and the LAN sharing pilot aren't available on
   Windows.
 
-- Convert Traditional Chinese lyric drafts to Simplified Chinese in **Lyrics → Text**.
-  The toolbar puts **Instrumental** on the left and conversion on the right.
-  Conversion keeps LRC timing and offers exact undo before saving.
+- In **Settings → Input and language**, choose **Default**, **Prefer Simplified
+  Chinese**, or **Prefer Traditional Chinese**. A preference adds a manual
+  conversion button in **Lyrics → Text** when it would change the draft.
+  Conversion keeps LRC timing and can be undone before saving.
 
 - Select a running server by the numeric ID shown in `server list`, and sign
   in or out of a single server in the interactive shell. Console output uses
@@ -150,9 +151,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to finish or *Dismiss* to discard it. Nothing is added until you confirm.
 - Click the large cover in Now Playing to open that album's cover editor.
 - Choose English or Simplified Chinese on the sign-in screen or in
-  Settings → Appearance. Simplified Chinese covers screen help, dialogs,
-  accessibility labels, and feedback throughout the web app. Library titles,
-  lyrics, and search syntax stay as written.
+  **Settings → Input and language**. Simplified Chinese covers screen help,
+  dialogs, accessibility labels, and feedback throughout the web app.
+  Library titles, lyrics, and search syntax stay as written.
 - The **Language** dropdown fits beside its label, with a compact shape and an
   inset keyboard focus ring.
 - Short Simplified Chinese status lines and confirmations omit unnecessary

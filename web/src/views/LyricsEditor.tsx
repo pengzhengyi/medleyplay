@@ -23,11 +23,12 @@ import {
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { ApiError, type Lyrics, type LyricsOption, type LyricsOrigin, api } from "../api";
+import { type ChineseScript, useChineseScriptPreference } from "../chineseScriptPreference";
 import { formatTime } from "../format";
 import { composing } from "../ime";
 import { type Words, useWords } from "../locale";
 import { LYRICS_SITE_NAMES } from "../lyrics";
-import { simplifyLyrics } from "../lyricsSimplification";
+import { convertLyrics } from "../lyricsConversion";
 import { type SyncLine, linesOf, lrcOf, lrcTime, nudged, shifted, stamped } from "../lrc";
 import { Hint, Hints } from "./Hint";
 import { LyricsFinder, type LyricsSearchSong } from "./LyricsFinder";
@@ -75,12 +76,25 @@ export interface SyncPlayer {
 /** What the editor shows: the text, the lines to sync, or the songs found to take some from. */
 type Mode = "text" | "sync" | "find";
 
-type Conversion =
-  | { readonly draft: string; readonly simplified: string }
-  | { readonly draft: string; readonly failed: true };
+const CONVERSION_COPY = {
+  simplified: {
+    action: "Convert to Simplified Chinese",
+    done: "Converted to Simplified Chinese. Save to keep the change.",
+  },
+  traditional: {
+    action: "Convert to Traditional Chinese",
+    done: "Converted to Traditional Chinese. Save to keep the change.",
+  },
+} as const;
 
-interface ConversionUndo {
+interface ConversionSource {
   readonly draft: string;
+  readonly script: ChineseScript;
+}
+
+type Conversion = ConversionSource & ({ readonly text: string } | { readonly failed: true });
+
+interface ConversionUndo extends ConversionSource {
   readonly wasDirty: boolean;
 }
 
@@ -128,6 +142,7 @@ export function LyricsEditor({
   const [editStatus, setEditStatus] = useState<"clean" | "edited" | "restored">("clean");
   const [conversion, setConversion] = useState<Conversion>();
   const [conversionUndo, setConversionUndo] = useState<ConversionUndo>();
+  const preferredScript = useChineseScriptPreference();
   const [composingText, setComposingText] = useState(false);
   const syncList = useRef<HTMLDivElement>(null);
   // An edit can happen while a read is still pending, before its answer reaches the editor.
@@ -138,27 +153,39 @@ export function LyricsEditor({
       shown !== undefined &&
       (draft !== (shown?.text ?? "") || instrumental !== (shown?.instrumental ?? false)));
   const conversionDisabled = busy || instrumental || composingText;
-  const detectConversion =
-    mode === "text" && !conversionDisabled && conversionUndo === undefined && draft !== "";
-  const currentConversion =
-    detectConversion && conversion?.draft === draft ? conversion : undefined;
-  const simplified =
-    currentConversion !== undefined && "simplified" in currentConversion
-      ? currentConversion.simplified
+  const conversionScript =
+    mode === "text" &&
+    !conversionDisabled &&
+    conversionUndo === undefined &&
+    draft !== "" &&
+    preferredScript !== "default"
+      ? preferredScript
       : undefined;
+  const currentConversion =
+    conversion?.draft === draft && conversion.script === conversionScript ? conversion : undefined;
+  const availableConversion =
+    currentConversion !== undefined && "text" in currentConversion ? currentConversion : undefined;
   const conversionLabel =
-    conversionUndo === undefined ? "Convert to Simplified Chinese" : "Undo conversion";
+    conversionUndo !== undefined
+      ? "Undo conversion"
+      : availableConversion !== undefined
+        ? CONVERSION_COPY[availableConversion.script].action
+        : undefined;
 
   useEffect(() => {
-    if (!detectConversion) return undefined;
+    if (conversionScript === undefined) return undefined;
     let active = true;
     const timer = window.setTimeout(() => {
-      void simplifyLyrics(draft).then(
+      void convertLyrics(draft, conversionScript).then(
         (text) => {
-          if (active) setConversion(text === undefined ? undefined : { draft, simplified: text });
+          if (active) {
+            setConversion(
+              text === undefined ? undefined : { draft, script: conversionScript, text },
+            );
+          }
         },
         () => {
-          if (active) setConversion({ draft, failed: true });
+          if (active) setConversion({ draft, script: conversionScript, failed: true });
         },
       );
     }, CONVERSION_DELAY_MS);
@@ -166,7 +193,7 @@ export function LyricsEditor({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [detectConversion, draft]);
+  }, [conversionScript, draft]);
 
   useEffect(() => {
     if (search !== "checking") return undefined;
@@ -238,11 +265,11 @@ export function LyricsEditor({
     if (conversionUndo !== undefined) {
       setDraft(conversionUndo.draft);
       setEditStatus(conversionUndo.wasDirty ? "edited" : "restored");
-      setConversion({ draft: conversionUndo.draft, simplified: draft });
+      setConversion({ draft: conversionUndo.draft, script: conversionUndo.script, text: draft });
       setConversionUndo(undefined);
-    } else if (simplified !== undefined) {
-      editDraft({ draft, wasDirty: dirty });
-      setDraft(simplified);
+    } else if (availableConversion !== undefined) {
+      editDraft({ draft, script: availableConversion.script, wasDirty: dirty });
+      setDraft(availableConversion.text);
     }
   };
   /** Show `next` as the lines, and write them back to the text. */
@@ -395,9 +422,7 @@ export function LyricsEditor({
               </p>
             )}
             <p className={conversionUndo === undefined ? "visually-hidden" : "hint"} role="status">
-              {conversionUndo === undefined
-                ? ""
-                : t("Converted to Simplified Chinese. Save to keep the change.")}
+              {conversionUndo === undefined ? "" : t(CONVERSION_COPY[conversionUndo.script].done)}
             </p>
             {currentConversion !== undefined && "failed" in currentConversion && (
               <p className="hint" role="alert">
@@ -447,7 +472,7 @@ export function LyricsEditor({
                     <span className="lyrics-instrumental-label">{t("Instrumental")}</span>
                   </button>
                 </Hint>
-                {(simplified !== undefined || conversionUndo !== undefined) && (
+                {conversionLabel !== undefined && (
                   <Hint name={t(conversionLabel)} keys={[]}>
                     <button
                       type="button"

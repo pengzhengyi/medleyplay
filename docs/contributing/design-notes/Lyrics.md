@@ -417,13 +417,14 @@ the song shows, as their source gave them, and says where they came from.
 - **As text:** LRC or plain, typed or pasted. The *Instrumental* guitar button
   at the left below the Text field marks a song as having no lyrics. Turning
   it off before saving restores editing of the draft.
-- **Simplifying Chinese:** *Convert to Simplified Chinese* appears at the
-  right below the Text field when a draft would change. The browser loads
-  OpenCC only when needed. It changes the script without replacing regional
-  words and keeps LRC metadata, timing, and line breaks. It skips lines with kana
-  or Hangul and leaves a phrase alone if its word timestamps hide the context
-  needed to convert it. *Undo conversion* restores the draft exactly before
-  saving, as long as no other edit has changed the draft.
+- **Converting Chinese script:** The
+  [Chinese script preference](Web%20client.md#input-and-language-settings)
+  offers a conversion button below the Text field when the draft would change.
+  The browser loads the requested OpenCC converter only when needed. It changes
+  the script without replacing regional words and keeps LRC metadata, timing,
+  line breaks, and text limits. It skips lines with kana or Hangul and leaves a
+  phrase alone if its word timestamps hide the context needed to convert it.
+  *Undo conversion* restores the exact draft until another edit or save.
 - **Synced to the song:** each line a row, its time beside it. The song plays from
   its start, and Space, or *Stamp*, stamps the next line at the time played, then
   moves on; a line pressed is stamped next. A line's time pressed plays from there,
@@ -459,9 +460,10 @@ the song shows, as their source gave them, and says where they came from.
   real Jobs that keep and replace what was found, and the editor's *Find*: looking on
   opening only once, looking again by other words, nothing found, a failure, and a
   song used then saved.
-- **Simplifying:** tests cover script conversion without changing names, regional
-  words, and LRC syntax; undo after a saved source refreshes; and draft changes
-  while the converter loads.
+- **Converting Chinese script:** tests cover both directions without changing
+  names, regional words, or LRC syntax; undo after a saved source refreshes or
+  the preference changes; and changes to the draft or preference while the
+  converter loads.
 - **The AI's pick:** the chooser over a fake model (a letter, none, an unknown
   letter, a refusal), real Jobs that keep the pick and drop it on finding again, and
   the editor asking once, marking the pick, and saying why asking failed.

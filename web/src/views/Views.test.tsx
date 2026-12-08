@@ -1187,15 +1187,15 @@ describe("Settings search", () => {
     await userEvent.selectOptions(language, "zh-Hans");
     try {
       await userEvent.click(screen.getByRole("combobox", { name: "搜索" }));
-      await userEvent.paste("settings: 评分");
-      expect(screen.getByRole("option", { name: "我的评分" })).toBeVisible();
+      await userEvent.paste("settings: 输入");
+      expect(screen.getByRole("option", { name: "输入与语言" })).toBeVisible();
       await userEvent.selectOptions(language, "en");
       await userEvent.click(screen.getByRole("combobox", { name: "Search" }));
-      await userEvent.click(screen.getByRole("option", { name: "Your ratings" }));
+      await userEvent.click(screen.getByRole("option", { name: "Input and language" }));
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "Your ratings" })).toHaveFocus();
+        expect(screen.getByRole("button", { name: "Input and language" })).toHaveFocus();
       });
-      expect(location.hash).toBe("#/settings?section=ratings");
+      expect(location.hash).toBe("#/settings?section=input-and-language");
     } finally {
       await userEvent.selectOptions(language, "auto");
     }

@@ -27,6 +27,7 @@ from medleyplay.application.track_artists import artist_names_of
 from medleyplay.application.track_facts import track_facts
 from medleyplay.domain.accounts import AccountId
 from medleyplay.domain.catalog import (
+    FAVORITES_RULES,
     Availability,
     Builtin,
     FavoriteAlbum,
@@ -76,6 +77,7 @@ from medleyplay.persistence.schema import (
     PlaylistEntryRow,
     PlaylistRow,
     PlayRow,
+    SegmentRow,
     SourceRow,
     TrackRow,
     TrackStateRow,
@@ -582,8 +584,12 @@ class CatalogService:
                 .where(PlaylistRow.account_id == account_id)
                 .order_by(PlaylistRow.builtin.is_(None), PlaylistRow.name, PlaylistRow.id)
             ).all()
+            sole_ruleset = sum(row.rules is not None for row in rows) == 1
             facts = cache(lambda: track_facts(db, account_id))
-            return [_to_playlist(db, row, self._clock(), facts=facts) for row in rows]
+            return [
+                _to_playlist(db, row, self._clock(), facts=facts, project_favorites=sole_ruleset)
+                for row in rows
+            ]
 
     def get_playlist(self, account_id: AccountId, playlist_id: PlaylistId) -> Playlist:
         """Return one of `account_id`'s Playlists; another Account's is not found."""
@@ -1062,6 +1068,7 @@ def _to_playlist(
     now: datetime,
     *,
     facts: Callable[[], Mapping[TrackId, TrackFacts]] | None = None,
+    project_favorites: bool = False,
 ) -> Playlist:
     playlist_id = PlaylistId(row.id)
     playlist = Playlist(
@@ -1078,9 +1085,31 @@ def _to_playlist(
         rules = read_rules(row.rules)
     except InvalidInputError as error:
         return replace(playlist, unreadable=str(error))
-    read = track_facts(db, AccountId(row.account_id)) if facts is None else facts()
-    matched = _matching(read, rules, now)
+    account_id = AccountId(row.account_id)
+    if project_favorites and playlist.builtin is Builtin.FAVORITES and rules == FAVORITES_RULES:
+        matched = _favorite_track_ids(db, account_id)
+    else:
+        read = track_facts(db, account_id) if facts is None else facts()
+        matched = _matching(read, rules, now)
     return replace(playlist, rules=rules, track_ids=matched)
+
+
+def _favorite_track_ids(db: Session, account_id: AccountId) -> tuple[TrackId, ...]:
+    split_file = (
+        select(SourceRow.id)
+        .join(SegmentRow, SegmentRow.album_source_id == SourceRow.id)
+        .where(SourceRow.track_id == TrackRow.id)
+        .exists()
+    )
+    favorites = (
+        select(TrackRow.id)
+        .join(TrackStateRow, TrackStateRow.track_id == TrackRow.id)
+        .where(
+            TrackStateRow.account_id == account_id, TrackStateRow.favorite.is_(True), ~split_file
+        )
+        .order_by(TrackRow.added_at.desc(), TrackRow.id.desc())
+    )
+    return tuple(TrackId(identifier) for identifier in db.scalars(favorites))
 
 
 def _matching(

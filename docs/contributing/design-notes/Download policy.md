@@ -81,9 +81,9 @@ Removal deletes the household's files, so the policy is built to fail closed:
 smart playlists it returns. The facts include ratings, favorites, plays,
 Source kinds, and which Tracks are songs of a split file.
 
-Read those facts at most once per call, then evaluate every readable smart
-playlist against that same mapping. This saves repeated database reads and
-object construction; matching each playlist's rules still takes place.
+Read those facts at most once per call, then evaluate the smart playlists
+that need them against that same mapping. When only built-in Favorites
+has stored rules, a narrower read can skip the mapping altogether.
 
 ### Design
 
@@ -91,7 +91,7 @@ object construction; matching each playlist's rules still takes place.
 | --- | --- |
 | `CatalogService.list_playlists` | Own a lazy facts reader for this call, its Account, and its existing database session. |
 | `track_facts` | Build the owner's facts using its existing rating, Source, and split-file rules. |
-| Playlist conversion | Ask for facts only after a smart playlist's stored rules have been read successfully. |
+| Playlist conversion | Read each stored rule once. Use the narrow Favorites read when eligible; otherwise ask for facts only for readable rules. |
 | Rule matching | Read the supplied facts without changing them, keeping the current matcher and result ordering. |
 
 The lazy reader keeps even an empty mapping. A list containing only plain
@@ -107,13 +107,42 @@ needed.
 Keep the existing clock calls at playlist conversion: each playlist's
 time-dependent rules receive the time they do today. Sharing facts does not
 freeze the clock between calls or promise a new database transaction snapshot.
-Within one list call, readable smart playlists use the first facts read for
-that call, including when another request changes the catalog meanwhile.
+When a list uses the shared facts, its readable smart playlists use the
+first facts read for that call, including when another request changes
+the catalog meanwhile.
 
 Request-local reuse is preferred to caching whole responses: rules such as
 *added within seven days* can change their results without a database write.
-It also leaves the rule evaluator shared with the download policy instead of
-introducing a second evaluator in SQL.
+The download policy and general smart playlists still use the same rule
+evaluator.
+
+### Listing built-in Favorites alone
+
+If the built-in Favorites playlist is the only playlist with stored rules
+and those rules parse as `FAVORITES_RULES`, read only the Account's favorite
+Track IDs. Plain playlists can be present. The query excludes a file with a
+Source that has split songs, but an eligible child can still match. SQLite
+sorts by added time, then Track ID, both descending.
+
+A different rule in Favorites, or any other stored rule, uses the shared
+matcher. Missing and unreadable rules keep their ordinary results. Single
+reads, writes, the download policy, and playlist fields are unchanged. This
+specialized query does not translate user rules or save results between
+requests.
+
+In seven alternating local pairs at 9,600 synthetic Tracks, the playlist
+response with sparse favorites fell from a median of 455 ms to 13 ms.
+Every pair was faster. Empty and dense Favorites also improved in every
+pair. All responses matched, including the control with another smart
+playlist, which still uses shared facts.
+
+With the same browser build on both sides, the Match lyrics confirmation
+appeared sooner in six of seven early openings on a simulated slower
+network. The median saving within pairs was 341 ms (55%) from selection
+to a frame after the control became usable. The first visible Track rows
+showed no dependable change. These are synthetic measurements, not
+production latency or exact paint timings. Lyrics search consent is
+unchanged.
 
 ### Behavior and tests
 

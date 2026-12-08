@@ -355,6 +355,61 @@ def _tables(statements: list[str]) -> set[str]:
     return {table for statement in statements for table in _TABLE.findall(statement)}
 
 
+def test_listing_only_builtin_favorites_selects_ids_without_assembling_track_facts(
+    client: TestClient, units: sessionmaker[Session], catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    track = catalog.add_track(SourceKeyFactory.bilibili(), TrackDetailsFactory.song())
+    assert client.put(f"/api/tracks/{track}/favorite", json={"favorite": True}).status_code == 200
+    assert (
+        client.put(
+            f"/api/playlists/{uuid.UUID(int=1)}", json={"name": "Car", "track_ids": [track]}
+        ).status_code
+        == 201
+    )
+
+    with _statements(units) as ran:
+        response = client.get("/api/playlists")
+
+    assert response.status_code == 200
+    builtin, plain = response.json()
+    assert (builtin["builtin"], builtin["track_ids"]) == ("favorites", [track])
+    assert (plain["name"], plain["track_ids"]) == ("Car", [track])
+    reads = [statement for statement in ran if TrackRow.__tablename__ in _tables([statement])]
+    assert len(reads) == 1, reads
+    projection = reads[0].split("FROM", 1)[0].strip()
+    assert projection == "SELECT track.id"
+    assert SourceRow.__tablename__ not in _tables(
+        [statement for statement in ran if statement != reads[0]]
+    )
+
+
+def test_another_stored_ruleset_uses_the_general_path_even_when_unreadable(
+    client: TestClient, units: sessionmaker[Session]
+) -> None:
+    set_up_as_alice(client)
+    identifier = uuid.UUID(int=1)
+    created = client.put(f"/api/playlists/{identifier}", json={"name": "Saved"})
+    assert created.status_code == 201
+    with units.begin() as db:
+        row = db.get_one(PlaylistRow, identifier)
+        row.rules = {"version": 99}
+
+    with _statements(units) as ran:
+        response = client.get("/api/playlists")
+
+    assert response.status_code == 200
+    builtin, unreadable = response.json()
+    assert (builtin["builtin"], builtin["track_ids"]) == ("favorites", [])
+    assert unreadable["track_ids"] == []
+    assert "version 99" in unreadable["unreadable"]
+    reads = [statement for statement in ran if TrackRow.__tablename__ in _tables([statement])]
+    assert len(reads) == 1, reads
+    assert SourceRow.__tablename__ in _tables(
+        [statement for statement in ran if statement != reads[0]]
+    )
+
+
 @pytest.mark.parametrize("empty", [False, True], ids=["songs", "empty catalog"])
 def test_listing_smart_playlists_reads_catalog_facts_once(
     client: TestClient,
@@ -424,6 +479,18 @@ def test_a_failed_playlist_facts_read_can_be_retried(
     client: TestClient, units: sessionmaker[Session]
 ) -> None:
     set_up_as_alice(client)
+    created = client.put(
+        f"/api/playlists/{uuid.UUID(int=1)}",
+        json={
+            "name": "Not favorites",
+            "rules": {
+                "version": 1,
+                "match": "all",
+                "conditions": [{"field": "favorite", "op": "is", "value": False}],
+            },
+        },
+    )
+    assert created.status_code == 201
     engine: Engine = units.kw["bind"]
 
     def refuse(*args: object) -> None:
@@ -442,7 +509,7 @@ def test_a_failed_playlist_facts_read_can_be_retried(
         response = client.get("/api/playlists")
 
     assert response.status_code == 200
-    assert [playlist["track_ids"] for playlist in response.json()] == [[]]
+    assert [playlist["track_ids"] for playlist in response.json()] == [[], []]
     reads = [statement for statement in ran if TrackRow.__tablename__ in _tables([statement])]
     assert len(reads) == 1, reads
 

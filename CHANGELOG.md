@@ -862,6 +862,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Library lists playlists faster when Favorites is its only smart
   playlist. Your favorites, playlist order, and other smart rules are unchanged.
 
+- The **Up next / History** switcher has squarer corners in both its tab
+  and dropdown layouts.
+
 - Up next keeps its view selector and panel controls on one row, with the
   song count, duration, and queue actions below. Tight layouts move album
   folding into **More** without shrinking touch targets. Closing the panel

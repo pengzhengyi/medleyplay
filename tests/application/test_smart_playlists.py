@@ -135,7 +135,7 @@ def test_listing_builtin_favorites_preserves_owner_order_and_freshness(
     assert second[1] == plain
 
 
-@pytest.mark.parametrize("stored", ["missing", "unreadable", "noncanonical"])
+@pytest.mark.parametrize("stored", ["missing", "unreadable", "different"])
 def test_listing_unusual_builtin_rules_agrees_with_a_single_read(
     catalog: CatalogService, accounts: AccountService, units: sessionmaker[Session], stored: str
 ) -> None:
@@ -145,7 +145,7 @@ def test_listing_unusual_builtin_rules_agrees_with_a_single_read(
     documents: dict[str, dict[str, object] | None] = {
         "missing": None,
         "unreadable": {"version": 2},
-        "noncanonical": rules_document(Rules(Match.ALL, (Favorite(value=False),))),
+        "different": rules_document(Rules(Match.ALL, (Favorite(value=False),))),
     }
     with units.begin() as db:
         row = db.get_one(PlaylistRow, builtin.id)
@@ -154,7 +154,7 @@ def test_listing_unusual_builtin_rules_agrees_with_a_single_read(
     [listed] = catalog.list_playlists(alice.id)
 
     assert listed == catalog.get_playlist(alice.id, builtin.id)
-    assert listed.track_ids == ((track,) if stored == "noncanonical" else ())
+    assert listed.track_ids == ((track,) if stored == "different" else ())
     assert bool(listed.unreadable) == (stored == "unreadable")
 
 

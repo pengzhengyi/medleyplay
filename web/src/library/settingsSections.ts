@@ -2,6 +2,7 @@
 
 export const SETTINGS_SECTIONS = [
   { id: "appearance", title: "Appearance" },
+  { id: "input-and-language", title: "Input and language" },
   { id: "keyboard-shortcuts", title: "Keyboard shortcuts" },
   { id: "network", title: "Network" },
   { id: "devices", title: "Other devices", adminOnly: true },

@@ -46,6 +46,7 @@ import { AiNotesSettings } from "./AiNotesSettings";
 import { AiSettings } from "./AiSettings";
 import { ImageSearchSettings } from "./ImageSearchSettings";
 import { BilibiliSettings } from "./BilibiliSettings";
+import { ChineseScriptSettings } from "./ChineseScriptSettings";
 import { DeviceSettings } from "./DeviceSettings";
 import { KindSettings } from "./KindSettings";
 import { LanSharingSettings } from "./LanSharingSettings";
@@ -201,8 +202,6 @@ export function SettingsView({
   const contents: Record<SectionId, ReactNode> = {
     appearance: (
       <>
-        <LanguageSelect />
-        <VoiceInputSettings />
         <p className="hint">{t("Follow this device's light or dark setting, or keep one.")}</p>
         <ThemeSwitch />
         <p className="hint">{t("The color of buttons, links, and what's playing.")}</p>
@@ -217,6 +216,13 @@ export function SettingsView({
           )}
         </p>
         <RailOrderSettings />
+      </>
+    ),
+    "input-and-language": (
+      <>
+        <LanguageSelect />
+        <VoiceInputSettings />
+        <ChineseScriptSettings />
       </>
     ),
     "keyboard-shortcuts": <ShortcutSettings />,

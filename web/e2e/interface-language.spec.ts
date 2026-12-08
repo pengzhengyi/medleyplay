@@ -6,10 +6,10 @@ for (const width of [390, 1280]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/settings");
-    const appearance = page.getByRole("region", { name: "Appearance" });
-    const language = appearance.getByRole("combobox", { name: "Language" });
+    const input = page.getByRole("region", { name: "Input and language" });
+    const language = input.getByRole("combobox", { name: "Language" });
 
-    await appearance.getByRole("button", { name: "Appearance", exact: true }).focus();
+    await input.getByRole("button", { name: "Input and language", exact: true }).focus();
     await page.keyboard.press("Tab");
 
     await expect(language).toBeFocused();
@@ -55,6 +55,10 @@ for (const width of [390, 1280]) {
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
     await expect(main.getByRole("combobox", { name: "语言" })).toBeFocused();
     await expect(main.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+    const input = main.getByRole("region", { name: "输入与语言" });
+    const script = input.getByRole("group", { name: "中文简繁偏好" });
+    await expect(script.getByRole("radio", { name: "默认" })).toBeChecked();
+    await expect(script.getByText(/不会自动转换文本/u)).toBeVisible();
     const appearance = main.getByRole("region", { name: "外观" });
     const help = appearance.getByText(/按钮、链接和正在播放/u);
     await expect(help).toBeVisible();
@@ -81,4 +85,76 @@ for (const width of [390, 1280]) {
     await expect(main.getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "搜索" })).toBeVisible();
   });
+
+  test(`Chinese script choices work with a keyboard and fit at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
+    await page.addInitScript(() =>
+      Object.defineProperty(window, "isSecureContext", { value: false }),
+    );
+    await page.goto("/#/settings?section=input-and-language");
+
+    const input = page.getByRole("region", { name: "Input and language" });
+    await expect(input.getByRole("button", { name: "Input and language" })).toBeFocused();
+    await expect(input.getByText(/use your keyboard or device dictation/u)).toBeVisible();
+    await expect(input.getByRole("switch", { name: "Try on-device voice input" })).toHaveCount(0);
+    const script = input.getByRole("group", { name: "Chinese script" });
+    const neutral = script.getByRole("radio", { name: "Default" });
+    const simplified = script.getByRole("radio", { name: "Prefer Simplified Chinese" });
+    const traditional = script.getByRole("radio", { name: "Prefer Traditional Chinese" });
+    await traditional.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(/convert Chinese lyrics to Traditional/u);
+    const tooltipBottom = await page
+      .locator(".control-hint")
+      .evaluate((element) => element.getBoundingClientRect().bottom);
+    for (const radio of [neutral, simplified, traditional]) {
+      const bounds = await radio.boundingBox();
+      if (bounds === null) throw new Error("Missing bounds for a Chinese script choice.");
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      expect(bounds.y).toBeGreaterThanOrEqual(tooltipBottom);
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+    await expect(neutral).toBeChecked();
+    await input.getByRole("combobox", { name: "Language" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(neutral).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveText(/Keep text as written/u);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    await expect(simplified).toBeChecked();
+    await page.keyboard.press("ArrowRight");
+    await expect(traditional).toBeChecked();
+
+    await page.reload();
+    await expect(traditional).toBeChecked();
+  });
 }
+
+test("the saved Chinese script preference offers a manual lyrics draft edit", async ({ page }) => {
+  await page.goto("/#/settings?section=input-and-language");
+  await page.getByRole("radio", { name: "Prefer Traditional Chinese" }).click();
+  await page.goto("/#/library");
+  await page.getByRole("button", { name: "More actions for Alpha" }).click();
+  await page.getByRole("menuitem", { name: "Edit details…" }).click();
+  const details = page.getByRole("dialog", { name: "Edit details", exact: true });
+  await details.getByRole("button", { name: "Lyrics", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Lyrics", exact: true });
+  const draft = editor.getByRole("textbox", { name: "Lyrics" });
+  const original = "[00:01.25] 春风  \n";
+
+  await draft.fill(original);
+  const convert = editor.getByRole("button", { name: "Convert to Traditional Chinese" });
+  await expect(convert).toBeVisible();
+  await expect(draft).toHaveValue(original);
+  await convert.click();
+  await expect(draft).toHaveValue("[00:01.25] 春風  \n");
+
+  await editor.getByRole("button", { name: "Undo conversion" }).click();
+  await expect(draft).toHaveValue(original);
+});

@@ -70,6 +70,7 @@ import { countsDisagree, doubtsOf } from "../library/splitDoubts";
 import { formatStart, parseStart } from "../library/songTimes";
 import type { TrackLookup } from "../library/useLibrary";
 import { snapStarts } from "../library/snap";
+import { afterNextPaint } from "../library/stages";
 import { type Words, useWords } from "../locale";
 import { AiNotePanel } from "./AiNotePanel";
 import { AlbumLyricsMatch, SongLyricsButton } from "./AlbumLyricsMatch";
@@ -211,6 +212,7 @@ export function SongsEditor({
   const removalWarning = useId();
   const closeLyrics = () => lyricsDialog.current?.close();
   const [typing, setTyping] = useState(false);
+  const listButton = useRef<HTMLButtonElement>(null);
   // The songs the list typed comes to, once it checks clean.
   const [listed, setListed] = useState<readonly Song[] | undefined>(undefined);
   const [fillNote, setFillNote] = useState<SongNote | string>("");
@@ -312,6 +314,16 @@ export function SongsEditor({
       open = false;
     };
   }, [album.id, load]);
+
+  const songsReady = songs !== undefined;
+  useEffect(() => {
+    if (!songsReady) return undefined;
+    return afterNextPaint(() => {
+      if (listButton.current?.closest("dialog")?.open) {
+        void ListEditor.preload().catch(() => undefined);
+      }
+    });
+  }, [songsReady]);
 
   const edit = (next: readonly Row[]) => {
     rowRevision.current += 1;
@@ -831,6 +843,7 @@ export function SongsEditor({
             )}
             <div className="songs-fill">
               <button
+                ref={listButton}
                 type="button"
                 className={typing ? "fill-button on" : "fill-button"}
                 aria-label={t("Fill from a list")}

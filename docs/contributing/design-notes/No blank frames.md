@@ -190,11 +190,34 @@ uses:
 - **Every lazy part is preloaded,** the list editor too: a module the page has run
   stays in memory, so an upgrade can't break it. That is the main defense against a
   tab left open across an upgrade, and costs about 200 KB gzipped once per upgrade.
-- **One at a time** keeps preloading to a single connection of the six, so it never
-  holds up the reads and covers the page waits for.
+- **One at a time** applies to the idle sequence. Opening Songs can start
+  loading the list editor alongside another idle import.
 - **The first content, not the first rows,** starts it, so an empty Library or a
   first load straight into Settings preloads too.
 - **Add from Bilibili's own three-second timer goes;** it loads with the page.
+
+### Loading List after Songs opens
+
+Once Songs has its first answer, even an empty one, `SongsEditor` schedules
+`ListEditor.preload()` with `afterNextPaint`. Unmounting cancels the pending
+callback. It checks that the button's dialog is still open, since the dialog
+can close before React removes it. A failed Songs read schedules nothing.
+No editor mounts and no list validation runs until someone chooses List.
+The idle sequence and an explicit opening share the same module load.
+A failed preload leaves the usual loading and retry behavior in place.
+
+In seven alternating pairs per case with a 12-song album, the first List
+opening saved a median of 145 ms on desktop with 1,920 Tracks, 146 ms on
+desktop with 9,600 Tracks, and 144 ms at phone width with 9,600 Tracks.
+The full path from Edit songs to editable text saved 141–158 ms. These
+headless Chromium estimates use a callback after a frame with editable
+text, not an exact paint time. The simulated network had 60 ms of latency
+and 10 megabits per second. Reopening showed no dependable gain.
+
+The tradeoff is an earlier download of about 112 KB even if List stays
+closed. When switching immediately from Songs to Settings, the download
+finished in seven of seven samples instead of two. The Settings language
+control took a median of 12 ms longer within pairs.
 
 ## Opening a part whose code is ready
 

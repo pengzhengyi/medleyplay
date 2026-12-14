@@ -863,6 +863,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Fill from a list** opens sooner when you choose it shortly after
+  opening **Edit songs**.
+
 - The Library lists playlists faster when Favorites is its only smart
   playlist. Your favorites, playlist order, and other smart rules are unchanged.
 

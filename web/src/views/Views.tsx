@@ -500,7 +500,24 @@ function viewOf(
                         if (file === undefined) {
                           onEditAlbum?.(songs);
                         } else {
-                          props.actions.onEditDetails(file);
+                          const sameAlbum =
+                            fold(route.name) === fold(file.album || file.title) &&
+                            fold(route.artist) === fold(albumArtistOf(file));
+                          const unnamedFile =
+                            route.name === "" &&
+                            file.album === "" &&
+                            !file.split &&
+                            songs.length === 1 &&
+                            songs[0]?.id === file.id;
+                          if (sameAlbum || unnamedFile) {
+                            props.actions.onEditDetails(file, undefined, {
+                              name: unnamedFile ? file.title : route.name,
+                              artist: route.artist,
+                              members: songs.map(({ id }) => id),
+                            });
+                          } else {
+                            props.actions.onEditDetails(file);
+                          }
                         }
                       }}
                     >

@@ -1,5 +1,6 @@
 """The details API: what each origin says about a Track, and the household's own values."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -7,7 +8,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application.catalog import CatalogService
+from medleyplay.application.details import DetailsService
+from medleyplay.application.segments import SongsService
 from medleyplay.domain.catalog import TrackId
+from medleyplay.domain.details import Field
+from medleyplay.domain.segments import SongRow
+from medleyplay.domain.video_text import Song
 from medleyplay.persistence.schema import AiAnswerRow
 from tests.support.api import add_bob, set_up_as_alice, sign_in
 from tests.support.factories import SourceKeyFactory, TrackDetailsFactory
@@ -71,6 +77,236 @@ def test_values_are_set_on_many_tracks_at_once(client: TestClient, catalog: Cata
 
     assert response.json() == {"changed": 2}
     assert {t["album"] for t in client.get("/api/tracks").json()} == {"Re:Start"}
+
+
+def _compilation(catalog: CatalogService) -> list[TrackId]:
+    return [
+        catalog.add_track(
+            SourceKeyFactory.bilibili(part=part),
+            replace(
+                TrackDetailsFactory.song(title),
+                artist=artist,
+                album="春風",
+                album_artist="Various Artists",
+                track_number=part,
+                disc_number=1,
+                year=2001,
+            ),
+        )
+        for part, (title, artist) in enumerate((("Intro", "A"), ("Outro", "B")), start=1)
+    ]
+
+
+def test_an_album_name_correction_keeps_a_compilation_together(
+    client: TestClient, catalog: CatalogService, details: DetailsService
+) -> None:
+    set_up_as_alice(client)
+    members = _compilation(catalog)
+    details.set_on_many([members[0]], {"disc_number": 2})
+
+    response = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": members,
+            "values": {"album": "春风", "year": 2020},
+            "album_correction": {
+                "name": "春風",
+                "artist": "Various Artists",
+                "members": members,
+                "field": "album",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    tracks = [client.get(f"/api/tracks/{track}").json() for track in members]
+    assert [(track["album"], track["artist"], track["album_artist"]) for track in tracks] == [
+        ("春风", "A", "Various Artists"),
+        ("春风", "B", "Various Artists"),
+    ]
+    assert [(track["track_number"], track["disc_number"], track["year"]) for track in tracks] == [
+        (1, 2, 2020),
+        (2, 1, 2020),
+    ]
+
+
+@pytest.mark.parametrize(
+    "other_album", ["春風", "春风"], ids=["stale membership", "name collision"]
+)
+def test_an_album_name_correction_refuses_a_stale_or_taken_name_without_writing(
+    client: TestClient, catalog: CatalogService, other_album: str
+) -> None:
+    set_up_as_alice(client)
+    members = _compilation(catalog)
+    other = catalog.add_track(
+        SourceKeyFactory.bilibili(part=3),
+        replace(TrackDetailsFactory.song(), album=other_album, album_artist="Various Artists"),
+    )
+
+    response = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": members,
+            "values": {"album": "春风"},
+            "album_correction": {
+                "name": "春風",
+                "artist": "Various Artists",
+                "members": members,
+                "field": "album",
+            },
+        },
+    )
+
+    assert response.status_code == 409
+    assert [client.get(f"/api/tracks/{track}").json()["album"] for track in [*members, other]] == [
+        "春風",
+        "春風",
+        other_album,
+    ]
+
+
+@pytest.mark.parametrize("field", ["album", "title"])
+def test_correcting_a_split_file_leaves_its_song_positions_inherited(
+    client: TestClient, catalog: CatalogService, songs: SongsService, field: str
+) -> None:
+    set_up_as_alice(client)
+    album = catalog.add_track(
+        SourceKeyFactory.bilibili(),
+        replace(
+            TrackDetailsFactory.album_file(),
+            title="春風",
+            album="春風" if field == "album" else "",
+            album_artist="Trio",
+        ),
+    )
+    listing = songs.save(
+        album, (SongRow(None, Song(0, "Intro")), SongRow(None, Song(1000, "Outro")))
+    )
+    members = [song.track_id for song in listing.songs]
+
+    response = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": [album],
+            "values": {field: "春风"},
+            "album_correction": {
+                "name": "春風",
+                "artist": "Trio",
+                "members": members,
+                "field": field,
+                "file": True,
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    for number, track in enumerate(members, start=1):
+        detail = client.get(f"/api/tracks/{track}/details").json()
+        assert detail["shown"]["album"] == {"value": "春风", "origin": "album_file"}
+        assert detail["shown"]["track_number"] == {"value": number, "origin": "album_file"}
+        assert detail["shown"]["year"] == {"value": 2015, "origin": "album_file"}
+
+
+def test_correcting_a_file_does_not_rename_a_song_on_a_different_album(
+    client: TestClient, catalog: CatalogService, details: DetailsService, songs: SongsService
+) -> None:
+    set_up_as_alice(client)
+    file = catalog.add_track(
+        SourceKeyFactory.bilibili(),
+        replace(
+            TrackDetailsFactory.album_file(),
+            title="春風",
+            album="春風",
+            album_artist="Trio",
+        ),
+    )
+    kept, other = songs.save(
+        file, (SongRow(None, Song(0, "Intro")), SongRow(None, Song(1000, "Outro")))
+    ).songs
+    details.set_on_many([other.track_id], {"album": "Encore", "album_artist": "Trio"})
+
+    response = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": [file],
+            "values": {"album": "春风"},
+            "album_correction": {
+                "name": "春風",
+                "artist": "Trio",
+                "members": [kept.track_id],
+                "field": "album",
+                "file": True,
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert details.details(kept.track_id).shown[Field.ALBUM].value == "春风"
+    assert details.details(other.track_id).shown[Field.ALBUM].value == "Encore"
+
+
+def test_correcting_an_unnamed_album_files_title_keeps_the_album_tag_blank(
+    client: TestClient, catalog: CatalogService
+) -> None:
+    set_up_as_alice(client)
+    file = catalog.add_track(
+        SourceKeyFactory.bilibili(),
+        replace(TrackDetailsFactory.album_file(), title="春風", album=""),
+    )
+
+    response = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": [file],
+            "values": {"title": "春风"},
+            "album_correction": {
+                "name": "春風",
+                "artist": "ハチ",
+                "members": [file],
+                "field": "title",
+                "file": True,
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    track = client.get(f"/api/tracks/{file}").json()
+    assert (track["title"], track["album"], track["year"]) == ("春风", "", 2015)
+
+
+def test_an_album_name_correction_does_not_freeze_mixed_albums_split_songs(
+    client: TestClient, catalog: CatalogService, details: DetailsService, songs: SongsService
+) -> None:
+    set_up_as_alice(client)
+    file = catalog.add_track(
+        SourceKeyFactory.bilibili(),
+        replace(TrackDetailsFactory.album_file(), album="春風", album_artist="Trio"),
+    )
+    listing = songs.save(
+        file, (SongRow(None, Song(0, "Intro")), SongRow(None, Song(1000, "Outro")))
+    )
+    standalone = catalog.add_track(
+        SourceKeyFactory.bilibili(part=2),
+        replace(TrackDetailsFactory.song(), album="春風", album_artist="Trio"),
+    )
+    members = [*(song.track_id for song in listing.songs), standalone]
+
+    response = client.post(
+        "/api/tracks/details",
+        json={
+            "track_ids": members,
+            "values": {"album": "春风"},
+            "album_correction": {
+                "name": "春風",
+                "artist": "Trio",
+                "members": members,
+                "field": "album",
+            },
+        },
+    )
+
+    assert response.status_code == 409
+    assert {details.details(track).shown[Field.ALBUM].value for track in members} == {"春風"}
 
 
 def test_a_detail_unknown_to_tracks_is_refused(client: TestClient, catalog: CatalogService) -> None:

@@ -11,6 +11,7 @@ from typing import Annotated, Final, Literal
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field, StrictInt, StrictStr, TypeAdapter
 
+from medleyplay.application.album_correction import AlbumCorrection
 from medleyplay.application.details import DetailsView, NameToTidy, VideoRead
 from medleyplay.domain.ai import AnsweredBy
 from medleyplay.domain.artist_split import MAX_CREDITS, Credit, Role
@@ -225,6 +226,26 @@ class CreditIn(BaseModel):
     role: Role
 
 
+class AlbumCorrectionIn(BaseModel):
+    """The original album a name correction was made on."""
+
+    artist: Annotated[StrictStr, Field(max_length=MAX_TEXT)]
+    name: Annotated[StrictStr, Field(min_length=1, max_length=MAX_TEXT)]
+    members: Annotated[list[RowId], Field(min_length=1, max_length=10_000)]
+    field: Literal["album", "title"]
+    file: bool = False
+
+    def correction(self) -> AlbumCorrection:
+        """Return the expected album and its visible tracks."""
+        return AlbumCorrection(
+            self.artist,
+            self.name,
+            frozenset(map(TrackId, self.members)),
+            Detail(self.field),
+            self.file,
+        )
+
+
 class ManyIn(BaseModel):
     """Household values to set on several Tracks; `null` drops one, so the next origin shows.
 
@@ -236,6 +257,7 @@ class ManyIn(BaseModel):
         examples=[{"album": "Re:Start", "album_artist": "wowaka"}]
     )
     artists: Annotated[list[CreditIn], Field(max_length=MAX_CREDITS)] | None = None
+    album_correction: AlbumCorrectionIn | None = None
 
 
 class ManyOut(BaseModel):
@@ -289,9 +311,15 @@ def set_on_many(
     artists = (
         None if body.artists is None else [Credit(each.written, each.role) for each in body.artists]
     )
-    changed = service.set_on_many(map(TrackId, body.track_ids), body.values, artists=artists)
+    correction = body.album_correction
+    changed = service.set_on_many(
+        map(TrackId, body.track_ids),
+        body.values,
+        artists=artists,
+        album_correction=None if correction is None else correction.correction(),
+    )
     album_fields = {Detail.ALBUM, Detail.ALBUM_ARTIST, Detail.ARTIST}
-    if artists is not None or body.values.keys() & album_fields:
+    if correction is not None or artists is not None or body.values.keys() & album_fields:
         events.publish_tracks()
     return ManyOut(changed=changed)
 

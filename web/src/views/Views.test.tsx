@@ -340,6 +340,7 @@ describe("album contents stay current", () => {
         return { body: { changed: 2 } };
       },
     });
+
     await user.click(await screen.findByRole("button", { name: "Edit details" }));
     const editor = within(screen.getByRole("dialog", { name: "Edit album" }));
     await user.clear(editor.getByRole("textbox", { name: "Album" }));
@@ -350,6 +351,124 @@ describe("album contents stay current", () => {
     expect(location.hash).toBe(
       hrefOf({ view: "album", artist: "ryo", name: "Original recordings" }),
     );
+  });
+
+  it.each([
+    { nameField: "Album", changes: { album: "春风" }, tag: "春風", title: "錄音" },
+    { nameField: "Title", changes: { title: "春风" }, tag: "", title: "春風" },
+  ])("simplifies the file-backed album name in its $nameField field", async (example) => {
+    const oldName = "春風";
+    const file = trackOf(7, example.title, {
+      artist: "Trio",
+      album: example.tag,
+      kind: "album",
+      split: true,
+    });
+    const song = trackOf(8, "Opening", { artist: "Trio", album: oldName, segment_of: 7 });
+    let saved = false;
+    const writes: unknown[] = [];
+    open(hrefOf({ view: "album", artist: "Trio", name: oldName }), {
+      ...signedIn([file, song]),
+      "GET /api/tracks": () => ({
+        body: saved
+          ? [
+              { ...file, ...example.changes },
+              { ...song, album: "春风" },
+            ]
+          : [file, song],
+      }),
+      "GET /api/tracks/7/details": () => ({
+        body: {
+          ...detailsOf(7, saved ? example.changes : {}, {
+            files: { title: file.title, album: file.album, artist: file.artist },
+          }),
+          kind: { value: "album", reason: "split" },
+        },
+      }),
+      "POST /api/tracks/details": (body) => {
+        writes.push(body);
+        saved = true;
+        return { body: { changed: 1 } };
+      },
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Edit details" }));
+    const editor = within(await screen.findByRole("dialog", { name: "Edit details" }));
+    await user.click(await editor.findByRole("button", { name: "Convert to Simplified Chinese" }));
+
+    expect(editor.getByRole("textbox", { name: example.nameField })).toHaveValue("春风");
+    const otherField = example.nameField === "Album" ? { title: "Different recording" } : {};
+    if (example.nameField === "Album") {
+      const title = editor.getByRole("textbox", { name: "Title" });
+      await user.clear(title);
+      await user.type(title, "Different recording");
+    }
+    expect(writes).toEqual([]);
+    await user.click(editor.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("heading", { name: "春风" })).toBeInTheDocument();
+    expect(writes).toEqual([
+      {
+        track_ids: [7],
+        values: { ...example.changes, ...otherField },
+        album_correction: {
+          name: oldName,
+          artist: "Trio",
+          members: [8],
+          field: example.nameField.toLowerCase(),
+          file: true,
+        },
+      },
+    ]);
+    await waitFor(() => {
+      expect(editor.queryByRole("button", { name: "Undo conversion" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("does not start album name conversion for a page naming a different album than its source file", async () => {
+    const file = trackOf(7, "Recording", {
+      artist: "Trio",
+      album: "春風",
+      kind: "album",
+      split: true,
+    });
+    const song = trackOf(8, "Opening", { artist: "Trio", album: "Encore", segment_of: 7 });
+    const onEditDetails = vi.fn();
+    render(
+      <CurrentView
+        {...viewPropsOf({
+          tracks: [file, song],
+          route: { view: "album", artist: "Trio", name: "Encore" },
+          actions: trackActionsOf({ onEditDetails }),
+        })}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit details" }));
+
+    expect(onEditDetails).toHaveBeenCalledExactlyOnceWith(file);
+  });
+
+  it("offers to correct the title of an unsplit album file without an album tag", async () => {
+    const file = trackOf(7, "春風", { artist: "Trio", album: "", kind: "album" });
+    const onEditDetails = vi.fn();
+    render(
+      <CurrentView
+        {...viewPropsOf({
+          tracks: [file],
+          route: { view: "album", artist: "Trio", name: "" },
+          actions: trackActionsOf({ onEditDetails }),
+        })}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit details" }));
+
+    expect(onEditDetails).toHaveBeenCalledExactlyOnceWith(file, undefined, {
+      name: "春風",
+      artist: "Trio",
+      members: [7],
+    });
   });
 
   it("remembers the display mode independently for an artist-filtered Albums route", async () => {

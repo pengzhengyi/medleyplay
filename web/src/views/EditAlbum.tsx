@@ -8,16 +8,18 @@
  * in Edit details, instead.
  */
 
-import { type SubmitEvent, useRef, useState } from "react";
+import { type SubmitEvent, useId, useRef, useState } from "react";
 
-import { type Detail, type Track, coverUrl } from "../api";
+import { type AlbumNameCorrection, type Detail, type Track, coverUrl } from "../api";
 import { albumArtistOf, albumSongCountOf, albumYearOf } from "../library/views";
 import { useWords } from "../locale";
+import { ChineseConversionButton } from "./ChineseConversionButton";
 import { Cover } from "./Cover";
 import { KindMark } from "./KindMark";
 import { Modal } from "./Modal";
 import { PictureEditor } from "./dialogs";
 import { PictureFrame } from "./PictureFrame";
+import { useNameSimplification } from "./useNameSimplification";
 
 /** The album details edited here, each with its label and how its songs show it. */
 const FIELDS = [
@@ -65,12 +67,13 @@ export function EditAlbum({
   onClose,
 }: {
   readonly songs: readonly Track[];
-  readonly onSave: (changes: AlbumChanges) => Promise<void>;
+  readonly onSave: (changes: AlbumChanges, correction?: AlbumNameCorrection) => Promise<void>;
   readonly onUseCover: (cover: string) => Promise<void>;
   readonly onUploadCover: (image: File) => Promise<string>;
   readonly onClose: () => void;
 }) {
   const t = useWords();
+  const fieldId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [shared] = useState(() => sharedOf(songs));
   const [draft, setDraft] = useState<Record<AlbumDetail, string>>(() => ({
@@ -80,6 +83,11 @@ export function EditAlbum({
     genre: shared.genre ?? "",
   }));
   const [saving, setSaving] = useState(false);
+  const conversion = useNameSimplification(
+    draft.album,
+    songs.every((song) => song.segment_of === null),
+    saving,
+  );
   const [error, setError] = useState("");
   const [cover, setCover] = useState(() => {
     const covers = new Set(songs.map((song) => song.cover));
@@ -103,7 +111,21 @@ export function EditAlbum({
     setSaving(true);
     setError("");
     try {
-      await onSave(changes);
+      const first = songs[0];
+      if (
+        first !== undefined &&
+        conversion.convertedFrom === first.album &&
+        changes.album !== undefined
+      ) {
+        await onSave(changes, {
+          artist: albumArtistOf(first),
+          name: first.album,
+          members: songs.map(({ id }) => id),
+          field: "album",
+        });
+      } else {
+        await onSave(changes);
+      }
       dialog.current?.close();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -140,26 +162,48 @@ export function EditAlbum({
           </p>
           <div className="edit-album-fields">
             {FIELDS.map(({ detail, label }) => (
-              <label key={detail} className="edit-album-field">
-                {t(label)}
-                <input
-                  className="edit-album-box"
-                  type={detail === "year" ? "number" : "text"}
-                  inputMode={detail === "year" ? "numeric" : undefined}
-                  min={detail === "year" ? 1 : undefined}
-                  max={detail === "year" ? 9999 : undefined}
-                  maxLength={detail === "year" ? undefined : 512}
-                  value={draft[detail]}
-                  disabled={saving}
-                  placeholder={
-                    shared[detail] === undefined ? t("Varies; each keeps its own") : undefined
-                  }
-                  onChange={(event) => {
-                    const { value } = event.currentTarget;
-                    setDraft((now) => ({ ...now, [detail]: value }));
-                  }}
-                />
-              </label>
+              <div key={detail} className="edit-album-field">
+                <label className="edit-album-label" htmlFor={`${fieldId}-${detail}`}>
+                  {t(label)}
+                </label>
+                <div className="metadata-input-row">
+                  <input
+                    id={`${fieldId}-${detail}`}
+                    className="edit-album-box"
+                    type={detail === "year" ? "number" : "text"}
+                    inputMode={detail === "year" ? "numeric" : undefined}
+                    min={detail === "year" ? 1 : undefined}
+                    max={detail === "year" ? 9999 : undefined}
+                    maxLength={detail === "year" ? undefined : 512}
+                    value={draft[detail]}
+                    disabled={saving}
+                    placeholder={
+                      shared[detail] === undefined ? t("Varies; each keeps its own") : undefined
+                    }
+                    {...(detail === "album" ? conversion.input : {})}
+                    onChange={(event) => {
+                      const { value } = event.currentTarget;
+                      setDraft((now) => ({ ...now, [detail]: value }));
+                    }}
+                  />
+                  {detail === "album" && conversion.available && (
+                    <ChineseConversionButton
+                      undo={conversion.undo}
+                      disabled={conversion.disabled}
+                      onClick={() => {
+                        conversion.apply((album) => {
+                          setDraft((now) => ({ ...now, album }));
+                        });
+                      }}
+                    />
+                  )}
+                </div>
+                {detail === "album" && conversion.failed && (
+                  <small className="hint" role="alert">
+                    {t("Could not load Chinese conversion. The draft is unchanged.")}
+                  </small>
+                )}
+              </div>
             ))}
           </div>
           {shared.album !== undefined && shared.album !== "" && (

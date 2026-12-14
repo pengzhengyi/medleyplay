@@ -18,6 +18,7 @@ import {
   ApiError,
   lyricsMatchInProgress,
   type Credit,
+  type AlbumNameCorrection,
   type Detail,
   type Details,
   type Enricher,
@@ -144,6 +145,7 @@ export interface Library {
     id: number,
     changes: Partial<Record<Detail, string | number | null>>,
     artists?: readonly Credit[],
+    correction?: AlbumNameCorrection,
   ) => Promise<void>;
   /**
    * Read a video's pasted text as the Track's `video` values; the Track then shows the
@@ -170,6 +172,7 @@ export interface Library {
   readonly setDetailsOn: (
     ids: readonly number[],
     values: Partial<Record<Detail, string | number | null>>,
+    correction?: AlbumNameCorrection,
   ) => Promise<void>;
   /** Look up the video a link or bare code names; the promise rejects with why it can't. */
   readonly lookUpLink: (link: string) => Promise<SavedVideoLookup>;
@@ -844,8 +847,8 @@ export function useLibrary(onSignedOut: () => void): Library {
       setError("");
       write(id, "rating", rating, api.setRating(id, rating));
     },
-    saveDetails: async (id, changes, artists) => {
-      await changeDetails(id, api.setDetails([id], changes, artists));
+    saveDetails: async (id, changes, artists, correction) => {
+      await changeDetails(id, api.setDetails([id], changes, artists, correction));
     },
     readVideoText: (id, text) => changeDetails(id, api.readVideoText(id, text)),
     setCover: (id, image) => changeDetails(id, api.setCover(id, image)),
@@ -856,8 +859,8 @@ export function useLibrary(onSignedOut: () => void): Library {
     unsplit: async (id, known) => {
       await changeTracks(api.unsplit(id, known));
     },
-    setDetailsOn: async (ids, values) => {
-      await changeTracks(api.setDetails(ids, values));
+    setDetailsOn: async (ids, values, correction) => {
+      await changeTracks(api.setDetails(ids, values, undefined, correction));
     },
     videoLookups,
     videoLookupsStatus,

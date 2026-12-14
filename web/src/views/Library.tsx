@@ -13,6 +13,7 @@ import {
   type MissingDetailReview,
   type SavedVideoLookup,
   LYRICS_ENRICHER,
+  type AlbumEditTarget,
   type Track,
   api,
 } from "../api";
@@ -302,6 +303,7 @@ export function Library({
     | {
         readonly track: Track;
         readonly panel: "details" | "songs" | "lyrics";
+        readonly album?: AlbumEditTarget;
         readonly review?: MissingDetailReview;
         readonly opener?: HTMLButtonElement | null;
       }
@@ -652,8 +654,13 @@ export function Library({
       library.setRating(track.id, rating);
     },
     onAddToPlaylist: setAdding,
-    onEditDetails: (track, review) => {
-      setEditing({ track, panel: "details", ...(review === undefined ? {} : { review }) });
+    onEditDetails: (track, review, album) => {
+      setEditing({
+        track,
+        panel: "details",
+        ...(review === undefined ? {} : { review }),
+        ...(album === undefined ? {} : { album }),
+      });
     },
     onMatchLyrics: (track, opener) => {
       setEditing({ track, panel: "lyrics", opener });
@@ -1196,10 +1203,11 @@ export function Library({
           songs={editingAlbum}
           onUseCover={(cover) => setAlbumCover(editingAlbum, cover)}
           onUploadCover={(image) => uploadAlbumCover(editingAlbum, image)}
-          onSave={async (changes) => {
+          onSave={async (changes, correction) => {
             await library.setDetailsOn(
               editingAlbum.map(({ id }) => id),
               changes,
+              correction,
             );
             setNotice({
               kind: "message",
@@ -1216,11 +1224,12 @@ export function Library({
         <EditDetails
           key={editing.track.id}
           track={byId.get(editing.track.id) ?? editing.track}
+          albumToCorrect={editing.album}
           albumsWithMultipleDiscs={albumsWithMultipleDiscs}
           review={editing.review}
           load={api.details}
-          onSave={async (values, artists) => {
-            await library.saveDetails(editing.track.id, values, artists);
+          onSave={async (values, artists, correction) => {
+            await library.saveDetails(editing.track.id, values, artists, correction);
             setNotice({
               kind: "message",
               key: "Saved the details of “{{title}}”.",

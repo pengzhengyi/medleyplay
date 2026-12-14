@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from medleyplay.application import Clock
 from medleyplay.application.ai import answered_by_of
+from medleyplay.application.album_correction import AlbumCorrection
 from medleyplay.application.settings import read_settings
 from medleyplay.application.track_artists import (
     BoundArtist,
@@ -34,6 +35,7 @@ from medleyplay.domain.ai import AnsweredBy
 from medleyplay.domain.artist_split import Credit, checked_credits, credited_as
 from medleyplay.domain.catalog import TrackId
 from medleyplay.domain.details import (
+    ALBUM_FIELDS,
     TEXT_FIELDS,
     Field,
     Kind,
@@ -522,6 +524,7 @@ class DetailsService:
         values: Mapping[str, object | None],
         *,
         artists: Sequence[Credit] | None = None,
+        album_correction: AlbumCorrection | None = None,
     ) -> int:
         """Set the given household values on every Track; `None` drops one. Return the count.
 
@@ -544,8 +547,16 @@ class DetailsService:
             raise InvalidInputError(message)
         now = self._clock()
         with self._units.begin() as db:
+            correction = None
+            if album_correction is not None:
+                # SQLite's driver does not start a transaction for the initial reads.
+                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+                correction = album_correction.check_source(db, ids, checked)
             for track_id in ids:
-                set_household(db, track_id, checked, now, artists=artists)
+                kept = checked if correction is None else _keep_release(db, track_id, checked)
+                set_household(db, track_id, kept, now, artists=artists)
+            if correction is not None:
+                correction.check_destination(db)
         self._changed()
         return len(ids)
 
@@ -646,6 +657,30 @@ class DetailsService:
     def _changed(self) -> None:
         if self._on_change is not None:
             self._on_change("catalog")
+
+
+def _keep_release(
+    db: Session, track: TrackId, values: Mapping[Field, Value | None]
+) -> dict[Field, Value | None]:
+    origins = values_of(db, track)
+    before = shown(origins)
+    household = origins.setdefault(Origin.HOUSEHOLD, {})
+    for field, value in values.items():
+        if value is None:
+            household.pop(field, None)
+        else:
+            household[field] = value
+    after = shown(origins)
+    return {
+        **{
+            field: before[field].value
+            for field in ALBUM_FIELDS - {Field.ALBUM}
+            if field not in values
+            and field in before
+            and (field not in after or before[field].value != after[field].value)
+        },
+        **values,
+    }
 
 
 def _tidy_in(db: Session, kind: NameKind, written: str, tidied: Tidied, now: datetime) -> int:

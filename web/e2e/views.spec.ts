@@ -7,6 +7,36 @@ import { chooseListDisplay, displayTrigger } from "./list-display";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Views" });
 
+test.describe("album editing on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("conversion changes only the draft and stays reachable", async ({ page }) => {
+    const [sample] = (await (await page.request.get("/api/tracks")).json()) as Track[];
+    if (sample === undefined) throw new Error("Missing album fixture");
+    const album = { ...sample, artist: "Trio", album_artist: "Trio", album: "春風" };
+    await page.route("**/api/tracks", (route) => route.fulfill({ json: [album] }));
+    await page.goto(`/#/album?${new URLSearchParams({ artist: "Trio", name: "春風" }).toString()}`);
+    await page.getByRole("button", { name: "Edit details" }).tap();
+
+    const editor = page.getByRole("dialog", { name: "Edit album" });
+    const name = editor.getByRole("textbox", { name: "Album", exact: true });
+    const convert = editor.getByRole("button", { name: "Convert to Simplified Chinese" });
+    await expect(convert).toBeInViewport();
+    const [field, action] = await Promise.all([name.boundingBox(), convert.boundingBox()]);
+    if (!field || !action) throw new Error("Missing conversion control");
+    expect(action.width).toBeGreaterThanOrEqual(44);
+    expect(action.height).toBeGreaterThanOrEqual(44);
+    expect(action.x).toBeGreaterThanOrEqual(field.x + field.width - 1);
+
+    await convert.tap();
+    await expect(name).toHaveValue("春风");
+    await expect(page.getByRole("heading", { name: "春風" })).toBeAttached();
+    await editor.getByRole("button", { name: "Undo conversion" }).tap();
+    await expect(name).toHaveValue("春風");
+    await expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
 for (const width of [320, 390, 1280]) {
   for (const colorScheme of ["light", "dark"] as const) {
     const scenarios = [

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Convert a Traditional Chinese album name in **Edit details** using the
+  same icon as lyrics. Review or undo the draft before saving.
+
 - Try on-device voice input in search fields from **Settings → Input and language**
   on supported browsers. Device dictation remains available where the player
   cannot use a microphone.

@@ -53,6 +53,7 @@ async function renderDialog(
   ),
   more: {
     albumsWithMultipleDiscs?: ReadonlySet<string>;
+    editingAlbumName?: boolean;
     onSetCover?: (image: Blob) => Promise<Details>;
     onRemoveCover?: () => Promise<Details>;
     onUseCover?: (cover: string) => Promise<Details>;
@@ -79,6 +80,9 @@ async function renderDialog(
   const dialogOf = (lookup: TrackLookup | undefined) => (
     <EditDetails
       track={ALBUM_FILE}
+      albumToCorrect={
+        more.editingAlbumName === true ? { artist: "Trio", name: "春風", members: [8] } : undefined
+      }
       albumsWithMultipleDiscs={more.albumsWithMultipleDiscs}
       review={more.review}
       load={load}
@@ -1237,6 +1241,77 @@ function PanelStandIn({ title }: { readonly title: string }) {
 }
 
 describe("the songs of a song's file", () => {
+  it("uses ordinary Save when clearing the album then converting the title", async () => {
+    const { dialog, onSave } = await renderDialog(
+      {
+        ...detailsOf(7, {}, { files: { title: "春風", album: "Release" } }),
+        kind: { value: "album", reason: "split" },
+      },
+      undefined,
+      undefined,
+      { editingAlbumName: true },
+    );
+    const editor = within(dialog);
+    const user = userEvent.setup();
+
+    await user.clear(editor.getByRole("textbox", { name: "Album" }));
+    await user.click(await editor.findByRole("button", { name: "Convert to Simplified Chinese" }));
+    await user.click(editor.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ album: "", title: "春风" });
+  });
+
+  it("restores the latest inherited name when undoing a conversion after a refresh", async () => {
+    const initial = { files: { title: "Recording", album: "春風", genre: "Folk" } };
+    const latest = { files: { title: "Recording", album: "秋風", genre: "Pop" } };
+    const { dialog, lookUp, onSave } = await renderDialog(
+      { ...detailsOf(7, {}, initial), kind: { value: "album", reason: "split" } },
+      undefined,
+      undefined,
+      {
+        editingAlbumName: true,
+        reloaded: { ...detailsOf(7, {}, latest), kind: { value: "album", reason: "split" } },
+      },
+    );
+    const editor = within(dialog);
+
+    await userEvent.click(
+      await editor.findByRole("button", { name: "Convert to Simplified Chinese" }),
+    );
+    lookUp({ enricher: "musicbrainz", state: "succeeded", message: "" });
+    await editor.findByDisplayValue("Pop");
+    await userEvent.click(editor.getByRole("button", { name: "Undo conversion" }));
+
+    expect(editor.getByRole("textbox", { name: "Album" })).toHaveValue("秋風");
+    expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps album name conversion undo when switching to Songs and back", async () => {
+    const { dialog, onSave } = await renderDialog(
+      {
+        ...detailsOf(7, {}, { files: { title: "Recording", album: "春風" } }),
+        kind: { value: "album", reason: "split" },
+      },
+      undefined,
+      undefined,
+      {
+        editingAlbumName: true,
+        songs: { label: "11 songs", editor: <PanelStandIn title="Songs" /> },
+      },
+    );
+    const editor = within(dialog);
+    const user = userEvent.setup();
+
+    await user.click(await editor.findByRole("button", { name: "Convert to Simplified Chinese" }));
+    await user.click(editor.getByRole("button", { name: "11 songs" }));
+    await user.click(editor.getByRole("button", { name: "Details" }));
+    await user.click(editor.getByRole("button", { name: "Undo conversion" }));
+
+    expect(editor.getByRole("textbox", { name: "Album" })).toHaveValue("春風");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("open in place of the details, and the way back keeps what was typed", async () => {
     const { dialog } = await renderDialog(detailsOf(7), undefined, undefined, {
       songs: { label: "11 songs", editor: <PanelStandIn title="Songs" /> },

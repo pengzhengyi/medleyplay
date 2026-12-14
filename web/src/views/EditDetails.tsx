@@ -43,6 +43,8 @@ import {
   AI_ENRICHER,
   ApiError,
   type Credit,
+  type AlbumEditTarget,
+  type AlbumNameCorrection,
   type Detail,
   type Details,
   type Kind,
@@ -87,6 +89,7 @@ import {
   withoutCredit,
 } from "../library/credits";
 import { ArtistChips } from "./ArtistChips";
+import { ChineseConversionButton } from "./ChineseConversionButton";
 import { DetailReviewNote } from "./DetailReviewNote";
 import { Modal } from "./Modal";
 import { OriginTag } from "./OriginTag";
@@ -99,6 +102,7 @@ import { ORIGIN_TAGS } from "./originTags";
 import { SongsCard } from "./SongsCard";
 import { type SongsControls, SongsControlsContext } from "./songsControls";
 import { STATUS_ICONS } from "./statusIcons";
+import { useNameSimplification } from "./useNameSimplification";
 import { WhichArtist } from "./WhichArtist";
 
 /** How long *Saved* shows beside the heading once the details are saved. */
@@ -106,6 +110,12 @@ const SAVED_MS = 2500;
 
 /** How long text may be, as the server keeps it. */
 const MAX_TEXT = 512;
+interface ConvertedName {
+  readonly field: "album" | "title";
+  readonly value: string;
+  readonly prior: string | null | undefined;
+  readonly correctsOriginal: boolean;
+}
 
 /** The ranges the server keeps a number in. */
 const RANGES: Partial<Record<Detail, readonly [number, number]>> = {
@@ -130,6 +140,7 @@ const LYRICS_TITLE = "edit-lyrics-title";
  */
 export function EditDetails({
   track,
+  albumToCorrect,
   albumsWithMultipleDiscs,
   review,
   load,
@@ -152,6 +163,7 @@ export function EditDetails({
   onClose,
 }: {
   readonly track: Track;
+  readonly albumToCorrect?: AlbumEditTarget | undefined;
   readonly albumsWithMultipleDiscs?: ReadonlySet<string> | undefined;
   readonly review?: MissingDetailReview | undefined;
   readonly load: (trackId: number) => Promise<Details>;
@@ -159,6 +171,7 @@ export function EditDetails({
   readonly onSave: (
     changes: Partial<Record<Detail, string | number | null>>,
     artists?: readonly Credit[],
+    correction?: AlbumNameCorrection,
   ) => Promise<void>;
   readonly onReadVideo: (text: VideoText) => Promise<VideoRead>;
   readonly coverContext?: {
@@ -223,6 +236,27 @@ export function EditDetails({
     if (next.album !== own.album) setSingleRequested(false);
     setOwn(next);
   };
+  const convertName = (field: ConvertedName["field"], value: string, undo: boolean) => {
+    if (details === undefined) return;
+    if (undo && converted?.field === field) {
+      const { prior } = converted;
+      setEdits((before) => ({ ...before, [field]: prior }));
+      setConverted(undefined);
+      return;
+    }
+    if (!undo) {
+      const originalField = details.shown.album?.value ? "album" : "title";
+      setConverted({
+        field,
+        value,
+        prior: edits[field],
+        correctsOriginal:
+          field === originalField &&
+          boxText(details, own, field) === boxText(details, ownOf(details), field),
+      });
+    }
+    changeOwn({ ...own, [field]: value });
+  };
   // The song's artists as chips, or `undefined` while it has one artist in a box.
   const [creditEdit, setCreditEdit] = useState<readonly Credit[] | null>();
   const credits =
@@ -276,6 +310,8 @@ export function EditDetails({
   const [readFailure, setReadFailure] = useState<{ readonly cause: unknown }>();
   const [reviewState, setReviewState] = useState<"prefilled" | "stale">();
   const [saved, setSaved] = useState(false);
+  const [saveCount, setSaveCount] = useState(0);
+  const [converted, setConverted] = useState<ConvertedName>();
   // Saying it saved is enough for a moment; the details shown are what was kept.
   useEffect(() => {
     if (!saved) {
@@ -416,6 +452,7 @@ export function EditDetails({
   const changed = Object.keys(changes).length > 0 || artists !== undefined;
   const preview = details === undefined ? {} : previewOf(details, own, confirmedSingle);
   const albumName = own.album ?? String(preview.album?.value ?? "");
+  const albumNameField = albumName.trim() === "" ? "title" : "album";
   const albumArtist = String(preview.album_artist?.value ?? "");
   const songArtist =
     artists !== undefined
@@ -446,7 +483,16 @@ export function EditDetails({
     setSaving(true);
     setError("");
     try {
-      await (artists === undefined ? onSave(changes) : onSave(changes, artists));
+      if (
+        albumToCorrect !== undefined &&
+        converted?.field === albumNameField &&
+        converted.correctsOriginal &&
+        changes[converted.field] === converted.value.trim()
+      ) {
+        await onSave(changes, artists, { ...albumToCorrect, field: converted.field, file: true });
+      } else {
+        await (artists === undefined ? onSave(changes) : onSave(changes, artists));
+      }
       // The details as saved, so what is shown is what is kept.
       const fresh = await load(track.id).catch(() => undefined);
       if (fresh !== undefined) {
@@ -460,6 +506,8 @@ export function EditDetails({
       setSaving(false);
       setReviewState(undefined);
       setSaved(true);
+      if (albumToCorrect !== undefined) setSaveCount((count) => count + 1);
+      setConverted(undefined);
     } catch (failure) {
       setSaving(false);
       setError(messageOf(failure));
@@ -605,6 +653,13 @@ export function EditDetails({
           }
           onChange={changeOwn}
           disabled={saving || reading || covering}
+          saveCount={saveCount}
+          simplifyName={albumToCorrect !== undefined && field.name === albumNameField}
+          onConversion={convertName}
+          onNameEdit={(name) => {
+            if (converted?.field === name) setConverted(undefined);
+          }}
+          showConversion={panel === "details"}
           inputRef={field.name === "disc_number" ? discControl : undefined}
           chips={field.name === "artist" ? artistChips : undefined}
           chipsChanged={field.name === "artist" && artists !== undefined}
@@ -1363,6 +1418,11 @@ function DetailBox({
   chips,
   chipsChanged = false,
   disabled,
+  simplifyName,
+  onConversion,
+  onNameEdit,
+  showConversion,
+  saveCount,
 }: {
   readonly field: DetailField;
   readonly details: Details;
@@ -1375,11 +1435,22 @@ function DetailBox({
   readonly chips?: ArtistChipsProps | undefined;
   readonly chipsChanged?: boolean;
   readonly disabled: boolean;
+  readonly simplifyName: boolean;
+  readonly onConversion: (field: ConvertedName["field"], value: string, undo: boolean) => void;
+  readonly onNameEdit: (field: Detail) => void;
+  readonly showConversion: boolean;
+  readonly saveCount: number;
 }) {
   const t = useWords();
   const { name, label, kind } = field;
   const id = `detail-${name}`;
   const typed = boxText(details, own, name, confirmedSingle);
+  const conversion = useNameSimplification(
+    typed,
+    simplifyName,
+    disabled || !showConversion,
+    saveCount,
+  );
   const yours = name in settle(details, own, confirmedSingle);
   const origin = chipsChanged
     ? ({ text: t("Yours"), from: "household" } as const)
@@ -1388,7 +1459,14 @@ function DetailBox({
   const range = RANGES[name];
   const suggestion = suggestionOf(details, name);
   const credits = chips?.credits;
-  const use = chips === undefined ? onChange : chips.onUse;
+  const changeValue = chips === undefined ? onChange : chips.onUse;
+  const clearConversion = () => {
+    if (name === "title" || name === "album") onNameEdit(name);
+  };
+  const takeValue = (next: Own) => {
+    clearConversion();
+    changeValue(next);
+  };
   const canRemoveBlank =
     (name === "artist" || name === "album" || name === "album_artist") &&
     (details.origins.household?.[name] === "" || onCancelSingle !== undefined) &&
@@ -1427,7 +1505,15 @@ function DetailBox({
           {chips.said}
         </span>
       )}
-      <div className={chips === undefined ? "detail-field" : "detail-field with-add"}>
+      <div
+        className={
+          chips !== undefined
+            ? "detail-field with-add"
+            : simplifyName
+              ? "detail-field metadata-input-row"
+              : "detail-field"
+        }
+      >
         {tagged ? (
           <div className="artist-tag">
             <button
@@ -1466,10 +1552,12 @@ function DetailBox({
             placeholder={credits === undefined ? undefined : t("Add an artist")}
             value={credits === undefined || chips === undefined ? typed : chips.draft}
             aria-describedby={described}
+            {...conversion.input}
             onChange={(event) => {
               if (credits !== undefined && chips !== undefined) {
                 chips.onDraft(event.currentTarget.value);
               } else {
+                clearConversion();
                 onChange({ ...own, [name]: event.currentTarget.value });
               }
             }}
@@ -1489,6 +1577,7 @@ function DetailBox({
             // Clicking the artist's tag opens it to edit, to type at once.
             autoFocus={editing}
             onBlur={() => {
+              conversion.input.onBlur();
               setEditing(false);
             }}
           />
@@ -1506,7 +1595,25 @@ function DetailBox({
             <PlusIcon weight="bold" aria-hidden />
           </button>
         )}
+        {conversion.available && (
+          <ChineseConversionButton
+            undo={conversion.undo}
+            disabled={conversion.disabled}
+            onClick={() => {
+              conversion.apply((value) => {
+                if (name === "album" || name === "title") {
+                  onConversion(name, value, conversion.undo);
+                }
+              });
+            }}
+          />
+        )}
       </div>
+      {conversion.failed && (
+        <small className="hint" role="alert">
+          {t("Could not load Chinese conversion. The draft is unchanged.")}
+        </small>
+      )}
       {origin !== undefined &&
         (origin.from === undefined ? (
           <small id={described} className={yours ? "detail-origin yours" : "detail-origin"}>
@@ -1527,7 +1634,10 @@ function DetailBox({
             disabled={disabled}
             onClick={() => {
               if (onCancelSingle !== undefined) onCancelSingle();
-              else use(Object.fromEntries(Object.entries(own).filter(([field]) => field !== name)));
+              else
+                takeValue(
+                  Object.fromEntries(Object.entries(own).filter(([field]) => field !== name)),
+                );
             }}
           >
             {t(onCancelSingle === undefined ? "Remove blank override" : "Undo single choice")}
@@ -1547,7 +1657,7 @@ function DetailBox({
               })}
               title={t("From {{source}}", { source: t(ORIGIN_LABELS[from]) })}
               onClick={() => {
-                use({ ...own, [name]: value });
+                takeValue({ ...own, [name]: value });
               }}
             >
               <Mark weight="bold" aria-hidden />
@@ -1580,7 +1690,7 @@ function DetailBox({
               model: details.ai_answered_by?.model ?? t("the AI"),
             })}
             onClick={() => {
-              use({ ...own, [name]: suggestion });
+              takeValue({ ...own, [name]: suggestion });
             }}
           >
             {t("Use")}

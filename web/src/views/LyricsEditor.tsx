@@ -11,7 +11,6 @@
  */
 
 import {
-  ArrowCounterClockwiseIcon,
   CaretLeftIcon,
   GuitarIcon,
   MinusIcon,
@@ -30,6 +29,7 @@ import { type Words, useWords } from "../locale";
 import { LYRICS_SITE_NAMES } from "../lyrics";
 import { convertLyrics } from "../lyricsConversion";
 import { type SyncLine, linesOf, lrcOf, lrcTime, nudged, shifted, stamped } from "../lrc";
+import { ChineseConversionButton } from "./ChineseConversionButton";
 import { Hint, Hints } from "./Hint";
 import { LyricsFinder, type LyricsSearchSong } from "./LyricsFinder";
 import { SongsControlsContext } from "./songsControls";
@@ -473,21 +473,12 @@ export function LyricsEditor({
                   </button>
                 </Hint>
                 {conversionLabel !== undefined && (
-                  <Hint name={t(conversionLabel)} keys={[]}>
-                    <button
-                      type="button"
-                      className="icon"
-                      aria-label={t(conversionLabel)}
-                      disabled={conversionDisabled}
-                      onClick={convertOrUndo}
-                    >
-                      {conversionUndo === undefined ? (
-                        <span className="lyrics-conversion-mark" aria-hidden="true" />
-                      ) : (
-                        <ArrowCounterClockwiseIcon aria-hidden />
-                      )}
-                    </button>
-                  </Hint>
+                  <ChineseConversionButton
+                    label={conversionLabel}
+                    undo={conversionUndo !== undefined}
+                    disabled={conversionDisabled}
+                    onClick={convertOrUndo}
+                  />
                 )}
               </Hints>
             </div>

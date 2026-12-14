@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Track } from "../api";
+import * as chinese from "../chineseSimplification";
 import { albumCoversOf, serve, trackOf } from "../testing/server";
 import { EditAlbum } from "./EditAlbum";
 import { LanguageSelect } from "./LanguageSelect";
@@ -57,6 +58,92 @@ async function pictureEditor() {
 }
 
 describe("editing an album of songs of their own", () => {
+  it("simplifies only the album name draft, with exact undo before saving", async () => {
+    const original = "春風吹過 Live";
+    const { onSave } = renderEditor(
+      SUPERCELL.map((song) => ({ ...song, album: original, album_artist: "樂團" })),
+    );
+    const user = userEvent.setup();
+    const album = screen.getByRole("textbox", { name: "Album" });
+    const save = screen.getByRole("button", { name: "Save" });
+    const convert = () => screen.findByRole("button", { name: "Convert to Simplified Chinese" });
+
+    await user.click(await convert());
+
+    expect(album).toHaveValue("春风吹过 Live");
+    expect(screen.getByRole("textbox", { name: "Album artist" })).toHaveValue("樂團");
+    expect(onSave).not.toHaveBeenCalled();
+    const undo = screen.getByRole("button", { name: "Undo conversion" });
+    expect(undo).toHaveFocus();
+    await user.click(undo);
+    expect(album).toHaveValue(original);
+    expect(save).toBeDisabled();
+
+    await user.click(await convert());
+    await user.click(save);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      { album: "春风吹过 Live" },
+      { artist: "樂團", name: original, members: [1, 2], field: "album" },
+    );
+  });
+
+  it("does not offer a stale conversion during Chinese composition or for a name that stays the same", async () => {
+    let finish: (text: string) => void = () => undefined;
+    const pending = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const inspect = vi.spyOn(chinese, "simplifyChineseText").mockReturnValueOnce(pending);
+    renderEditor(SUPERCELL.map((song) => ({ ...song, album: "春風" })));
+    const album = screen.getByRole("textbox", { name: "Album" });
+    const convert = () => screen.queryByRole("button", { name: "Convert to Simplified Chinese" });
+    await waitFor(() => {
+      expect(inspect).toHaveBeenCalledWith("春風");
+    });
+
+    fireEvent.compositionStart(album);
+    fireEvent.change(album, { target: { value: "春风" } });
+    await act(async () => {
+      finish("春风");
+      await pending;
+    });
+    expect(convert()).not.toBeInTheDocument();
+    fireEvent.compositionEnd(album);
+
+    await waitFor(() => {
+      expect(inspect).toHaveBeenCalledWith("春风");
+    });
+    expect(convert()).not.toBeInTheDocument();
+    expect(album).toHaveValue("春风");
+  });
+
+  it("treats a converted replacement name as an ordinary rename", async () => {
+    const { onSave } = renderEditor();
+    const user = userEvent.setup();
+    const album = screen.getByRole("textbox", { name: "Album" });
+    await user.clear(album);
+    await user.paste("春風");
+
+    await user.click(await screen.findByRole("button", { name: "Convert to Simplified Chinese" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ album: "春风" });
+  });
+
+  it.each(["春風の歌", "春風 봄", "愛\u30fc", "龍\uff70"])(
+    "does not offer conversion for an album name with kana or Hangul: %s",
+    async (name) => {
+      const inspect = vi.spyOn(chinese, "simplifyChineseText");
+      renderEditor(SUPERCELL.map((song) => ({ ...song, album: name })));
+
+      await waitFor(() => {
+        expect(inspect).toHaveBeenCalledWith(name);
+      });
+
+      expect(screen.queryByRole("button", { name: "Convert to Simplified Chinese" })).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Album" })).toHaveValue(name);
+    },
+  );
+
   it("explains the bulk edit in Chinese and submits only the edited field", async () => {
     const { onSave } = renderEditor();
     const language = render(<LanguageSelect />).getByRole("combobox", { name: "Language" });
@@ -186,5 +273,6 @@ describe("editing an album of songs of their own", () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

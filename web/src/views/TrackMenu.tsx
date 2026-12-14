@@ -39,6 +39,7 @@ import {
   type Kind,
   LYRICS_ENRICHER,
   type MissingDetailReview,
+  type AlbumEditTarget,
   type Track,
   type TrackDownload,
   api,
@@ -70,7 +71,11 @@ export interface TrackMenuActions {
   readonly onPlayNext: (track: Track) => void;
   readonly onAdd: (track: Track) => void;
   readonly onAddToPlaylist: (track: Track) => void;
-  readonly onEditDetails: (track: Track, review?: MissingDetailReview) => void;
+  readonly onEditDetails: (
+    track: Track,
+    review?: MissingDetailReview,
+    album?: AlbumEditTarget,
+  ) => void;
   readonly onMatchLyrics: (song: Track, opener: HTMLButtonElement | null) => void;
   /** Whether `track` can be looked up with `lookup` now. */
   readonly canFind: (lookup: Lookup, track: Track) => boolean;

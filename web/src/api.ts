@@ -8,6 +8,19 @@ import type { Language } from "./locale";
 export type Availability =
   "ok" | "offline" | "waiting_online" | "unavailable" | "missing" | "cant_play";
 
+/** The album and visible tracks before an edit. */
+export interface AlbumEditTarget {
+  readonly artist: string;
+  readonly name: string;
+  readonly members: readonly number[];
+}
+
+/** The field whose value supplies the corrected album name. */
+export interface AlbumNameCorrection extends AlbumEditTarget {
+  readonly field: "album" | "title";
+  readonly file?: boolean;
+}
+
 /** A Track with the signed-in Account's own state. */
 export interface Track {
   readonly id: number;
@@ -1885,11 +1898,13 @@ export const api = {
     trackIds: readonly number[],
     values: Partial<Record<Detail, string | number | null>>,
     artists?: readonly Credit[],
+    correction?: AlbumNameCorrection,
   ) =>
     call<{ changed: number }>("POST", "/api/tracks/details", {
       track_ids: trackIds,
       values,
       ...(artists === undefined ? {} : { artists }),
+      ...(correction === undefined ? {} : { album_correction: correction }),
     }),
   /** The lyrics the song shows, or `null` when no source has any. */
   lyrics: (trackId: number) => call<Lyrics | null>("GET", `/api/tracks/${String(trackId)}/lyrics`),

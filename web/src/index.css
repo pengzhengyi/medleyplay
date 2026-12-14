@@ -7982,7 +7982,7 @@ button.song-handle {
   }
 }
 
-.lyrics-conversion-mark {
+.chinese-conversion-mark {
   width: 1em;
   height: 1em;
   background: currentcolor;
@@ -7990,7 +7990,7 @@ button.song-handle {
 }
 
 @media (forced-colors: active) {
-  .lyrics-conversion-mark {
+  .chinese-conversion-mark {
     background: buttontext;
     forced-color-adjust: none;
   }
@@ -11372,6 +11372,32 @@ button.playing-kind[data-pinned] {
   display: grid;
   gap: 0.25rem;
   margin: 0;
+}
+
+.edit-album-label {
+  margin: 0;
+}
+
+.metadata-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.metadata-input-row > :is(.edit-album-box, .detail-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.metadata-input-row > .icon {
+  flex: none;
+}
+
+@media (any-pointer: coarse) {
+  .metadata-input-row > .icon {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
 }
 
 /* The album's cover, its tools over it on hover as a song's are. */

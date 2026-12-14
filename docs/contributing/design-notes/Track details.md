@@ -13,6 +13,7 @@
 - [The details](#the-details)
 - [Origins and precedence](#origins-and-precedence)
 - [The household's values](#the-households-values)
+  - [Simplifying an album name](#simplifying-an-album-name)
 - [What medleyplay reads](#what-medleyplay-reads)
 - [Covers](#covers)
 - [Enrichers](#enrichers)
@@ -142,6 +143,7 @@ values.
   number** or **Edit disc number** opens and focuses the field without changing
   its value. This only changes which fields are visible; saving and playback
   order are unchanged.
+
 - **How the dialog lays it out:** the cover large at the side, with the ways to
   fill the details in under it, and the fields beside them. Over the cover, on
   hover or focus, and always on a touch screen, are *Save image*, *Replace*,
@@ -227,6 +229,36 @@ values.
     remembers the name as written, so it isn't offered again. Nothing is tidied
     without the household choosing it, and a tidied value is cleared in *Edit
     details* like any other of the household's.
+
+### Simplifying an album name
+
+From an album page, **Edit details** offers the same icon as
+[lyrics conversion](Lyrics.md#editing-them) only if the name would change.
+The icon converts the draft locally. **Undo conversion** restores the draft
+until the name changes or is saved. Neither conversion nor Save rewrites the
+music files or converts artist credits.
+
+Saving an unchanged conversion of the original name corrects the same
+release. The request sends the expected album, its visible track IDs, and
+the field being corrected. In one transaction, the server checks that the
+original album still matches, applies the changes, and checks that the result
+is one album with the same tracks. It refuses a different release already
+using the destination name under the same album artist. A refusal leaves
+the catalog unchanged. Other saves keep their current behavior.
+
+The server compares the album artist, track number, disc number, year, and
+cover before and after the proposed write. It saves a household override
+only for a field the rename would otherwise change. Explicit edits,
+including clears, still take precedence. Later scans update inherited values
+but not the fields saved as household overrides.
+
+For an album backed by one file, convert its **Album** field or its **Title**
+if it names no album. Preserve values on the backing file so inheriting songs
+still follow it, including when songs are reordered. If a page shows a
+different album from the file, it does not offer to rename that file.
+The conversion is also unavailable for groups that mix songs from a split
+file with other tracks. Converting them together would pin the split songs'
+track numbers and stop them from following the source file's song order.
 
 ## What medleyplay reads
 

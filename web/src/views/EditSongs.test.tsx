@@ -13,6 +13,7 @@ import {
   type SongRowIn,
   type Songs,
 } from "../api";
+import * as stages from "../library/stages";
 import { fakeMedia } from "../testing/media";
 import { detailsOf, serve, splitSongsOf, trackOf } from "../testing/server";
 import { EditDetails } from "./EditDetails";
@@ -20,6 +21,7 @@ import { LanguageSelect } from "./LanguageSelect";
 import { LyricsEditor } from "./LyricsEditor";
 import { type AiAsk, type SilenceFinder, SongsEditor } from "./EditSongs";
 import { type AiSetUp, AiSetUpContext } from "./aiSetUp";
+import { ListEditor } from "./parts";
 
 /** *Bremen*, a whole album uploaded as one video. */
 const BREMEN = trackOf(104, "BV1dm4y1s7ak", { split: true });
@@ -219,6 +221,44 @@ const lyricsButton = (dialog: HTMLElement, title: string) =>
 const MATCH_URL = "/api/tracks/104/songs/lyrics-match";
 
 describe("editing a file's songs", () => {
+  it.each([SPLIT, splitSongsOf(104, [])])(
+    "preloads List after the first Songs frame without checking a draft ($songs.length songs)",
+    async (songs) => {
+      using frame = vi.spyOn(stages, "afterNextPaint").mockReturnValue(vi.fn());
+      using preload = vi.spyOn(ListEditor, "preload").mockRejectedValue(new Error("Offline"));
+      const { dialog, check, readMatchesAgain } = await renderEditor(songs);
+      await waitFor(() => {
+        expect(frame).toHaveBeenCalledOnce();
+      });
+      expect(preload).not.toHaveBeenCalled();
+
+      frame.mock.calls[0]?.[0]();
+      readMatchesAgain();
+
+      expect(preload).toHaveBeenCalledOnce();
+      expect(frame).toHaveBeenCalledOnce();
+      expect(check).not.toHaveBeenCalled();
+      expect(within(dialog).getByRole("button", { name: "Fill from a list" })).toBeEnabled();
+    },
+  );
+
+  it("skips the pending List preload when the dialog closes and cancels it on unmount", async () => {
+    const cancel = vi.fn();
+    using frame = vi.spyOn(stages, "afterNextPaint").mockReturnValue(cancel);
+    using preload = vi.spyOn(ListEditor, "preload").mockResolvedValue(undefined);
+    const { dialog, unmount } = await renderEditor();
+    await waitFor(() => {
+      expect(frame).toHaveBeenCalledOnce();
+    });
+
+    dialog.removeAttribute("open");
+    frame.mock.calls[0]?.[0]();
+    unmount();
+
+    expect(preload).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("requests Auto-Match in the language selected for the interface", async () => {
     serve({
       "GET /api/me/preferences": { body: { lyrics_match_confirmation: "direct", revision: 1 } },

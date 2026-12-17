@@ -487,7 +487,7 @@ jobs:
       # pull request touched, because a new cspell dictionary can flag files nobody
       # edited.
       - name: Check spelling
-        uses: streetsidesoftware/cspell-action@v9
+        uses: streetsidesoftware/cspell-action@v10
         with:
           config: cspell.json
           files: "**"
